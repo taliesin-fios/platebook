@@ -187,9 +187,15 @@ Found by the (since removed) Express-vs-Rust shape diff and kept on purpose:
 
 ## Backups
 
-Many managed Postgres hosts (Railway, Render, Neon, …) take their own
-backups. `AUTO_BACKUP=true` also runs a daily `pg_dump --format=custom` into `BACKUP_DIR` (keeps 30); restore
-with `pg_restore --clean --if-exists -d "$DATABASE_URL" <file>`.
+Some managed Postgres hosts take their own backups; Railway's Hobby plan does
+not (built-in database backups are Pro and up). For Railway, run the nightly
+off-site job in `tools/backup/`: `pg_dump` → encrypted → private S3-compatible
+storage, 7 daily + 4 weekly copies, with a failure alert. Setup and the
+restore runbook are in [docs/BACKUPS.md](../docs/BACKUPS.md).
+
+`AUTO_BACKUP=true` instead runs a daily `pg_dump --format=custom` inside the app
+into `BACKUP_DIR` (keeps 30). Those dumps stay on the app's machine. Restore
+into a new database, never over the live one (see docs/BACKUPS.md).
 
 The Docker image only contains `pg_dump` when it is built with
 `AUTO_BACKUP=true` (on Railway a service variable of that name is also passed

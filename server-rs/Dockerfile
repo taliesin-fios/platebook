@@ -43,7 +43,8 @@ FROM debian:bookworm-slim AS runtime
 # AUTO_BACKUP=true (a Railway service variable is also passed as a build arg)
 # installs pg_dump from the PostgreSQL apt repository, matching PG_MAJOR to the
 # server's major version (pg_dump refuses to dump a newer server). Off by
-# default: Railway's managed Postgres takes its own backups.
+# default. On Railway use the nightly off-site job instead (tools/backup/,
+# docs/BACKUPS.md): Hobby has no built-in database backups.
 ARG AUTO_BACKUP=false
 ARG PG_MAJOR=17
 

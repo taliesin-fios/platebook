@@ -61,14 +61,14 @@ Every chef business is a row in `accounts`. In server-rs the auth middleware put
 - Dates (client): `YYYY-MM-DD` fields go through `parseLocalDate` / `fmtSessionDate` in `client/src/utils/dateUtils.ts`, and `*_at` timestamps through `fmtUtcTimestamp`. `parseISO` is lint-banned outside `dateUtils.ts` because of past timezone off-by-one bugs.
 - Errors: handlers return `AppError`; internal errors go through `error::err_msg` (hides details when `NODE_ENV=production`), never the raw error text. JSON errors are `{ "error", "code" }`.
 - Branding: the product name is `APP_NAME` / `APP_TAGLINE` in `client/src/constants.ts`. Each chef's business name, logo and booking policy come from their settings. Don't hardcode any business name, price, deposit or policy text.
-- Email (`server-rs/src/email.rs`, lettre) is per account. Client-facing mail sets `Reply-To` to the chef's business email. With `EMAIL_HOST` empty, mail goes to the log/outbox (dev and tests).
+- Email (`server-rs/src/email.rs`) is per account and goes out over SMTP (lettre, `EMAIL_HOST`) or the Resend HTTPS API (`EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, `EMAIL_FROM`; Railway Hobby blocks SMTP). Client-facing mail sets `Reply-To` to the chef's business email. A send counts only when the server/API accepted it. With no transport configured every send fails visibly; `EMAIL_CAPTURE=true` (dev/tests only) keeps mail in the in-memory outbox and reports it as captured, never sent.
 - PDFs are rendered only on the server with Typst (`server-rs/src/pdf/`, templates in `templates/*.typ`, data passed as JSON, fonts embedded); the client downloads them through `client/src/utils/serverPdf.ts`.
 - Client is TypeScript (strict). API response shapes are generated from the Rust structs (`ts-rs`) into `client/src/types/generated/` and re-exported from `client/src/types/*.ts`; type `apiCall<T>()` / `useApi<T>()` with them. Annotate `i64` fields with `#[ts(type = "number")]`. No `any`.
 - Icon-only buttons (an SVG, emoji or `×`/`+`) need an `aria-label`; the client's `npm run lint` fails without one (`scripts/icon-button-labels.mjs`).
 - Tailwind 4: theme tokens are in the `@theme` block of `client/src/index.css` (there is no `tailwind.config.js`).
 - Every source file (`.ts/.tsx/.js/.mjs/.rs/.typ/.css`, not generated files or shipped migrations) starts with the SPDX + copyright header; `npm run lint` checks it (`scripts/license-headers.mjs`, `--fix` adds it). Keep the Platebook credits (`PoweredBy`, PDF footers, Settings → About, NOTICE).
 - Files use LF line endings (`.gitattributes`). When editing with scripts on Windows, write with `newline=''` so CRLF isn't introduced.
-- Tests must never send real email, take payments or call the Claude API: cargo tests use the outbox and local fakes, and `tests/http/run.mjs` starts the server with `EMAIL_HOST=''`, `PAYMENTS_MODE=manual` and no `ANTHROPIC_API_KEY`.
+- Tests must never send real email, take payments or call the Claude API: cargo tests use the outbox and local fakes, and `tests/http/run.mjs` starts the server with `EMAIL_PROVIDER=smtp`, `EMAIL_HOST=''`, `RESEND_API_KEY=''`, `PAYMENTS_MODE=manual` and no `ANTHROPIC_API_KEY`. Resend tests use the local fake in `server-rs/tests/common/resend.rs`.
 
 ## Verification
 
