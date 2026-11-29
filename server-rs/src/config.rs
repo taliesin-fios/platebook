@@ -20,7 +20,14 @@ pub struct Config {
     pub production: bool,
     pub jwt_secret: String,
     pub client_url: String,
-    /// SMTP host. Empty means email is not configured (dev mode).
+    /// `EMAIL_PROVIDER`: `smtp` (default) or `resend` (HTTPS API, for hosts
+    /// that block outbound SMTP, such as Railway below the Pro plan).
+    pub email_provider: EmailProvider,
+    /// `RESEND_API_KEY`, used when `email_provider` is Resend.
+    pub resend_api_key: String,
+    /// Resend API base (overridable so tests can point at a fake).
+    pub resend_api_base: String,
+    /// SMTP host. Empty means SMTP is not configured.
     pub email_host: String,
     /// Opt-in for returning magic/reset links in the JSON response in dev.
     pub allow_dev_link: bool,
@@ -226,10 +233,12 @@ impl Config {
             Some("true") => true,
             Some(_) => return Err(ConfigError::Invalid("EMAIL_CAPTURE")),
         };
+        let email_provider = EmailProvider::parse(var("EMAIL_PROVIDER").as_deref())?;
         let email_host = var("EMAIL_HOST").unwrap_or_default();
         let has_credentials = var("EMAIL_USER").is_some() || var("EMAIL_PASS").is_some();
         check_email_settings(
             production,
+            email_provider,
             &email_host,
             email_tls,
             email_capture,
@@ -255,14 +264,23 @@ impl Config {
             production,
             jwt_secret,
             client_url: var("CLIENT_URL").unwrap_or_else(|| "http://localhost:5174".to_string()),
+            email_provider,
+            resend_api_key: var("RESEND_API_KEY").unwrap_or_default(),
+            resend_api_base: var("RESEND_API_BASE")
+                .unwrap_or_else(|| "https://api.resend.com".to_string()),
             email_host,
             allow_dev_link: var("ALLOW_DEV_LINK").as_deref() == Some("true"),
             email_port,
             email_user: var("EMAIL_USER").unwrap_or_default(),
             email_pass: var("EMAIL_PASS").unwrap_or_default(),
-            email_from: var("EMAIL_FROM")
-                .or_else(|| var("EMAIL_USER"))
-                .unwrap_or_else(|| "Platebook <noreply@example.com>".to_string()),
+            // Resend only sends from a domain verified in the account, so it
+            // needs EMAIL_FROM itself: no fallback to a placeholder.
+            email_from: match email_provider {
+                EmailProvider::Resend => var("EMAIL_FROM").unwrap_or_default(),
+                EmailProvider::Smtp => var("EMAIL_FROM")
+                    .or_else(|| var("EMAIL_USER"))
+                    .unwrap_or_else(|| "Platebook <noreply@example.com>".to_string()),
+            },
             email_tls,
             email_timeout,
             email_capture,
@@ -309,6 +327,9 @@ impl Config {
             production: false,
             jwt_secret: jwt_secret.to_string(),
             client_url: "http://localhost:5174".to_string(),
+            email_provider: EmailProvider::Smtp,
+            resend_api_key: String::new(),
+            resend_api_base: "https://api.resend.com".to_string(),
             email_host: String::new(),
             allow_dev_link: false,
             email_port: 587,
@@ -338,11 +359,24 @@ impl Config {
 
     /// How mail leaves this server, if it can.
     ///
-    /// SMTP needs `EMAIL_HOST`; `EMAIL_USER` and `EMAIL_PASS` are optional
+    /// `EMAIL_PROVIDER=resend` needs `RESEND_API_KEY` and a valid
+    /// `EMAIL_FROM`; without them there is no transport (SMTP settings are
+    /// not used as a fallback). Otherwise SMTP needs `EMAIL_HOST`; `EMAIL_USER` and `EMAIL_PASS` are optional
     /// (a local relay or mail sink may take none) but go together. Without a
     /// host, mail is captured only when `EMAIL_CAPTURE=true` outside
     /// production; otherwise there is no transport and every send fails.
     pub fn email_mode(&self) -> EmailMode {
+        if self.email_provider == EmailProvider::Resend {
+            if self.resend_api_key.trim().is_empty() {
+                return EmailMode::Disabled("EMAIL_PROVIDER=resend but RESEND_API_KEY is empty");
+            }
+            if self.email_from.parse::<lettre::message::Mailbox>().is_err() {
+                return EmailMode::Disabled(
+                    "EMAIL_PROVIDER=resend needs EMAIL_FROM, an address at a domain verified in Resend",
+                );
+            }
+            return EmailMode::Resend;
+        }
         let (user, pass) = (!self.email_user.is_empty(), !self.email_pass.is_empty());
         if !self.email_host.is_empty() {
             if user != pass {
@@ -366,7 +400,7 @@ impl Config {
         EmailMode::Disabled("no SMTP settings (EMAIL_HOST is empty)")
     }
 
-    /// Whether mail can be handed to SMTP or the local capture outbox.
+    /// Whether mail can be handed to SMTP, Resend or the local capture outbox.
     pub fn email_available(&self) -> bool {
         !matches!(self.email_mode(), EmailMode::Disabled(_))
     }
@@ -374,7 +408,9 @@ impl Config {
     /// Dev-only: may a magic/reset link be echoed back in the response?
     /// Mirrors `!isProd() && !EMAIL_HOST && ALLOW_DEV_LINK === 'true'`.
     pub fn expose_dev_link(&self) -> bool {
-        !self.production && self.email_host.is_empty() && self.allow_dev_link
+        !self.production
+            && !matches!(self.email_mode(), EmailMode::Smtp | EmailMode::Resend)
+            && self.allow_dev_link
     }
 
     /// Origins allowed by CORS (only needed for local dev; production is same-origin).
@@ -402,6 +438,7 @@ impl fmt::Debug for Config {
             .field("production", &self.production)
             .field("jwt_secret", &"<redacted>")
             .field("client_url", &self.client_url)
+            .field("email_provider", &self.email_provider)
             .field("email_mode", &self.email_mode())
             .field("email_tls", &self.email_tls)
             .field("allow_dev_link", &self.allow_dev_link)
@@ -425,10 +462,38 @@ pub const DEFAULT_EMAIL_TIMEOUT: std::time::Duration = std::time::Duration::from
 pub enum EmailMode {
     /// Handed to the SMTP server in `EMAIL_HOST`.
     Smtp,
+    /// Handed to the Resend HTTPS API (`EMAIL_PROVIDER=resend`).
+    Resend,
     /// Kept in the in-memory outbox and logged; nothing leaves the server.
     Capture,
     /// No usable transport (the reason is for the log).
     Disabled(&'static str),
+}
+
+/// `EMAIL_PROVIDER`: which transport sends mail.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EmailProvider {
+    /// SMTP (`EMAIL_HOST` …). The default.
+    Smtp,
+    /// The Resend HTTPS API (`RESEND_API_KEY`).
+    Resend,
+}
+
+impl EmailProvider {
+    fn parse(v: Option<&str>) -> Result<Self, ConfigError> {
+        match v.map(str::trim) {
+            None | Some("") | Some("smtp") => Ok(Self::Smtp),
+            Some("resend") => Ok(Self::Resend),
+            Some(_) => Err(ConfigError::Invalid("EMAIL_PROVIDER (smtp or resend)")),
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Smtp => "smtp",
+            Self::Resend => "resend",
+        }
+    }
 }
 
 /// `EMAIL_TLS`: `starttls` (default), `tls` (default on port 465) or `none`
@@ -455,6 +520,7 @@ impl EmailTls {
 /// Startup checks for settings that would otherwise silently misbehave.
 fn check_email_settings(
     production: bool,
+    provider: EmailProvider,
     host: &str,
     tls: EmailTls,
     capture: bool,
@@ -464,6 +530,11 @@ fn check_email_settings(
         // Capture would make a live server look like it emails clients.
         return Err(ConfigError::Invalid(
             "EMAIL_CAPTURE (not allowed with NODE_ENV=production)",
+        ));
+    }
+    if capture && provider == EmailProvider::Resend {
+        return Err(ConfigError::Invalid(
+            "EMAIL_CAPTURE (set either EMAIL_PROVIDER=resend or EMAIL_CAPTURE, not both)",
         ));
     }
     if capture && !host.is_empty() {
@@ -562,15 +633,122 @@ mod tests {
 
     #[test]
     fn email_settings_that_would_mislead_are_refused_at_startup() {
-        assert!(check_email_settings(true, "", EmailTls::Starttls, true, false).is_err());
-        assert!(check_email_settings(false, "mail", EmailTls::Starttls, true, false).is_err());
-        assert!(check_email_settings(true, "mail", EmailTls::None, false, true).is_err());
-        assert!(check_email_settings(true, "mail", EmailTls::None, false, false).is_ok());
-        assert!(check_email_settings(false, "", EmailTls::Starttls, true, false).is_ok());
+        assert!(
+            check_email_settings(
+                true,
+                EmailProvider::Smtp,
+                "",
+                EmailTls::Starttls,
+                true,
+                false
+            )
+            .is_err()
+        );
+        assert!(
+            check_email_settings(
+                false,
+                EmailProvider::Smtp,
+                "mail",
+                EmailTls::Starttls,
+                true,
+                false
+            )
+            .is_err()
+        );
+        assert!(
+            check_email_settings(
+                true,
+                EmailProvider::Smtp,
+                "mail",
+                EmailTls::None,
+                false,
+                true
+            )
+            .is_err()
+        );
+        assert!(
+            check_email_settings(
+                true,
+                EmailProvider::Smtp,
+                "mail",
+                EmailTls::None,
+                false,
+                false
+            )
+            .is_ok()
+        );
+        assert!(
+            check_email_settings(
+                false,
+                EmailProvider::Smtp,
+                "",
+                EmailTls::Starttls,
+                true,
+                false
+            )
+            .is_ok()
+        );
         assert_eq!(EmailTls::parse(None, 465).unwrap(), EmailTls::Tls);
         assert_eq!(EmailTls::parse(None, 587).unwrap(), EmailTls::Starttls);
         assert_eq!(EmailTls::parse(Some("none"), 1025).unwrap(), EmailTls::None);
         assert!(EmailTls::parse(Some("plain"), 25).is_err());
+    }
+
+    #[test]
+    fn resend_needs_a_key_and_a_from_address() {
+        use EmailMode::*;
+        let resend = |key: &str, from: &str| Config {
+            email_provider: EmailProvider::Resend,
+            resend_api_key: key.into(),
+            email_from: from.into(),
+            email_capture: false,
+            production: true,
+            ..Config::for_tests("t")
+        };
+        assert_eq!(
+            resend("re_123", "Platebook <mail@chef.example>").email_mode(),
+            Resend
+        );
+        let missing_key = resend("", "Platebook <mail@chef.example>").email_mode();
+        assert!(
+            matches!(missing_key, Disabled(r) if r.contains("RESEND_API_KEY")),
+            "{missing_key:?}"
+        );
+        assert!(
+            matches!(resend("re_123", "").email_mode(), Disabled(r) if r.contains("EMAIL_FROM"))
+        );
+        // SMTP settings left in place are not a fallback for a broken Resend setup.
+        let with_smtp = Config {
+            email_host: "smtp.example.com".into(),
+            ..resend("", "Platebook <mail@chef.example>")
+        };
+        assert!(matches!(with_smtp.email_mode(), Disabled(_)));
+        assert!(!with_smtp.email_available());
+        // A real transport never echoes sign-in links, even in dev.
+        let dev = Config {
+            production: false,
+            allow_dev_link: true,
+            ..resend("re_123", "a@chef.example")
+        };
+        assert!(!dev.expose_dev_link());
+
+        assert_eq!(EmailProvider::parse(None).unwrap(), EmailProvider::Smtp);
+        assert_eq!(
+            EmailProvider::parse(Some("resend")).unwrap(),
+            EmailProvider::Resend
+        );
+        assert!(EmailProvider::parse(Some("sendgrid")).is_err());
+        assert!(
+            check_email_settings(
+                false,
+                EmailProvider::Resend,
+                "",
+                EmailTls::Starttls,
+                true,
+                false
+            )
+            .is_err()
+        );
     }
 
     #[test]

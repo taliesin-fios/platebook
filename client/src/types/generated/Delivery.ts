@@ -3,4 +3,4 @@
 /**
  * How a message left (or didn't leave) the server, for the response.
  */
-export type Delivery = "smtp" | "captured";
+export type Delivery = "smtp" | "resend" | "captured";

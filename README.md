@@ -148,11 +148,13 @@ All configuration lives in `server-rs/.env` (gitignored). The annotated template
 | `STRIPE_SECRET_KEY` | If Stripe | Stripe secret key |
 | `STRIPE_WEBHOOK_SECRET` | If Stripe | Stripe webhook signing secret |
 | `BOOKING_FEE_CENTS` | Optional | Stripe fallback deposit when a chef hasn't set one (default `5000`) |
+| `EMAIL_PROVIDER` | Optional | `smtp` (default) or `resend` (HTTPS API: use it where outbound SMTP is blocked, e.g. Railway Free/Trial/Hobby) |
+| `RESEND_API_KEY` | With `resend` | Resend API key (a *Sending access* key is enough). Never logged |
 | `EMAIL_HOST` | Optional | SMTP host (e.g. `smtp.hostinger.com`) |
 | `EMAIL_PORT` | Optional | SMTP port (default `587`) |
 | `EMAIL_USER` | Optional | SMTP login (set together with `EMAIL_PASS`, or neither for a relay that needs no login) |
 | `EMAIL_PASS` | Optional | SMTP password |
-| `EMAIL_FROM` | Optional | From address for outgoing mail |
+| `EMAIL_FROM` | Optional (required with `resend`) | From address for outgoing mail, e.g. `Platebook <mail@send.example.com>`; with Resend it must be at a domain verified in Resend |
 | `EMAIL_TLS` | Optional | `starttls` (default), `tls` (default on port 465) or `none` (plain SMTP, for a local mail sink; refused in production with a login) |
 | `EMAIL_TIMEOUT_SECS` | Optional | Longest one SMTP attempt may take (default `20`, 1–120) |
 | `EMAIL_CAPTURE` | Optional | `true` (dev/test only, refused in production and with `EMAIL_HOST`) keeps mail in memory and the log instead of sending it; the app labels it "captured", never "sent" |
@@ -160,7 +162,7 @@ All configuration lives in `server-rs/.env` (gitignored). The annotated template
 | `AUTO_BACKUP` | Optional | `true` runs a daily `pg_dump` into `BACKUP_DIR` (at `AUTO_BACKUP_HOUR`) |
 | `RUST_LOG` | Optional | Log filter (default `info,tower_http=info`) |
 
-> Without `EMAIL_HOST` the server has **no email**: sending an invoice, meal plan or booking confirmation fails with a clear message (and offers the PDF download), nothing is marked sent, reminders wait, and the sign-in/reset pages say email isn't available. For local development set `EMAIL_CAPTURE=true`, or point `EMAIL_HOST` at a local mail sink (`EMAIL_PORT=1025 EMAIL_TLS=none`). A successful send means the mail server *accepted* the message; Platebook can't confirm it reached the inbox.
+> Without a transport (`EMAIL_HOST`, or `EMAIL_PROVIDER=resend` with `RESEND_API_KEY` and `EMAIL_FROM`) the server has **no email**: sending an invoice, meal plan or booking confirmation fails with a clear message (and offers the PDF download), nothing is marked sent, reminders wait, and the sign-in/reset pages say email isn't available. For local development set `EMAIL_CAPTURE=true`, or point `EMAIL_HOST` at a local mail sink (`EMAIL_PORT=1025 EMAIL_TLS=none`). A successful send means the mail server or Resend *accepted* the message (Resend's message id is logged); Platebook can't confirm it reached the inbox. The startup log says `Email provider: resend, verified` (or `smtp, verified`) when the settings work, and an error when they don't.
 
 ### Accounts & Onboarding
 

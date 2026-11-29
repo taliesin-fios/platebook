@@ -6,6 +6,7 @@
 
 #![allow(dead_code)]
 
+pub mod resend;
 pub mod smtp;
 
 use std::net::SocketAddr;

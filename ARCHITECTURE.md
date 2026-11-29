@@ -15,7 +15,7 @@
 | Auth | Accounts: email + password (bcrypt) or magic link → httpOnly JWT cookie `{ accountId, email }` |
 | AI | Per-account provider (`llm.rs`, reqwest): Anthropic Messages API or OpenAI-style Chat Completions; keys encrypted at rest (`ai_keys.rs`) |
 | PDF | Typst, rendered on the server (`server-rs/src/pdf/`); the client only downloads them |
-| Email | lettre (SMTP); without `EMAIL_HOST`, sends fail (no fake success); `EMAIL_CAPTURE=true` keeps mail in memory in dev/tests |
+| Email | lettre (SMTP) or the Resend HTTPS API (`EMAIL_PROVIDER=resend`); with neither configured, sends fail (no fake success); `EMAIL_CAPTURE=true` keeps mail in memory in dev/tests |
 | Payments | Mode-gated: `manual` (default) / `stripe` / `disabled` |
 | Deploy | Docker image (`server-rs/Dockerfile`); self-hosting with `docker-compose.selfhost.yml` (`docs/SELF_HOSTING.md`) |
 | Data migration | `tools/migrate-sqlite/`: one-time copy of the old Express server's SQLite file into Postgres |
@@ -50,7 +50,7 @@ platebook/
 │   │   ├── accounts.rs             # accounts, slugs, get_settings
 │   │   ├── routes/                 # One module per resource (same URLs as the old Express routers)
 │   │   ├── pdf/                    # Typst engine, data builders, templates/*.typ
-│   │   ├── email.rs                # lettre wrappers (magic link, intake, invoice, meal plan)
+│   │   ├── email.rs                # SMTP (lettre) / Resend transports + templates (magic link, intake, invoice, meal plan)
 │   │   ├── stripe.rs, anthropic.rs # External APIs over reqwest
 │   │   ├── money.rs                # integer-cents money helpers
 │   │   ├── rate_limit.rs           # Postgres-backed rate limits (per IP / per account)

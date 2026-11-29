@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: LicenseRef-PolyForm-Shield-1.0.0
 // Copyright (c) 2026 taliesin-fios. Platebook: https://github.com/taliesin-fios/platebook
 
-//! Port of `server/utils/email.js`: SMTP via lettre, same templates.
+//! Port of `server/utils/email.js`: SMTP via lettre or the Resend HTTPS API,
+//! same templates.
 //!
 //! How mail leaves depends on [`Config::email_mode`]:
 //! - SMTP (`EMAIL_HOST` set): handed to that server. Success means the server
 //!   accepted the message ([`Delivery::Smtp`]), not that it reached an inbox.
+//! - Resend (`EMAIL_PROVIDER=resend`): posted to Resend's API, for hosts that
+//!   block outbound SMTP (Railway below Pro). Success means Resend answered
+//!   2xx with a message id ([`Delivery::Resend`]); the id is logged so the
+//!   message can be found in Resend's dashboard. Any other answer is a failure.
 //! - Capture (`EMAIL_CAPTURE=true`, never in production): recorded in the
 //!   in-memory [`Outbox`] and reported as [`Delivery::Captured`], never as
 //!   sent. This is how tests and local development see mail.
@@ -50,12 +55,16 @@ pub enum EmailError {
     Address(String),
     #[error("could not build the message: {0}")]
     Build(String),
-    /// A transient SMTP failure (connection, timeout, 4xx): may work later.
-    #[error("SMTP error: {0}")]
+    /// A transient failure (connection, timeout, SMTP 4xx, API 5xx): may
+    /// work later.
+    #[error("send failed: {0}")]
     Smtp(String),
-    /// A permanent SMTP rejection (5xx: unknown recipient, bad login, …).
-    #[error("SMTP rejected: {0}")]
+    /// A permanent rejection (SMTP 5xx, API 4xx: bad recipient, …).
+    #[error("rejected: {0}")]
     Rejected(String),
+    /// The email provider's daily or monthly sending quota is used up.
+    #[error("sending quota exceeded: {0}")]
+    Quota(String),
     #[error("database error: {0}")]
     Db(#[from] sqlx::Error),
 }
@@ -67,6 +76,8 @@ pub enum EmailError {
 pub enum Delivery {
     /// Accepted by the SMTP server. Not proof that it reached an inbox.
     Smtp,
+    /// Accepted by the Resend API. Not proof that it reached an inbox.
+    Resend,
     /// Kept in the local capture outbox (`EMAIL_CAPTURE`); not sent.
     Captured,
 }
@@ -86,7 +97,7 @@ impl EmailError {
                 StatusCode::SERVICE_UNAVAILABLE,
                 "EMAIL_NOT_CONFIGURED",
                 format!(
-                    "Email isn't set up on this Platebook server, so the {what} was not sent.{fallback}, or ask whoever runs the server to add SMTP settings."
+                    "Email isn't set up on this Platebook server, so the {what} was not sent.{fallback}, or ask whoever runs the server to set up email."
                 ),
             ),
             EmailError::Smtp(_) => AppError::new(
@@ -101,6 +112,13 @@ impl EmailError {
                 "EMAIL_REJECTED",
                 format!(
                     "The mail server refused the {what}, so it was not sent. Check the email address; if it looks right, the server's mail settings may need attention.{fallback} meanwhile."
+                ),
+            ),
+            EmailError::Quota(_) => AppError::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "EMAIL_QUOTA_EXCEEDED",
+                format!(
+                    "This Platebook server has reached its email provider's sending limit for now, so the {what} was not sent. Try again tomorrow.{fallback} if it can't wait."
                 ),
             ),
             EmailError::Address(_) | EmailError::NoRecipient => AppError::new(
@@ -262,6 +280,7 @@ pub async fn send(
             state.outbox.push(email);
             return Ok(Delivery::Captured);
         }
+        EmailMode::Resend => return resend::send(config, email).await,
         EmailMode::Smtp => {}
     }
 
@@ -305,7 +324,7 @@ pub async fn send(
     // and just been slow to confirm, and a retry would send it twice.
     let transport = transport(config)?;
     let limit = config.email_timeout;
-    retry_once(
+    let response = retry_once(
         RETRY_DELAY,
         |e: &Attempt| match e {
             Attempt::TimedOut => false,
@@ -333,6 +352,14 @@ pub async fn send(
         Attempt::Smtp(e) if e.is_permanent() => EmailError::Rejected(e.to_string()),
         Attempt::Smtp(e) => EmailError::Smtp(e.to_string()),
     })?;
+    // The server's 250 reply usually carries its queue id: log it so a
+    // message can be traced in the provider's logs.
+    tracing::info!(
+        provider = "smtp",
+        reply = %format!("{} {}", response.code(), response.message().next().unwrap_or("")),
+        subject = %email.subject,
+        "[email] accepted by the SMTP server"
+    );
     Ok(Delivery::Smtp)
 }
 
@@ -372,11 +399,20 @@ where
     }
 }
 
-/// Reports the email setup at startup, and verifies an SMTP connection, so
-/// misconfiguration shows in the log instead of at the first send.
+/// Reports the email setup at startup, and verifies the SMTP connection or
+/// the Resend API key, so misconfiguration shows in the log instead of at
+/// the first send.
 pub async fn verify_transporter(config: &Config) {
     match config.email_mode() {
         EmailMode::Smtp => {}
+        EmailMode::Resend => {
+            match resend::check(config).await {
+                resend::Check::Ok(msg) => tracing::info!("{msg}"),
+                resend::Check::Warn(msg) => tracing::warn!("{msg}"),
+                resend::Check::Error(msg) => tracing::error!("{msg}"),
+            }
+            return;
+        }
         EmailMode::Capture => {
             tracing::warn!("EMAIL_CAPTURE=true: mail is kept in memory and logged, never sent");
             return;
@@ -384,6 +420,7 @@ pub async fn verify_transporter(config: &Config) {
         EmailMode::Disabled(reason) => {
             tracing::error!(
                 reason,
+                provider = config.email_provider.as_str(),
                 "Email is not configured: invoices, meal plans, booking confirmations, reminders and sign-in links will not be sent"
             );
             return;
@@ -391,11 +428,294 @@ pub async fn verify_transporter(config: &Config) {
     }
     match transport(config) {
         Ok(t) => match t.test_connection().await {
-            Ok(true) => tracing::info!("SMTP transporter verified"),
-            Ok(false) => tracing::warn!("SMTP transporter verify failed"),
-            Err(e) => tracing::warn!(error = %e, "SMTP transporter verify failed"),
+            Ok(true) => tracing::info!("Email provider: smtp, verified"),
+            Ok(false) => {
+                tracing::error!("Email provider: smtp, NOT verified (connection test failed)")
+            }
+            Err(e) => tracing::error!(error = %e, "Email provider: smtp, NOT verified"),
         },
-        Err(e) => tracing::warn!(error = %e, "SMTP transporter verify failed"),
+        Err(e) => tracing::error!(error = %e, "Email provider: smtp, NOT verified"),
+    }
+}
+
+pub mod resend {
+    //! The Resend HTTPS API (`EMAIL_PROVIDER=resend`).
+    //!
+    //! One `POST /emails` per message, with an `Idempotency-Key` that stays
+    //! the same on the single retry: Resend drops a repeat with a key it has
+    //! seen, so retrying a timeout can't send the message twice. A daily or
+    //! monthly quota error is not retried. The API key is never logged.
+
+    use base64::Engine;
+    use serde::Deserialize;
+    use serde_json::{Value, json};
+
+    use super::{Delivery, EmailError, OutgoingEmail, RETRY_DELAY, mailbox, retry_once};
+    use crate::config::Config;
+
+    /// Why one attempt failed.
+    #[derive(Debug)]
+    enum Attempt {
+        /// No answer (connection failure, timeout).
+        Network(String),
+        /// Resend answered with an error.
+        Status {
+            status: u16,
+            name: String,
+            message: String,
+        },
+    }
+
+    impl Attempt {
+        fn retryable(&self) -> bool {
+            match self {
+                Attempt::Network(_) => true,
+                Attempt::Status { status, name, .. } => {
+                    *status >= 500
+                        || (*status == 429 && name == "rate_limit_exceeded")
+                        || (*status == 409 && name == "concurrent_idempotent_requests")
+                }
+            }
+        }
+    }
+
+    #[derive(Deserialize, Default)]
+    struct ApiError {
+        #[serde(default)]
+        name: String,
+        #[serde(default)]
+        message: String,
+    }
+
+    fn client(config: &Config) -> Result<reqwest::Client, EmailError> {
+        reqwest::Client::builder()
+            .timeout(config.email_timeout)
+            .build()
+            .map_err(|e| EmailError::Build(e.to_string()))
+    }
+
+    fn url(config: &Config, path: &str) -> String {
+        format!("{}{path}", config.resend_api_base.trim_end_matches('/'))
+    }
+
+    /// The JSON body for `POST /emails`.
+    pub fn body(from: &str, email: &OutgoingEmail) -> Result<Value, EmailError> {
+        let to = mailbox(&email.to)?;
+        let mut body = json!({
+            "from": from,
+            "to": [to.to_string()],
+            "subject": email.subject,
+            "html": email.html,
+            "text": email.text,
+        });
+        if let Some(r) = email.reply_to.as_deref().filter(|r| !r.is_empty()) {
+            // Same as SMTP: a bad chef Reply-To doesn't block the client's mail.
+            match mailbox(r) {
+                Ok(m) => body["reply_to"] = json!(m.to_string()),
+                Err(_) => tracing::warn!(
+                    "[email] business email is not a valid address; sent without Reply-To"
+                ),
+            }
+        }
+        if !email.attachments.is_empty() {
+            let b64 = base64::engine::general_purpose::STANDARD;
+            body["attachments"] = email
+                .attachments
+                .iter()
+                .map(|(name, bytes)| {
+                    json!({
+                        "filename": name,
+                        "content": b64.encode(bytes),
+                        "content_type": "application/pdf",
+                    })
+                })
+                .collect();
+        }
+        Ok(body)
+    }
+
+    pub(super) async fn send(
+        config: &Config,
+        email: OutgoingEmail,
+    ) -> Result<Delivery, EmailError> {
+        let body = body(&config.email_from, &email)?;
+        let http = client(config)?;
+        let key = format!("platebook-{}", uuid::Uuid::new_v4());
+        let endpoint = url(config, "/emails");
+
+        let id = retry_once(RETRY_DELAY, Attempt::retryable, || {
+            let req = http
+                .post(&endpoint)
+                .bearer_auth(config.resend_api_key.trim())
+                .header("Idempotency-Key", &key)
+                .json(&body);
+            async move {
+                let res = req
+                    .send()
+                    .await
+                    .map_err(|e| Attempt::Network(e.without_url().to_string()))?;
+                let status = res.status();
+                let text = res
+                    .text()
+                    .await
+                    .map_err(|e| Attempt::Network(e.without_url().to_string()))?;
+                if status.is_success() {
+                    let id = serde_json::from_str::<Value>(&text)
+                        .ok()
+                        .and_then(|v| v["id"].as_str().map(str::to_string));
+                    return Ok(id);
+                }
+                let err: ApiError = serde_json::from_str(&text).unwrap_or_default();
+                Err(Attempt::Status {
+                    status: status.as_u16(),
+                    name: err.name,
+                    message: err.message,
+                })
+            }
+        })
+        .await
+        .map_err(|e| failure(e, &email.subject))?;
+
+        match id {
+            Some(id) => tracing::info!(
+                provider = "resend",
+                message_id = %id,
+                subject = %email.subject,
+                "[email] accepted by Resend"
+            ),
+            None => tracing::warn!(
+                provider = "resend",
+                subject = %email.subject,
+                "[email] accepted by Resend (2xx) but the answer had no message id"
+            ),
+        }
+        Ok(Delivery::Resend)
+    }
+
+    /// Maps a final failed attempt to an [`EmailError`], logging Resend's
+    /// own explanation (never the key).
+    fn failure(e: Attempt, subject: &str) -> EmailError {
+        match e {
+            Attempt::Network(msg) => {
+                tracing::warn!(provider = "resend", error = %msg, subject, "[email] not sent: Resend could not be reached");
+                EmailError::Smtp(format!("could not reach Resend: {msg}"))
+            }
+            Attempt::Status {
+                status,
+                name,
+                message,
+            } => {
+                tracing::error!(provider = "resend", status, name = %name, error = %message, subject, "[email] not sent: Resend refused it");
+                let detail = format!("{status} {name}: {message}");
+                match (status, name.as_str()) {
+                    (429, "daily_quota_exceeded" | "monthly_quota_exceeded") => {
+                        EmailError::Quota(detail)
+                    }
+                    (401, _)
+                    | (403, "restricted_api_key" | "suspended_api_key" | "invalid_api_key")
+                    | (400, "validation_error")
+                        if is_key_problem(status, &name, &message) =>
+                    {
+                        EmailError::NotConfigured("Resend refused RESEND_API_KEY")
+                    }
+                    // Unverified sender domain, or a resend.dev sender writing
+                    // to someone other than the account owner.
+                    (403, _) => EmailError::NotConfigured(
+                        "Resend refused the sender (is EMAIL_FROM's domain verified in Resend?)",
+                    ),
+                    (400..=499, _) if status != 429 && status != 409 => {
+                        EmailError::Rejected(detail)
+                    }
+                    _ => EmailError::Smtp(detail),
+                }
+            }
+        }
+    }
+
+    fn is_key_problem(status: u16, name: &str, message: &str) -> bool {
+        status == 401
+            || matches!(
+                name,
+                "restricted_api_key" | "suspended_api_key" | "invalid_api_key"
+            )
+            || message.to_ascii_lowercase().contains("api key")
+    }
+
+    /// Outcome of the startup check, as the line to log.
+    #[derive(Debug, PartialEq, Eq)]
+    pub enum Check {
+        Ok(String),
+        Warn(String),
+        Error(String),
+    }
+
+    /// Checks `RESEND_API_KEY` without sending mail: `GET /domains`. A
+    /// full-access key lists the domains, so the sender's domain is checked
+    /// too; a sending-only key answers `401 restricted_api_key`, which still
+    /// proves the key is real.
+    pub async fn check(config: &Config) -> Check {
+        let from_domain = config
+            .email_from
+            .parse::<lettre::message::Mailbox>()
+            .map(|m| m.email.domain().to_ascii_lowercase())
+            .unwrap_or_default();
+        let http = match client(config) {
+            Ok(c) => c,
+            Err(e) => return Check::Error(format!("Email provider: resend, NOT verified: {e}")),
+        };
+        let res = match http
+            .get(url(config, "/domains"))
+            .bearer_auth(config.resend_api_key.trim())
+            .send()
+            .await
+        {
+            Ok(r) => r,
+            Err(e) => {
+                return Check::Error(format!(
+                    "Email provider: resend, NOT verified: could not reach Resend ({})",
+                    e.without_url()
+                ));
+            }
+        };
+        let status = res.status().as_u16();
+        let text = res.text().await.unwrap_or_default();
+        let testing = from_domain == "resend.dev";
+        let testing_note = " EMAIL_FROM uses resend.dev, Resend's testing sender: it only delivers to the Resend account's own address. Verify a domain to email anyone else.";
+        if status == 200 {
+            if testing {
+                return Check::Warn(format!("Email provider: resend, verified.{testing_note}"));
+            }
+            let domains: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+            let found = domains["data"].as_array().and_then(|list| {
+                list.iter().find(|d| {
+                    d["name"]
+                        .as_str()
+                        .is_some_and(|n| n.eq_ignore_ascii_case(&from_domain))
+                })
+            });
+            return match found.and_then(|d| d["status"].as_str()) {
+                Some("verified") => Check::Ok(format!(
+                    "Email provider: resend, verified (sender domain {from_domain} is verified)"
+                )),
+                Some(other) => Check::Error(format!(
+                    "Email provider: resend, NOT ready: the API key works but {from_domain} is not verified in Resend (status: {other}). Mail will be refused until its DNS records verify."
+                )),
+                None => Check::Error(format!(
+                    "Email provider: resend, NOT ready: the API key works but {from_domain} (EMAIL_FROM) is not a domain in this Resend account. Add and verify it, or change EMAIL_FROM."
+                )),
+            };
+        }
+        let err: ApiError = serde_json::from_str(&text).unwrap_or_default();
+        if status == 401 && err.name == "restricted_api_key" {
+            let note = if testing { testing_note } else { "" };
+            return Check::Ok(format!(
+                "Email provider: resend, verified (sending-only key, so the sender domain {from_domain} could not be checked here).{note}"
+            ));
+        }
+        Check::Error(format!(
+            "Email provider: resend, NOT verified: Resend rejected RESEND_API_KEY ({status} {}: {}). Nothing will be sent until it is fixed.",
+            err.name, err.message
+        ))
     }
 }
 
