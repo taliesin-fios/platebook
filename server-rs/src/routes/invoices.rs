@@ -48,6 +48,7 @@ use crate::routes::intake::ClientLink;
 use crate::routes::payments;
 use crate::routes::sessions::{EmailSentResponse, body_date};
 use crate::routes::{JsonBody, body_id, parse_id};
+use crate::send_claim::{self, Target};
 use crate::state::AppState;
 use crate::stripe;
 
@@ -877,16 +878,13 @@ async fn email_invoice(
 ) -> BareResult<Json<EmailSentResponse>> {
     let id = guard(&mut t, &raw_id).await?;
     email::check_limit(&state, t.account.id).await?;
-    let just_sent: bool = sqlx::query_scalar(&format!(
-        "SELECT {} FROM invoices WHERE id = $1",
-        email::recently("emailed_at")
-    ))
-    .bind(id)
-    .bind(email::RESEND_WINDOW_SECS)
-    .fetch_one(&mut *t.tx)
-    .await?;
-    if just_sent && email::unavailable(&state).is_none() {
-        return Err(email::just_sent("invoice").into());
+    // One send at a time, and none right after a successful one. Undone if
+    // a check below refuses the send (the transaction rolls back).
+    if email::unavailable(&state).is_none()
+        && let Err(refused) =
+            send_claim::claim(&mut t.tx, &state.config, Target::Invoice, id, t.account.id).await?
+    {
+        return Err(refused.to_app_error(Target::Invoice).into());
     }
     let inv = invoice_or_404(&mut t.tx, id).await?;
     // A paid or void invoice says "amount due": never email it (a stale tab
@@ -917,7 +915,14 @@ async fn email_invoice(
         Err(err)
     } else {
         let (data, logo) = docs::invoice(&inv, &settings);
-        let pdf = pdf::render_blocking(Template::Invoice, data, logo.into_iter().collect()).await?;
+        let pdf =
+            match pdf::render_blocking(Template::Invoice, data, logo.into_iter().collect()).await {
+                Ok(pdf) => pdf,
+                Err(e) => {
+                    send_claim::release(&state.pool, Target::Invoice, id, account_id).await?;
+                    return Err(e.into());
+                }
+            };
         email::send_invoice_pdf(
             &state,
             email::InvoiceMail {
@@ -935,16 +940,17 @@ async fn email_invoice(
         .await
     };
 
-    // Remember the outcome (see sessions::email_pdf). A successful send also
-    // advances draft → sent, as before.
+    // Remember the outcome (see sessions::email_pdf) and clear the claim. A
+    // successful send also advances draft → sent, as before.
     let mut tx = begin_tenant(&state.pool, account_id).await?;
     sqlx::query(if sent.is_ok() {
-        "UPDATE invoices SET emailed_at = now(), email_failed_at = NULL,
+        "UPDATE invoices SET emailed_at = now(), email_failed_at = NULL, email_sending_until = NULL,
                 status = CASE WHEN status = 'draft' THEN 'sent' ELSE status END,
                 updated_at = CASE WHEN status = 'draft' THEN now() ELSE updated_at END
           WHERE id = $1 AND account_id = $2"
     } else {
-        "UPDATE invoices SET email_failed_at = now() WHERE id = $1 AND account_id = $2"
+        "UPDATE invoices SET email_failed_at = now(), email_sending_until = NULL
+          WHERE id = $1 AND account_id = $2"
     })
     .bind(id)
     .bind(account_id)
