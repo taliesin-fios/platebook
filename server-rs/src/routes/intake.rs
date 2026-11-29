@@ -54,6 +54,7 @@ use crate::rate_limit::ClientIp;
 use crate::routes::sessions::EmailSentResponse;
 use crate::routes::settings::EMAIL_RE;
 use crate::routes::{JsonBody, MAX_LIST_ITEMS, is_short_string_list, json_or_empty, parse_id};
+use crate::send_claim::{self, Target};
 use crate::serde_util::{json_array, opt_bool_as_int, ts};
 use crate::state::AppState;
 
@@ -318,10 +319,11 @@ async fn record_confirmation(
 ) -> Result<(), sqlx::Error> {
     let mut tx = begin_tenant(&state.pool, account_id).await?;
     sqlx::query(if sent {
-        "UPDATE client_intakes SET confirmation_emailed_at = now(), confirmation_email_failed_at = NULL
+        "UPDATE client_intakes SET confirmation_emailed_at = now(), confirmation_email_failed_at = NULL,
+                confirmation_sending_until = NULL
           WHERE id = $1 AND account_id = $2"
     } else {
-        "UPDATE client_intakes SET confirmation_email_failed_at = now()
+        "UPDATE client_intakes SET confirmation_email_failed_at = now(), confirmation_sending_until = NULL
           WHERE id = $1 AND account_id = $2"
     })
     .bind(id)
@@ -939,16 +941,19 @@ async fn resend_confirmation(
     .fetch_optional(&mut *t.tx)
     .await?;
     let (name, email) = row.ok_or_else(intake_not_found)?;
-    let just_sent: bool = sqlx::query_scalar(&format!(
-        "SELECT {} FROM client_intakes WHERE id = $1",
-        crate::email::recently("confirmation_emailed_at")
-    ))
-    .bind(id)
-    .bind(crate::email::RESEND_WINDOW_SECS)
-    .fetch_one(&mut *t.tx)
-    .await?;
-    if just_sent && crate::email::unavailable(&state).is_none() {
-        return Err(crate::email::just_sent("confirmation").into());
+    // One send at a time, and none right after a successful one (see
+    // send_claim). Undone if a check below refuses the send.
+    if crate::email::unavailable(&state).is_none()
+        && let Err(refused) = send_claim::claim(
+            &mut t.tx,
+            &state.config,
+            Target::Confirmation,
+            id,
+            account_id,
+        )
+        .await?
+    {
+        return Err(refused.to_app_error(Target::Confirmation).into());
     }
     let Some(to) = email.filter(|e| !e.is_empty()) else {
         return Err(AppError::new(

@@ -216,11 +216,6 @@ pub fn just_sent(what: &str) -> AppError {
     )
 }
 
-/// SQL condition: `col` is a successful send inside the repeat window ($2).
-pub fn recently(col: &str) -> String {
-    format!("COALESCE({col} > now() - make_interval(secs => $2), false)")
-}
-
 /// `Some(error)` when this server has no email transport, so a route can
 /// fail fast (and record the failure) before rendering an attachment.
 pub fn unavailable(state: &AppState) -> Option<EmailError> {

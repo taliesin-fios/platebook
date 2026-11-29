@@ -32,6 +32,7 @@ pub mod routes;
 pub mod safe_fetch;
 pub mod security_headers;
 pub mod seed;
+pub mod send_claim;
 pub mod serde_util;
 pub mod state;
 pub mod stripe;

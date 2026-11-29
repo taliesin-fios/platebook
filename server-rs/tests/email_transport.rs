@@ -181,29 +181,149 @@ async fn retry_after_the_mail_server_recovers_clears_the_failure(pool: PgPool) {
     assert_eq!(smtp.messages().len(), 1);
 }
 
+/// Concurrent clicks on one invoice, meal plan or confirmation send it exactly
+/// once: the others are told it's being sent (or was just sent). The slow mail
+/// server makes the requests overlap every time.
 #[sqlx::test(migrator = "MIGRATOR")]
-async fn repeated_clicks_leave_one_consistent_state(pool: PgPool) {
-    let smtp = FakeSmtp::start(Mode::Accept).await;
+async fn concurrent_clicks_send_exactly_once(pool: PgPool) {
+    let smtp = FakeSmtp::start(Mode::SlowAccept).await;
     let (app, _) = app_with(pool.clone(), smtp.config(test_config()));
-    let (c, _, invoice_url) = chef_with_work(&pool, &app, "Clicky Kitchen").await;
-    let url = format!("{invoice_url}/email");
-    let results = c.concurrently(3, || post(url.clone(), json!({}))).await;
-    let ok = results
-        .iter()
-        .filter(|r| r.status == StatusCode::OK)
-        .count();
-    assert!(
-        results
+    let (c, session_url, invoice_url) = chef_with_work(&pool, &app, "Clicky Kitchen").await;
+    let intake = post(
+        "/api/intake",
+        json!({ "slug": "clicky-kitchen", "name": "Clicky Client",
+                "email": "clicky.client@example.com", "terms_accepted": true }),
+    )
+    .send(&app)
+    .await;
+    assert_eq!(intake.status, StatusCode::CREATED, "{}", intake.body);
+    let intake_id = intake.body["id"].as_i64().unwrap();
+    let intake_url = format!("/api/intake/{intake_id}");
+    // The submit sends the confirmation and the chef's alert in the
+    // background: let both finish, then move the confirmation out of the
+    // repeat window so a resend is allowed.
+    for _ in 0..100 {
+        let i = c.get(&intake_url).await.body;
+        if i["confirmation_emailed_at"].is_string() && smtp.messages().len() >= 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    sqlx::query(
+        "UPDATE client_intakes SET confirmation_emailed_at = now() - interval '1 hour' WHERE id = $1",
+    )
+    .bind(intake_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    for (url, what) in [
+        (format!("{invoice_url}/email"), "invoice"),
+        (format!("{session_url}/email-pdf"), "meal plan"),
+        (format!("{intake_url}/resend-confirmation"), "confirmation"),
+    ] {
+        let sent_before = smtp.messages().len();
+        let results = c.concurrently(4, || post(url.clone(), json!({}))).await;
+        let statuses: Vec<_> = results
             .iter()
-            .all(|r| r.status == StatusCode::OK || r.status == StatusCode::TOO_MANY_REQUESTS),
-        "{:?}",
-        results.iter().map(|r| r.status).collect::<Vec<_>>()
-    );
-    // Each accepted request is one message: nothing claimed that wasn't sent.
-    assert_eq!(smtp.messages().len(), ok);
+            .map(|r| (r.status, r.body["code"].clone()))
+            .collect();
+        let ok = results
+            .iter()
+            .filter(|r| r.status == StatusCode::OK)
+            .count();
+        let refused = results
+            .iter()
+            .filter(|r| {
+                r.status == StatusCode::CONFLICT
+                    && (r.body["code"] == "EMAIL_IN_PROGRESS"
+                        || r.body["code"] == "EMAIL_JUST_SENT")
+            })
+            .count();
+        let limited = results
+            .iter()
+            .filter(|r| r.status == StatusCode::TOO_MANY_REQUESTS)
+            .count();
+        assert_eq!(ok, 1, "{what}: exactly one send succeeds: {statuses:?}");
+        assert_eq!(ok + refused + limited, 4, "{what}: {statuses:?}");
+        assert_eq!(
+            smtp.messages().len() - sent_before,
+            1,
+            "{what}: exactly one message reached the mail server"
+        );
+    }
+
     let invoice = c.get(&invoice_url).await.body;
     assert_eq!(invoice["status"], "sent");
     assert!(invoice["email_failed_at"].is_null());
+    assert!(c.get(&session_url).await.body["pdf_emailed_at"].is_string());
+}
+
+/// A claim is cleared when the outcome is recorded, and one left behind by a
+/// send that never finished expires instead of blocking the invoice forever.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn send_claims_are_cleared_and_expire(pool: PgPool) {
+    let smtp = FakeSmtp::start(Mode::RejectRecipient).await;
+    let (app, _) = app_with(pool.clone(), smtp.config(test_config()));
+    let (c, _, invoice_url) = chef_with_work(&pool, &app, "Claim Kitchen").await;
+    let id: i64 = invoice_url.rsplit('/').next().unwrap().parse().unwrap();
+    let claim = |sql: &'static str| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query(sql).bind(id).execute(&pool).await.unwrap();
+        }
+    };
+    let sending_until = || async {
+        sqlx::query_scalar::<_, Option<chrono::DateTime<chrono::Utc>>>(
+            "SELECT email_sending_until FROM invoices WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+
+    // A failed send clears its claim, so "Try again" works at once.
+    let res = c.post(&format!("{invoice_url}/email"), json!({})).await;
+    assert_eq!(res.status, StatusCode::BAD_GATEWAY, "{}", res.body);
+    assert!(sending_until().await.is_none(), "failure clears the claim");
+
+    // A live claim (another send in progress) refuses the click.
+    claim("UPDATE invoices SET email_sending_until = now() + interval '1 minute' WHERE id = $1")
+        .await;
+    let res = c.post(&format!("{invoice_url}/email"), json!({})).await;
+    assert_eq!(res.status, StatusCode::CONFLICT, "{}", res.body);
+    assert_eq!(res.body["code"], "EMAIL_IN_PROGRESS");
+    assert!(
+        smtp.connections() == 1,
+        "nothing was sent for the refused click"
+    );
+
+    // An expired claim (a send that died) doesn't block anything.
+    claim("UPDATE invoices SET email_sending_until = now() - interval '1 second' WHERE id = $1")
+        .await;
+    smtp.set_mode(Mode::Accept);
+    let res = c.post(&format!("{invoice_url}/email"), json!({})).await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.body);
+    assert!(sending_until().await.is_none(), "success clears the claim");
+
+    // Right after a success: just sent, not in progress.
+    let res = c.post(&format!("{invoice_url}/email"), json!({})).await;
+    assert_eq!(res.status, StatusCode::CONFLICT, "{}", res.body);
+    assert_eq!(res.body["code"], "EMAIL_JUST_SENT");
+
+    // A refusal that comes after the claim (no client email) undoes it.
+    sqlx::query("UPDATE invoices SET emailed_at = NULL, client_email = NULL WHERE id = $1")
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let res = c.post(&format!("{invoice_url}/email"), json!({})).await;
+    assert_eq!(res.body["code"], "NO_EMAIL", "{}", res.body);
+    assert!(
+        sending_until().await.is_none(),
+        "a rolled-back claim leaves nothing"
+    );
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]

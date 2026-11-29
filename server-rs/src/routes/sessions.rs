@@ -46,6 +46,7 @@ use crate::ownership::{Scoped, owned, owned_ids};
 use crate::pdf::{self, Template, docs};
 use crate::routes::costs::{MARGIN_PCT_SQL, pct};
 use crate::routes::{JsonBody, body_id, parse_id};
+use crate::send_claim::{self, Target};
 use crate::serde_util::{json_array, json_text};
 use crate::state::AppState;
 
@@ -879,16 +880,13 @@ async fn email_pdf(
         .await
         .map_err(|e| e.restyle(crate::error::ErrorStyle::Db))?;
     email::check_limit(&state, t.account.id).await?;
-    let just_sent: Option<bool> = sqlx::query_scalar(&format!(
-        "SELECT {} FROM sessions WHERE id = $1",
-        email::recently("pdf_emailed_at")
-    ))
-    .bind(id)
-    .bind(email::RESEND_WINDOW_SECS)
-    .fetch_optional(&mut *t.tx)
-    .await?;
-    if just_sent == Some(true) && email::unavailable(&state).is_none() {
-        return Err(email::just_sent("meal plan").into());
+    // One send at a time, and none right after a successful one (see
+    // send_claim). Undone if a check below refuses the send.
+    if email::unavailable(&state).is_none()
+        && let Err(refused) =
+            send_claim::claim(&mut t.tx, &state.config, Target::MealPlan, id, t.account.id).await?
+    {
+        return Err(refused.to_app_error(Target::MealPlan).into());
     }
     let Some(session) = session_with_details(&mut t.tx, id).await? else {
         return Err(AppError::bare(StatusCode::NOT_FOUND, "Session not found").into());
@@ -920,12 +918,19 @@ async fn email_pdf(
     let sent = if let Some(err) = email::unavailable(&state) {
         Err(err)
     } else {
-        let pdf = pdf::render_blocking(
+        let pdf = match pdf::render_blocking(
             Template::MealPlan,
             docs::meal_plan(&session, &settings, &conflicts),
             vec![],
         )
-        .await?;
+        .await
+        {
+            Ok(pdf) => pdf,
+            Err(e) => {
+                send_claim::release(&state.pool, Target::MealPlan, id, account_id).await?;
+                return Err(e.into());
+            }
+        };
         email::send_meal_plan_pdf(
             &state,
             email::MealPlan {
@@ -944,10 +949,12 @@ async fn email_pdf(
     // a retry) after the chef has left it.
     let mut tx = begin_tenant(&state.pool, account_id).await?;
     sqlx::query(if sent.is_ok() {
-        "UPDATE sessions SET pdf_emailed_at = now(), pdf_email_failed_at = NULL
+        "UPDATE sessions SET pdf_emailed_at = now(), pdf_email_failed_at = NULL,
+                pdf_email_sending_until = NULL
           WHERE id = $1 AND account_id = $2"
     } else {
-        "UPDATE sessions SET pdf_email_failed_at = now() WHERE id = $1 AND account_id = $2"
+        "UPDATE sessions SET pdf_email_failed_at = now(), pdf_email_sending_until = NULL
+          WHERE id = $1 AND account_id = $2"
     })
     .bind(id)
     .bind(account_id)

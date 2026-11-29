@@ -24,6 +24,9 @@ pub enum Mode {
     Silent,
     /// `535 5.7.8` at MAIL FROM: the server refuses our login.
     AuthFailed,
+    /// Accept, but take 400 ms to confirm each message, so concurrent sends
+    /// are sure to overlap.
+    SlowAccept,
 }
 
 #[derive(Clone)]
@@ -121,6 +124,9 @@ impl FakeSmtp {
                     data.push('\n');
                 }
                 self.messages.lock().unwrap().push(data);
+                if let Mode::SlowAccept = mode {
+                    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+                }
                 b"250 OK queued\r\n"
             } else if cmd.starts_with("QUIT") {
                 let _ = w.write_all(b"221 Bye\r\n").await;
