@@ -85,7 +85,9 @@ try {
       INTAKE_SECRET: 'test-intake-secret-for-smoke-tests',
       CLIENT_URL: 'http://localhost:5174',
       // Tests must never send real mail, take payments or call the AI API.
+      EMAIL_PROVIDER: 'smtp',
       EMAIL_HOST: '',
+      RESEND_API_KEY: '',
       PAYMENTS_MODE: 'manual',
       SIGNUP_MODE: 'open',
       ANTHROPIC_API_KEY: '',

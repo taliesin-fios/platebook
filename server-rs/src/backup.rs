@@ -3,16 +3,18 @@
 
 //! Replacement for `server/utils/backupScheduler.js` + `server/scripts/backup.js`.
 //!
-//! On Railway, managed Postgres already takes daily backups with
-//! point-in-time restore, so this is **off by default**. Set
-//! `AUTO_BACKUP=true` to also keep `pg_dump` custom-format dumps in
-//! `BACKUP_DIR` (a mounted volume), e.g. for an off-platform copy:
+//! **Off by default.** Set `AUTO_BACKUP=true` to keep `pg_dump`
+//! custom-format dumps in `BACKUP_DIR` (a mounted volume). The dumps stay on
+//! the app's own machine, so this suits a self-hosted box whose volume is
+//! copied elsewhere. It is not an off-site backup: on Railway (whose Hobby
+//! plan has no built-in database backups) use the nightly job in
+//! `tools/backup/` instead, see `docs/BACKUPS.md`.
 //!
 //! - checks hourly; runs once per UTC day after `AUTO_BACKUP_HOUR` (default 3),
 //!   so a restart at any time neither misses nor repeats a day;
 //! - writes `chef_app_YYYY-MM-DD_HHMMSS.dump` and keeps the newest 30.
 //!
-//! Restore with `pg_restore --clean --if-exists -d "$DATABASE_URL" <file>`.
+//! Restore into a new database, never over the live one (`docs/BACKUPS.md`).
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -92,7 +94,7 @@ pub fn due(last: Option<NaiveDate>, now: chrono::DateTime<Utc>, hour: u32) -> bo
 /// Starts the hourly check in the background (no-op unless `AUTO_BACKUP=true`).
 pub fn start_scheduler(config: &Config) {
     if !config.backup.enabled {
-        tracing::info!("automatic pg_dump backups off (Railway Postgres backups apply)");
+        tracing::info!("in-app pg_dump backups off (AUTO_BACKUP); see docs/BACKUPS.md");
         return;
     }
     let url = config.database_url.clone();

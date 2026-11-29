@@ -192,13 +192,20 @@ async fn repeated_clicks_leave_one_consistent_state(pool: PgPool) {
         .iter()
         .filter(|r| r.status == StatusCode::OK)
         .count();
+    // The repeat guard is checked before the send and recorded after it, so a
+    // click that starts after another has finished gets 409 EMAIL_JUST_SENT;
+    // whether that happens depends on scheduling. All three are valid answers.
     assert!(
+        results.iter().all(|r| r.status == StatusCode::OK
+            || r.status == StatusCode::TOO_MANY_REQUESTS
+            || (r.status == StatusCode::CONFLICT && r.body["code"] == "EMAIL_JUST_SENT")),
+        "{:?}",
         results
             .iter()
-            .all(|r| r.status == StatusCode::OK || r.status == StatusCode::TOO_MANY_REQUESTS),
-        "{:?}",
-        results.iter().map(|r| r.status).collect::<Vec<_>>()
+            .map(|r| (r.status, r.body["code"].clone()))
+            .collect::<Vec<_>>()
     );
+    assert!(ok >= 1, "at least one click sends");
     // Each accepted request is one message: nothing claimed that wasn't sent.
     assert_eq!(smtp.messages().len(), ok);
     let invoice = c.get(&invoice_url).await.body;

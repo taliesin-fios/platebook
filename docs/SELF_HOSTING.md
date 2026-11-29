@@ -64,7 +64,9 @@ With nginx, proxy to `http://127.0.0.1:3000`, set `proxy_set_header X-Forwarded-
 
 ## Email
 
-Without `EMAIL_HOST` the server has no email: invoice, meal-plan and booking-confirmation sends fail with a message telling the chef to download the PDF instead, nothing is marked as sent, reminders wait, and sign-in links and password resets can't be sent (the pages say so). The startup log says when email isn't configured. `EMAIL_USER` and `EMAIL_PASS` go together; a partial setup counts as no email. Set `EMAIL_HOST`, `EMAIL_PORT` (587 for STARTTLS), `EMAIL_USER`, `EMAIL_PASS` and `EMAIL_FROM` from your mail provider.
+Without an email transport the server has no email: invoice, meal-plan and booking-confirmation sends fail with a message telling the chef to download the PDF instead, nothing is marked as sent, reminders wait, and sign-in links and password resets can't be sent (the pages say so). The startup log says when email isn't configured. `EMAIL_USER` and `EMAIL_PASS` go together; a partial setup counts as no email. Set `EMAIL_HOST`, `EMAIL_PORT` (587 for STARTTLS), `EMAIL_USER`, `EMAIL_PASS` and `EMAIL_FROM` from your mail provider.
+
+If your host blocks outbound SMTP (Railway does on its Free, Trial and Hobby plans), send through Resend's HTTPS API instead: `EMAIL_PROVIDER=resend`, `RESEND_API_KEY` (a *Sending access* key) and `EMAIL_FROM` at a domain you've verified in Resend. Resend's free plan allows 100 emails a day and 3,000 a month; past that, sends fail with a clear message until the quota resets. On start the log says `Email provider: resend, verified`, or explains what's wrong (bad key, sender domain not verified). Each accepted message's Resend id is logged so you can find it in Resend's Logs page.
 
 Client emails use the chef's business email (Settings) as `Reply-To`. To keep mail out of spam, send from a domain whose SPF, DKIM and DMARC records include your mail provider.
 
@@ -75,7 +77,9 @@ Client emails use the chef's business email (Settings) as `Reply-To`. To keep ma
 
 ## Backups and restore
 
-Postgres data lives in the `db-data` Docker volume. With `AUTO_BACKUP=true` the app writes a daily `pg_dump` at `AUTO_BACKUP_HOUR` (server local time) into the `backups` volume and keeps 30. Copy those off the machine regularly.
+Postgres data lives in the `db-data` Docker volume. With `AUTO_BACKUP=true` the app writes a daily `pg_dump` at `AUTO_BACKUP_HOUR` (UTC) into the `backups` volume and keeps 30. Copy those off the machine regularly.
+
+For an encrypted, off-site copy with a failure alert, the nightly job in `tools/backup/` works on any host that can run a container on a schedule: see [BACKUPS.md](BACKUPS.md). It also has a restore script that only ever restores into a **new** database, which is the safe way to check a backup before relying on it.
 
 ```bash
 # take a backup now
