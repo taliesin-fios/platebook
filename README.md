@@ -159,7 +159,7 @@ All configuration lives in `server-rs/.env` (gitignored). The annotated template
 | `EMAIL_TIMEOUT_SECS` | Optional | Longest one SMTP attempt may take (default `20`, 1–120) |
 | `EMAIL_CAPTURE` | Optional | `true` (dev/test only, refused in production and with `EMAIL_HOST`) keeps mail in memory and the log instead of sending it; the app labels it "captured", never "sent" |
 | `ALLOW_DEV_LINK` | Optional | `true` (dev only, no SMTP) returns magic/reset links in the API response |
-| `AUTO_BACKUP` | Optional | `true` runs a daily `pg_dump` into `BACKUP_DIR` (at `AUTO_BACKUP_HOUR`) |
+| `AUTO_BACKUP` | Optional | `true` runs a daily `pg_dump` into `BACKUP_DIR` (at `AUTO_BACKUP_HOUR`, UTC) on the app's own machine. Not off-site: on Railway use the nightly job in `tools/backup/` ([docs/BACKUPS.md](docs/BACKUPS.md)) |
 | `RUST_LOG` | Optional | Log filter (default `info,tower_http=info`) |
 
 > Without a transport (`EMAIL_HOST`, or `EMAIL_PROVIDER=resend` with `RESEND_API_KEY` and `EMAIL_FROM`) the server has **no email**: sending an invoice, meal plan or booking confirmation fails with a clear message (and offers the PDF download), nothing is marked sent, reminders wait, and the sign-in/reset pages say email isn't available. For local development set `EMAIL_CAPTURE=true`, or point `EMAIL_HOST` at a local mail sink (`EMAIL_PORT=1025 EMAIL_TLS=none`). A successful send means the mail server or Resend *accepted* the message (Resend's message id is logged); Platebook can't confirm it reached the inbox. The startup log says `Email provider: resend, verified` (or `smtp, verified`) when the settings work, and an error when they don't.

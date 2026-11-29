@@ -70,7 +70,7 @@ pub struct Config {
     pub ai_allow_private_urls: bool,
     /// Directory with the built React app, served when set (production).
     pub client_dist: Option<String>,
-    /// Optional pg_dump backups (Railway Postgres has its own; off by default).
+    /// Optional in-app pg_dump backups (off by default; see docs/BACKUPS.md).
     pub backup: BackupConfig,
     /// `SIGNUP_MODE`: who may create an account.
     pub signup_mode: SignupMode,

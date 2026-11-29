@@ -77,7 +77,9 @@ Client emails use the chef's business email (Settings) as `Reply-To`. To keep ma
 
 ## Backups and restore
 
-Postgres data lives in the `db-data` Docker volume. With `AUTO_BACKUP=true` the app writes a daily `pg_dump` at `AUTO_BACKUP_HOUR` (server local time) into the `backups` volume and keeps 30. Copy those off the machine regularly.
+Postgres data lives in the `db-data` Docker volume. With `AUTO_BACKUP=true` the app writes a daily `pg_dump` at `AUTO_BACKUP_HOUR` (UTC) into the `backups` volume and keeps 30. Copy those off the machine regularly.
+
+For an encrypted, off-site copy with a failure alert, the nightly job in `tools/backup/` works on any host that can run a container on a schedule: see [BACKUPS.md](BACKUPS.md). It also has a restore script that only ever restores into a **new** database, which is the safe way to check a backup before relying on it.
 
 ```bash
 # take a backup now
