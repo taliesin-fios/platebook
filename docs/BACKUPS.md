@@ -12,7 +12,7 @@ On Railway's **Hobby** plan there are no built-in database backups: railway.com/
 
 1. `pg_dump` (custom format, Postgres 18 client) over Railway's **private network**. The database never needs a public port.
 2. Checks the dump with `pg_restore --list` and makes sure it contains the `accounts` table.
-3. Encrypts it with [age](https://age-encryption.org) using your **public** key. The private key never goes to Railway or the storage provider, so a leaked storage key doesn't leak client data.
+3. Encrypts it with [age](https://age-encryption.org) using your **public** key. The private key never goes to Railway or the storage provider, so a leaked storage key doesn't leak client data. With a post-quantum key (below) a copy can't be decrypted later by a quantum computer either.
 4. Uploads it with rclone to **private** S3-compatible storage off Railway, then checks the uploaded size.
 5. Keeps the newest **7 daily** copies, plus **4 weekly** copies made on Sundays (UTC). Old copies are deleted only after the new one is safely uploaded.
 6. Pings an alert service when it starts, when it succeeds and when it fails. If a run fails **or never happens**, you get an email.
@@ -23,12 +23,16 @@ Cost: the cron container runs for under a minute a day (cents per month). Storag
 
 ### 1. Make the encryption key (on your own computer)
 
+Use a **post-quantum** key. You need age 1.3 or newer (`age --version`; get it from [the age releases](https://github.com/FiloSottile/age/releases) or your package manager):
+
 ```bash
-age-keygen -o platebook-backup-key.txt      # prints "Public key: age1…"
+age-keygen -pq -o platebook-backup-key.txt  # prints "Public key: age1pq1…"
 ```
 
-- The **public key** (`age1…`) goes into Railway as `BACKUP_AGE_RECIPIENT`.
+- The **public key** (`age1pq1…`, about 2,000 characters; copy all of it) goes into Railway as `BACKUP_AGE_RECIPIENT`. `age-keygen -y platebook-backup-key.txt` prints it again.
 - The **private key file** is the only way to read the backups. Keep it in your password manager **and** one offline copy. Never put it in Railway, GitHub or the storage bucket. If you lose it, every backup is unreadable.
+
+Why post-quantum: backups stay in storage for weeks, and anyone who copies them (a leaked storage key, a provider breach) can keep them for years. A classical age key (`age1…`, X25519) could be broken by a large enough quantum computer later ("harvest now, decrypt later"). An `age1pq1…` key combines ML-KEM-768 with X25519, so a copy stays safe as long as either holds. Classical `age1…` keys still work; to move off one, see [Rotating the key](#rotating-the-key-or-moving-to-a-post-quantum-one).
 
 ### 2. Make a private bucket
 
@@ -62,7 +66,7 @@ In the Platebook project: **New → GitHub Repo → taliesin-fios/platebook**. T
 | Variable | Value |
 | --- | --- |
 | `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` (the private URL) |
-| `BACKUP_AGE_RECIPIENT` | your `age1…` public key |
+| `BACKUP_AGE_RECIPIENT` | your `age1pq1…` public key (a classical `age1…` key also works) |
 | `BACKUP_REMOTE` | `offsite:platebook-backups` (the bucket name) |
 | `RCLONE_CONFIG_OFFSITE_TYPE` | `s3` |
 | `RCLONE_CONFIG_OFFSITE_PROVIDER` | `Cloudflare` (or `Other` for B2) |
@@ -78,7 +82,7 @@ Optional: `BACKUP_KEEP_DAILY` (default 7), `BACKUP_KEEP_WEEKLY` (default 4), `BA
 
 Deploy the service, then trigger one run outside the schedule with the Railway CLI (`railway cron run`, see `railway cron list`). Check that:
 
-- The deploy log ends with `[backup] platebook backup ok: platebook_<time>.dump.age …`.
+- The deploy log says `encrypting with age v1.3.2 to a post-quantum (ML-KEM-768 + X25519) key` and ends with `[backup] platebook backup ok: platebook_<time>.dump.age …`.
 - The bucket has `daily/platebook_<time>.dump.age` (and `weekly/…` on a Sunday).
 - healthchecks.io shows the check as **up**.
 
@@ -86,7 +90,7 @@ Then do a test restore (below). A backup you haven't restored isn't proven.
 
 ## Restore into a new database
 
-You need `psql`, `pg_restore` (**version 18 or newer**, since dumps come from pg_dump 18), `age` and `rclone`, or Docker (option B).
+You need `psql`, `pg_restore` (**version 18 or newer**, since dumps come from pg_dump 18), `age` (**1.3 or newer** for copies made with an `age1pq1…` key) and `rclone`, or Docker (option B, which has all of them).
 
 The script `tools/backup/restore.sh`:
 
@@ -142,6 +146,19 @@ Add `SOURCE_DATABASE_URL` pointing at production. It's only read (`SELECT count(
 5. Keep the old database until you're sure, then remove it.
 
 Afterwards, drop throwaway restore databases (`DROP DATABASE "platebook_restore_…";`) or the container (`docker rm -f pb-restore`), and delete any decrypted dump files.
+
+## Rotating the key, or moving to a post-quantum one
+
+Do this to move an existing setup from a classical `age1…` key to a post-quantum `age1pq1…` key, or when a private key may have leaked. Each stored copy can only be read with the key it was made with, and copies already in storage aren't re-encrypted: they're replaced as the retention deletes them.
+
+1. Make the new key on your own computer: `age-keygen -pq -o platebook-backup-key-2026-12.txt` (age 1.3+). Store it like the old one (password manager **and** an offline copy).
+2. In Railway, set `BACKUP_AGE_RECIPIENT` on the `backup` service to the new `age1pq1…` public key. The next run (or `railway cron run`) uses it; its log says `post-quantum (ML-KEM-768 + X25519)`.
+3. Do a test restore of that new copy with the **new** key file (`BACKUP_AGE_IDENTITY=platebook-backup-key-2026-12.txt … restore.sh latest`).
+4. **Keep the old private key** until the last copy made with it is gone: with the default retention that's 7 days for the daily copies and **4 weeks** for the weekly ones (the 4th Sunday copy after the switch replaces the last old one). Check with `rclone lsf offsite:platebook-backups/weekly/`: once every file is newer than the switch, no old copy is left.
+5. Until then, restore with both keys: put them in one file (`cat platebook-backup-key.txt platebook-backup-key-2026-12.txt > both-keys.txt`) and pass it as `BACKUP_AGE_IDENTITY`. age tries each key, so any copy restores. Delete `both-keys.txt` afterwards.
+6. After the 4 weeks, delete the old private key everywhere you stored it.
+
+If the old key **leaked**, don't wait for the retention: after step 3, delete the copies made with it: list `daily/` and `weekly/` with `rclone lsf`, then remove each copy older than the switch with `rclone deletefile offsite:platebook-backups/daily/<name>` (or in the provider's console). Any copy someone already took stays readable with the leaked key, so treat its contents as exposed.
 
 ## Routine
 

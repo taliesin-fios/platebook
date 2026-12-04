@@ -28,7 +28,7 @@ fail() { printf 'FAIL  %s\n' "$*" >&2; exit 1; }
 cleanup() {
   [ -n "${srv_pid:-}" ] && kill "$srv_pid" 2>/dev/null || true
   [ -n "${hc_pid:-}" ] && kill "$hc_pid" 2>/dev/null || true
-  for db in "$SRC_DB" "$RESTORE_DB" "${RESTORE_DB}_b"; do
+  for db in "$SRC_DB" "$RESTORE_DB" "${RESTORE_DB}_b" "${RESTORE_DB}_pq" "${RESTORE_DB}_old"; do
     psql "$ADMIN" -Xq -c "DROP DATABASE IF EXISTS \"$db\" WITH (FORCE)" 2>/dev/null || true
   done
   rm -rf "$T"
@@ -58,8 +58,12 @@ kill "$srv_pid"; wait "$srv_pid" 2>/dev/null || true; srv_pid=""
 ok "synthetic source database ($SRC_DB) via the API"
 
 # --- local stand-ins ----------------------------------------------------------
+case "$(age --version)" in v1.[0-2].* | v1.[0-2] | v0.*) fail "age $(age --version) is too old: the post-quantum tests need age 1.3 or newer" ;; esac
+# The 30-day run below uses a classical X25519 key, as existing setups do; the
+# post-quantum key takes over later in the test, like a key rotation.
 age-keygen -o "$T/key.txt" 2>/dev/null
 RECIPIENT=$(age-keygen -y "$T/key.txt")
+case "$RECIPIENT" in age1pq1*) fail "expected a classical key from plain age-keygen" ;; age1*) ;; *) fail "bad recipient: $RECIPIENT" ;; esac
 mkdir -p "$T/remote"
 hc_port=$((40000 + RANDOM % 20000))
 python3 -I - "$hc_port" "$T/pings" <<'PY' &
@@ -116,6 +120,36 @@ n=$(psql "$SERVER/$RESTORE_DB" -XAtq -v ON_ERROR_STOP=1 -c "BEGIN" -c "SET LOCAL
 [ "$n" = 3 ] || fail "RLS check on the restored database: $n"
 ok "restored database keeps row-level security working"
 
+# --- post-quantum key (age-keygen -pq): rotate to it, back up, restore -----------------
+age-keygen -pq -o "$T/pq-key.txt" 2>/dev/null
+PQ_RECIPIENT=$(age-keygen -y "$T/pq-key.txt")
+case "$PQ_RECIPIENT" in age1pq1*) ;; *) fail "age-keygen -pq gave no age1pq1… recipient: ${PQ_RECIPIENT:0:20}" ;; esac
+grep -q '^AGE-SECRET-KEY-PQ-1' "$T/pq-key.txt" || fail "unexpected post-quantum identity format"
+grep -qx "# public key: $PQ_RECIPIENT" "$T/pq-key.txt" || fail "age-keygen -y disagrees with the key file's public key"
+old_recipient=$RECIPIENT
+RECIPIENT=$PQ_RECIPIENT
+run_backup 2026-12-01T10:17:00Z
+pq_file="$T/remote/daily/platebook_20261201T101700Z.dump.age"
+[ -f "$pq_file" ] || fail "no backup written with the post-quantum key"
+head -c 4096 "$pq_file" | grep -aq '^-> mlkem768x25519 ' || fail "the post-quantum copy has no mlkem768x25519 recipient stanza"
+! head -c 4096 "$pq_file" | grep -aq '^-> X25519 ' || fail "the post-quantum copy also has a classical X25519 stanza"
+! grep -aq 'Synthetic Household' "$pq_file" || fail "plaintext data in the post-quantum copy"
+grep -q 'to a post-quantum (ML-KEM-768 + X25519) key' "$T/backup.log" || fail "backup log doesn't say the key is post-quantum"
+[ "$(ls "$T/remote/daily" | wc -l)" = 7 ] || fail "retention changed after switching keys"
+ok "a backup with an age-keygen -pq key (age1pq1…) is encrypted to ML-KEM-768 + X25519 only"
+
+out=$(TARGET_DATABASE_URL="$SERVER/${RESTORE_DB}_pq" BACKUP_AGE_IDENTITY="$T/pq-key.txt" BACKUP_REMOTE="offsite:$T/remote"   SOURCE_DATABASE_URL="$SRC_URL" "$here/restore.sh" latest 2>&1) || fail "post-quantum restore failed: $out"
+echo "$out" | grep -q 'row counts match' || fail "counts differ after the post-quantum restore: $out"
+ok "restore of the post-quantum copy with its AGE-SECRET-KEY-PQ-1 identity; row counts match"
+
+# After a rotation, one identity file with both private keys restores every copy still kept.
+cat "$T/key.txt" "$T/pq-key.txt" > "$T/both-keys.txt"
+TARGET_DATABASE_URL="$SERVER/${RESTORE_DB}_old" BACKUP_AGE_IDENTITY="$T/both-keys.txt" "$here/restore.sh" "$f" >/dev/null 2>&1   || fail "the old+new identity file can't restore an older classical copy"
+age --decrypt --identity "$T/both-keys.txt" "$pq_file" | pg_restore --list >/dev/null || fail "the old+new identity file can't read the post-quantum copy"
+age --decrypt --identity "$T/key.txt" --output /dev/null "$pq_file" 2>/dev/null && fail "the old classical key decrypted the post-quantum copy"
+ok "after rotating, old+new keys in one file restore both kinds; the old key alone can't read new copies"
+RECIPIENT=$old_recipient
+
 # --- the restore refuses to touch existing or production-like databases -----------
 TARGET_DATABASE_URL="$SERVER/$RESTORE_DB" BACKUP_AGE_IDENTITY="$T/key.txt" "$here/restore.sh" "$f" >/dev/null 2>&1 \
   && fail "restored over an existing database"
@@ -137,5 +171,10 @@ ok "a failed dump exits non-zero, pings /fail and prunes nothing"
 BACKUP_AGE_RECIPIENT="" DATABASE_URL="$SRC_URL" BACKUP_REMOTE="offsite:$T/remote" "$here/backup.sh" 2>/dev/null \
   && fail "ran without an encryption key"
 ok "refuses to run without BACKUP_AGE_RECIPIENT"
+
+for bad in "$(grep -m1 '^AGE-SECRET-KEY' "$T/pq-key.txt")" "$PQ_RECIPIENT $old_recipient" "AGE1PQ1${PQ_RECIPIENT#age1pq1}" age1 ssh-ed25519; do
+  BACKUP_AGE_RECIPIENT="$bad" DATABASE_URL="$SRC_URL" BACKUP_REMOTE="offsite:$T/remote" "$here/backup.sh" 2>/dev/null     && fail "accepted BACKUP_AGE_RECIPIENT=${bad:0:24}…"
+done
+ok "refuses a private key, two keys, upper case and non-age values as BACKUP_AGE_RECIPIENT"
 
 echo "backup tests: $pass passed"
