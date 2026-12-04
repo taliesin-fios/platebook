@@ -13,6 +13,10 @@ use std::sync::OnceLock;
 const DEV_JWT_SECRET: &str = "dev-secret-change-me";
 const DEV_INTAKE_SECRET: &str = "chef-app-intake-secret-change-me";
 
+/// Shortest `JWT_SECRET` / `INTAKE_SECRET` accepted without a warning in
+/// production: 32 characters of a random value carry 256 bits or close to it.
+pub const MIN_SECRET_LEN: usize = 32;
+
 #[derive(Clone)]
 pub struct Config {
     pub database_url: String,
@@ -357,6 +361,26 @@ impl Config {
         }
     }
 
+    /// In production, the names of the signing secrets shorter than
+    /// [`MIN_SECRET_LEN`]. Sign-in tokens, intake and invoice links and the
+    /// key that encrypts chefs' AI keys all derive from them, and those
+    /// symmetric schemes stay safe (against quantum search too) only with a
+    /// long random secret. Startup logs a warning for each; it doesn't refuse,
+    /// so an upgrade never takes a running server down.
+    pub fn short_secrets(&self) -> Vec<&'static str> {
+        if !self.production {
+            return Vec::new();
+        }
+        [
+            ("JWT_SECRET", &self.jwt_secret),
+            ("INTAKE_SECRET", &self.intake_secret),
+        ]
+        .into_iter()
+        .filter(|(_, v)| v.len() < MIN_SECRET_LEN)
+        .map(|(name, _)| name)
+        .collect()
+    }
+
     /// How mail leaves this server, if it can.
     ///
     /// `EMAIL_PROVIDER=resend` needs `RESEND_API_KEY` and a valid
@@ -581,6 +605,27 @@ mod tests {
             SignupMode::Invite
         );
         assert!(SignupMode::parse(Some("invites")).is_err());
+    }
+
+    #[test]
+    fn short_secrets_are_flagged_in_production_only() {
+        let long = "x".repeat(MIN_SECRET_LEN);
+        let cfg = |production: bool, jwt: &str, intake: &str| Config {
+            production,
+            intake_secret: intake.into(),
+            ..Config::for_tests(jwt)
+        };
+        assert!(cfg(true, &long, &long).short_secrets().is_empty());
+        assert_eq!(
+            cfg(true, "short", &long).short_secrets(),
+            vec!["JWT_SECRET"]
+        );
+        assert_eq!(
+            cfg(true, "short", "also-short").short_secrets(),
+            vec!["JWT_SECRET", "INTAKE_SECRET"]
+        );
+        // Dev and test defaults are short on purpose.
+        assert!(cfg(false, "short", "short").short_secrets().is_empty());
     }
 
     fn mail(host: &str, user: &str, pass: &str, capture: bool, production: bool) -> Config {

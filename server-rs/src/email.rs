@@ -483,7 +483,7 @@ pub mod resend {
     }
 
     fn client(config: &Config) -> Result<reqwest::Client, EmailError> {
-        reqwest::Client::builder()
+        crate::tls::http_client_builder()
             .timeout(config.email_timeout)
             .build()
             .map_err(|e| EmailError::Build(e.to_string()))

@@ -140,7 +140,7 @@ impl Resolve for PublicResolver {
 
 /// The HTTP client used for imports.
 pub fn client() -> reqwest::Client {
-    reqwest::Client::builder()
+    crate::tls::http_client_builder()
         .redirect(reqwest::redirect::Policy::none())
         .dns_resolver(Arc::new(PublicResolver))
         .no_proxy()

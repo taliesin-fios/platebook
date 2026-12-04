@@ -45,11 +45,11 @@ impl AppState {
             config: Arc::new(config),
             limits: Arc::new(AuthLimits::default()),
             account_limits: Arc::new(AccountLimits::default()),
-            http: reqwest::Client::builder()
+            http: crate::tls::http_client_builder()
                 .timeout(std::time::Duration::from_secs(120))
                 .build()
                 .expect("HTTP client"),
-            ai_http: reqwest::Client::builder()
+            ai_http: crate::tls::http_client_builder()
                 .redirect(reqwest::redirect::Policy::none())
                 .dns_resolver(Arc::new(crate::safe_fetch::PublicResolver))
                 .no_proxy()
