@@ -372,6 +372,68 @@ async fn client_emails_are_rate_limited_per_account(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
+async fn a_rate_limited_confirmation_resend_leaves_no_send_claim(pool: PgPool) {
+    let app = app(pool.clone());
+    let c = Chef::new(&pool, &app, "Booked Kitchen").await;
+    let id = submit_intake(&app, "booked-kitchen").await["id"]
+        .as_i64()
+        .unwrap();
+    let url = format!("/api/intake/{id}/resend-confirmation");
+    // The submit sends its own confirmation in the background, after the
+    // response. Let it finish first: if it lands mid-loop it sets
+    // confirmation_emailed_at again and a resend is refused as just sent.
+    for _ in 0..100 {
+        let done: bool = sqlx::query_scalar(
+            "SELECT confirmation_emailed_at IS NOT NULL OR confirmation_email_failed_at IS NOT NULL
+               FROM client_intakes WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        if done {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let step_past_repeat_window = || async {
+        sqlx::query("UPDATE client_intakes SET confirmation_emailed_at = NULL WHERE id = $1")
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+    };
+    for _ in 0..30 {
+        step_past_repeat_window().await;
+        let ok = c.post(&url, json!({})).await;
+        assert_eq!(ok.status, StatusCode::OK, "{}", ok.body);
+    }
+    step_past_repeat_window().await;
+    let limited = c.post(&url, json!({})).await;
+    assert_eq!(limited.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(limited.body["code"], "RATE_LIMITED");
+
+    // Refused before claiming: nothing is left "being sent".
+    let claimed: bool = sqlx::query_scalar(
+        "SELECT confirmation_sending_until IS NOT NULL FROM client_intakes WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(!claimed, "a refused resend left its send claim behind");
+
+    // Once the budget frees up, the chef's retry is sent, not refused with
+    // 409 EMAIL_IN_PROGRESS for a send that never happened.
+    sqlx::query("DELETE FROM rate_limit_hits")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let retry = c.post(&url, json!({})).await;
+    assert_eq!(retry.status, StatusCode::OK, "{}", retry.body);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
 async fn intake_submissions_are_rate_limited_per_ip(pool: PgPool) {
     let app = app(pool.clone());
     Chef::new(&pool, &app, "Popular Kitchen").await;
