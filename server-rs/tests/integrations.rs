@@ -379,6 +379,23 @@ async fn a_rate_limited_confirmation_resend_leaves_no_send_claim(pool: PgPool) {
         .as_i64()
         .unwrap();
     let url = format!("/api/intake/{id}/resend-confirmation");
+    // The submit sends its own confirmation in the background, after the
+    // response. Let it finish first: if it lands mid-loop it sets
+    // confirmation_emailed_at again and a resend is refused as just sent.
+    for _ in 0..100 {
+        let done: bool = sqlx::query_scalar(
+            "SELECT confirmation_emailed_at IS NOT NULL OR confirmation_email_failed_at IS NOT NULL
+               FROM client_intakes WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        if done {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
     let step_past_repeat_window = || async {
         sqlx::query("UPDATE client_intakes SET confirmation_emailed_at = NULL WHERE id = $1")
             .bind(id)
