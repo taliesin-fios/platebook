@@ -967,17 +967,26 @@ async fn resend_confirmation(
     t.tx.commit().await?;
     crate::email::check_limit(&state, account_id).await?;
 
-    let token = intake_token::make_token(&state.config.intake_secret, id);
-    let url = format!("/intake/{id}?token={token}");
-    let sent = crate::email::send_intake_confirmation(&state, account_id, &name, &to, &url).await;
-    record_confirmation(&state, account_id, id, sent.is_ok()).await?;
-    let delivery = sent.map_err(|e| {
-        tracing::error!(error = %e, "[intake] resend-confirmation");
-        e.to_app_error("booking confirmation", false)
-    })?;
+    // Sending and recording the outcome run as a task of their
+    // own: a dropped request (the browser closed mid-send) must not leave a
+    // sent message unrecorded, or the next click after the claim expires
+    // would send it again.
+    let sent_to = to.clone();
+    let delivery = send_claim::run_to_completion(async move {
+        let token = intake_token::make_token(&state.config.intake_secret, id);
+        let url = format!("/intake/{id}?token={token}");
+        let sent =
+            crate::email::send_intake_confirmation(&state, account_id, &name, &to, &url).await;
+        record_confirmation(&state, account_id, id, sent.is_ok()).await?;
+        sent.map_err(|e| {
+            tracing::error!(error = %e, "[intake] resend-confirmation");
+            e.to_app_error("booking confirmation", false)
+        })
+    })
+    .await?;
     Ok(Json(EmailSentResponse {
         success: true,
-        sent_to: to,
+        sent_to,
         delivery,
     }))
 }

@@ -137,6 +137,19 @@ pub async fn claim(
     }))
 }
 
+/// Runs a claimed send (render, send, record the outcome) as a task of its
+/// own and waits for it. A request future is dropped when the browser
+/// disconnects; if the send ran inside it, a message the mail server had
+/// already taken would be left unrecorded, and once the claim expired the
+/// next click would email it again. A spawned task finishes either way.
+pub async fn run_to_completion<T, F>(send: F) -> Result<T, AppError>
+where
+    F: std::future::Future<Output = Result<T, AppError>> + Send + 'static,
+    T: Send + 'static,
+{
+    tokio::spawn(send).await.map_err(AppError::internal)?
+}
+
 /// Gives up a claim without recording an outcome (rendering failed before
 /// anything was sent).
 pub async fn release(

@@ -910,60 +910,68 @@ async fn email_invoice(
     let account_id = t.account.id;
     // Don't hold the transaction across rendering and SMTP (which may retry).
     t.tx.commit().await?;
-    // No transport: fail (and record it) without rendering a PDF nobody gets.
-    let sent = if let Some(err) = email::unavailable(&state) {
-        Err(err)
-    } else {
-        let (data, logo) = docs::invoice(&inv, &settings);
-        let pdf =
-            match pdf::render_blocking(Template::Invoice, data, logo.into_iter().collect()).await {
-                Ok(pdf) => pdf,
-                Err(e) => {
-                    send_claim::release(&state.pool, Target::Invoice, id, account_id).await?;
-                    return Err(e.into());
-                }
-            };
-        email::send_invoice_pdf(
-            &state,
-            email::InvoiceMail {
-                account_id,
-                client_name: inv.invoice.client_name.as_deref().unwrap_or("there"),
-                client_email: &to,
-                invoice_number: inv.invoice.invoice_number.as_deref(),
-                invoice_total: inv.invoice.total,
-                due_date: inv.invoice.due_date,
-                pdf,
-                business_name: inv.invoice.business_name.as_deref(),
-                pay_url: pay_url(&state, &inv.invoice),
-            },
-        )
-        .await
-    };
+    // Rendering, sending and recording the outcome run as a task of their
+    // own: a dropped request (the browser closed mid-send) must not leave a
+    // sent message unrecorded, or the next click after the claim expires
+    // would send it again.
+    let sent_to = to.clone();
+    let delivery = send_claim::run_to_completion(async move {
+        // No transport: fail (and record it) without rendering a PDF nobody gets.
+        let sent = if let Some(err) = email::unavailable(&state) {
+            Err(err)
+        } else {
+            let (data, logo) = docs::invoice(&inv, &settings);
+            let pdf =
+                match pdf::render_blocking(Template::Invoice, data, logo.into_iter().collect()).await {
+                    Ok(pdf) => pdf,
+                    Err(e) => {
+                        send_claim::release(&state.pool, Target::Invoice, id, account_id).await?;
+                        return Err(e);
+                    }
+                };
+            email::send_invoice_pdf(
+                &state,
+                email::InvoiceMail {
+                    account_id,
+                    client_name: inv.invoice.client_name.as_deref().unwrap_or("there"),
+                    client_email: &to,
+                    invoice_number: inv.invoice.invoice_number.as_deref(),
+                    invoice_total: inv.invoice.total,
+                    due_date: inv.invoice.due_date,
+                    pdf,
+                    business_name: inv.invoice.business_name.as_deref(),
+                    pay_url: pay_url(&state, &inv.invoice),
+                },
+            )
+            .await
+        };
 
-    // Remember the outcome (see sessions::email_pdf) and clear the claim. A
-    // successful send also advances draft → sent, as before.
-    let mut tx = begin_tenant(&state.pool, account_id).await?;
-    sqlx::query(if sent.is_ok() {
-        "UPDATE invoices SET emailed_at = now(), email_failed_at = NULL, email_sending_until = NULL,
-                status = CASE WHEN status = 'draft' THEN 'sent' ELSE status END,
-                updated_at = CASE WHEN status = 'draft' THEN now() ELSE updated_at END
-          WHERE id = $1 AND account_id = $2"
-    } else {
-        "UPDATE invoices SET email_failed_at = now(), email_sending_until = NULL
-          WHERE id = $1 AND account_id = $2"
+        // Remember the outcome (see sessions::email_pdf) and clear the claim. A
+        // successful send also advances draft → sent, as before.
+        let mut tx = begin_tenant(&state.pool, account_id).await?;
+        sqlx::query(if sent.is_ok() {
+            "UPDATE invoices SET emailed_at = now(), email_failed_at = NULL, email_sending_until = NULL,
+                    status = CASE WHEN status = 'draft' THEN 'sent' ELSE status END,
+                    updated_at = CASE WHEN status = 'draft' THEN now() ELSE updated_at END
+              WHERE id = $1 AND account_id = $2"
+        } else {
+            "UPDATE invoices SET email_failed_at = now(), email_sending_until = NULL
+              WHERE id = $1 AND account_id = $2"
+        })
+        .bind(id)
+        .bind(account_id)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        sent.map_err(|e| {
+            tracing::error!(error = %e, "[invoices] email");
+            e.to_app_error("invoice", true)
+        })
     })
-    .bind(id)
-    .bind(account_id)
-    .execute(&mut *tx)
     .await?;
-    tx.commit().await?;
-    let delivery = sent.map_err(|e| {
-        tracing::error!(error = %e, "[invoices] email");
-        e.to_app_error("invoice", true)
-    })?;
     Ok(Json(EmailSentResponse {
         success: true,
-        sent_to: to,
+        sent_to,
         delivery,
     }))
 }
