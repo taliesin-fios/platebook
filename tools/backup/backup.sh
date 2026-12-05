@@ -47,13 +47,24 @@ on_error() {
   ping_hc /fail "platebook backup failed (exit $code at line $line) at $(date -u +%FT%TZ)"
   exit "$code"
 }
+on_signal() { # the 50-minute timeout (Dockerfile CMD) or a stop sends TERM
+  log "FAILED (stopped by SIG$1)"
+  ping_hc /fail "platebook backup stopped by SIG$1 (timeout?) at $(date -u +%FT%TZ)"
+  exit 143
+}
 trap cleanup EXIT
 trap 'on_error $LINENO' ERR
+trap 'on_signal TERM' TERM
+trap 'on_signal INT' INT
 
 need() { [ -n "${!1:-}" ] || { log "missing setting: $1"; false; }; }
 need DATABASE_URL
 need BACKUP_AGE_RECIPIENT
 need BACKUP_REMOTE
+# Pasting into a dashboard can add a trailing newline or spaces, which are
+# never part of a key: drop them at both ends (white space inside is refused).
+BACKUP_AGE_RECIPIENT=${BACKUP_AGE_RECIPIENT#"${BACKUP_AGE_RECIPIENT%%[![:space:]]*}"}
+BACKUP_AGE_RECIPIENT=${BACKUP_AGE_RECIPIENT%"${BACKUP_AGE_RECIPIENT##*[![:space:]]}"}
 # One age public key: post-quantum "age1pq1…" (age-keygen -pq, ML-KEM-768 +
 # X25519, needs age >= 1.3) or classical "age1…" (X25519 only). Both are
 # lowercase Bech32; anything else, such as a private key ("AGE-SECRET-KEY-…"),
@@ -66,11 +77,18 @@ esac
 case "$KEY_DATA" in
   '' | *[!02-9ac-hj-np-z]*) log "BACKUP_AGE_RECIPIENT must be one age public key (age1pq1… or age1…)"; false ;;
 esac
+AGE_VERSION=$(age --version 2>/dev/null) || { log "age is not installed"; false; }
+# Release builds print "v1.3.2", distribution builds "1.1.1".
 if [ "${BACKUP_AGE_RECIPIENT#age1pq1}" != "$BACKUP_AGE_RECIPIENT" ]; then
-  case "$(age --version)" in
-    v0.* | v1.[0-2].* | v1.[0-2]) log "post-quantum age1pq1… keys need age 1.3 or newer (this is age $(age --version))"; false ;;
+  case "${AGE_VERSION#v}" in
+    0.* | 1.[0-2] | 1.[0-2].*) log "post-quantum age1pq1… keys need age 1.3 or newer (this is age $AGE_VERSION)"; false ;;
   esac
 fi
+# Encrypt nothing to the key before dumping anything: a truncated or mistyped
+# key (the post-quantum ones are ~2,000 characters), or an age that can't use
+# it, fails here. age's own error would print the key, so it isn't shown.
+age --encrypt --recipient "$BACKUP_AGE_RECIPIENT" < /dev/null > /dev/null 2>&1 \
+  || { log "age $AGE_VERSION can't encrypt to BACKUP_AGE_RECIPIENT: is the whole public key there? (age-keygen -y <key file> prints it)"; false; }
 
 KEEP_DAILY=${BACKUP_KEEP_DAILY:-7}
 KEEP_WEEKLY=${BACKUP_KEEP_WEEKLY:-4}
@@ -102,20 +120,27 @@ grep -q 'TABLE DATA public accounts ' "$WORK/toc" || { log "dump has no accounts
 DUMP_BYTES=$(wc -c < "$DUMP")
 log "dump ok: $DUMP_BYTES bytes, $(grep -c 'TABLE DATA' "$WORK/toc") tables with data"
 
-log "encrypting with age $(age --version) to a $KEY_KIND key"
+log "encrypting with age $AGE_VERSION to a $KEY_KIND key"
 age --encrypt --recipient "$BACKUP_AGE_RECIPIENT" --output "$WORK/$NAME" "$DUMP"
 rm -f "$DUMP"
-
-log "uploading daily/$NAME"
-rclone copyto --s3-no-check-bucket "$WORK/$NAME" "$REMOTE/daily/$NAME"
-# Confirm the object is there at the right size before touching old copies.
-REMOTE_BYTES=$(rclone lsf --files-only --format s "$REMOTE/daily/$NAME" || true)
 LOCAL_BYTES=$(wc -c < "$WORK/$NAME")
-[ "$REMOTE_BYTES" = "$LOCAL_BYTES" ] || { log "upload check failed (local $LOCAL_BYTES, remote ${REMOTE_BYTES:-missing})"; false; }
 
+upload() { # upload <dir>: copy the encrypted dump to <dir>/ and check its size
+  local dir=$1 remote_bytes
+  log "uploading $dir/$NAME"
+  rclone copyto --s3-no-check-bucket "$WORK/$NAME" "$REMOTE/$dir/$NAME"
+  # Confirm the object is there at the right size before touching old copies.
+  # A short copy is deleted, so "restore.sh latest" never picks it.
+  remote_bytes=$(rclone lsf --files-only --format s "$REMOTE/$dir/$NAME" || true)
+  if [ "$remote_bytes" != "$LOCAL_BYTES" ]; then
+    log "upload check failed for $dir/$NAME (local $LOCAL_BYTES, remote ${remote_bytes:-missing}); removing it"
+    rclone deletefile "$REMOTE/$dir/$NAME" 2>/dev/null || true
+    false
+  fi
+}
+upload daily
 if [ "$WEEKDAY" = "$WEEKLY_DAY" ]; then
-  log "weekly copy weekly/$NAME"
-  rclone copyto --s3-no-check-bucket "$WORK/$NAME" "$REMOTE/weekly/$NAME"
+  upload weekly
 fi
 
 prune() { # prune <dir> <keep>: delete all but the newest <keep> backups in <dir>

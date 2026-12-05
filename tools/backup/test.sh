@@ -24,6 +24,16 @@ T=$(mktemp -d)
 pass=0
 ok() { pass=$((pass + 1)); printf '  ok  %s\n' "$*"; }
 fail() { printf 'FAIL  %s\n' "$*" >&2; exit 1; }
+# A command that fails outside a check still says where, never a silent exit.
+trap 'printf "FAIL  test.sh line %s: %s\n" "$LINENO" "$BASH_COMMAND" >&2' ERR
+
+# Release builds print "v1.3.2", distribution packages "1.1.1": check both
+# before doing anything, since the post-quantum steps need age-keygen -pq.
+age_version=$(age --version 2>/dev/null) || fail "age is not installed (these tests need age 1.3 or newer)"
+case "${age_version#v}" in
+  1.[3-9] | 1.[3-9].* | 1.[1-9][0-9]* | [2-9].*) ;;
+  *) fail "age $age_version is too old: the post-quantum tests need age 1.3 or newer (https://github.com/FiloSottile/age/releases, or go install filippo.io/age/cmd/...@v1.3.2)" ;;
+esac
 
 cleanup() {
   [ -n "${srv_pid:-}" ] && kill "$srv_pid" 2>/dev/null || true
@@ -58,7 +68,6 @@ kill "$srv_pid"; wait "$srv_pid" 2>/dev/null || true; srv_pid=""
 ok "synthetic source database ($SRC_DB) via the API"
 
 # --- local stand-ins ----------------------------------------------------------
-case "$(age --version)" in v1.[0-2].* | v1.[0-2] | v0.*) fail "age $(age --version) is too old: the post-quantum tests need age 1.3 or newer" ;; esac
 # The 30-day run below uses a classical X25519 key, as existing setups do; the
 # post-quantum key takes over later in the test, like a key rotation.
 age-keygen -o "$T/key.txt" 2>/dev/null
@@ -121,7 +130,7 @@ n=$(psql "$SERVER/$RESTORE_DB" -XAtq -v ON_ERROR_STOP=1 -c "BEGIN" -c "SET LOCAL
 ok "restored database keeps row-level security working"
 
 # --- post-quantum key (age-keygen -pq): rotate to it, back up, restore -----------------
-age-keygen -pq -o "$T/pq-key.txt" 2>/dev/null
+age-keygen -pq -o "$T/pq-key.txt" 2>"$T/keygen.err" || fail "age-keygen -pq failed: $(cat "$T/keygen.err")"
 PQ_RECIPIENT=$(age-keygen -y "$T/pq-key.txt")
 case "$PQ_RECIPIENT" in age1pq1*) ;; *) fail "age-keygen -pq gave no age1pq1… recipient: ${PQ_RECIPIENT:0:20}" ;; esac
 grep -q '^AGE-SECRET-KEY-PQ-1' "$T/pq-key.txt" || fail "unexpected post-quantum identity format"
@@ -172,9 +181,81 @@ BACKUP_AGE_RECIPIENT="" DATABASE_URL="$SRC_URL" BACKUP_REMOTE="offsite:$T/remote
   && fail "ran without an encryption key"
 ok "refuses to run without BACKUP_AGE_RECIPIENT"
 
-for bad in "$(grep -m1 '^AGE-SECRET-KEY' "$T/pq-key.txt")" "$PQ_RECIPIENT $old_recipient" "AGE1PQ1${PQ_RECIPIENT#age1pq1}" age1 ssh-ed25519; do
-  BACKUP_AGE_RECIPIENT="$bad" DATABASE_URL="$SRC_URL" BACKUP_REMOTE="offsite:$T/remote" "$here/backup.sh" 2>/dev/null     && fail "accepted BACKUP_AGE_RECIPIENT=${bad:0:24}…"
+# Every bad key is refused before anything is dumped, pings /fail and never
+# shows up in the log (a pasted private key must not end up in Railway's logs).
+check_refused() { # check_refused <label> <value> [extra PATH dir]
+  local label=$1 bad=$2 log="$T/refused.log" fails_before core
+  fails_before=$(grep -c '^/hc/fail ' "$T/pings" || true)
+  if PATH="${3:+$3:}$PATH" BACKUP_AGE_RECIPIENT="$bad" DATABASE_URL="$SRC_URL" BACKUP_REMOTE="offsite:$T/remote" \
+    HEALTHCHECK_URL="http://127.0.0.1:$hc_port/hc" BACKUP_NOW=2026-12-03T10:17:00Z "$here/backup.sh" 2>"$log"; then
+    fail "accepted BACKUP_AGE_RECIPIENT ($label)"
+  fi
+  ! grep -q 'dumping database' "$log" || fail "dumped the database before refusing BACKUP_AGE_RECIPIENT ($label)"
+  [ "$(grep -c '^/hc/fail ' "$T/pings")" -gt "$fails_before" ] || fail "no /fail ping for BACKUP_AGE_RECIPIENT ($label)"
+  core=$(printf '%s' "$bad" | tr -d '[:space:]')
+  core=${core:15:24}
+  [ ${#core} -lt 24 ] || ! grep -qF "$core" "$log" || fail "the log shows BACKUP_AGE_RECIPIENT ($label): $(cat "$log")"
+}
+check_refused "classical private key" "$(grep -m1 '^AGE-SECRET-KEY' "$T/key.txt")"
+check_refused "post-quantum private key" "$(grep -m1 '^AGE-SECRET-KEY' "$T/pq-key.txt")"
+check_refused "two keys" "$PQ_RECIPIENT $old_recipient"
+check_refused "two keys on two lines" "$PQ_RECIPIENT"$'\n'"$old_recipient"
+check_refused "upper case" "AGE1PQ1${PQ_RECIPIENT#age1pq1}"
+check_refused "a bare prefix" age1
+check_refused "an SSH key" "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAISyntheticSyntheticSynthetic"
+check_refused "post-quantum key cut to 1,900 characters" "${PQ_RECIPIENT:0:1900}"
+check_refused "post-quantum key cut to 1,000 characters" "${PQ_RECIPIENT:0:1000}"
+check_refused "classical key cut short" "${old_recipient:0:40}"
+pos=$((${#PQ_RECIPIENT} / 2)) swap=q
+[ "${PQ_RECIPIENT:$pos:1}" != q ] || swap=p
+check_refused "post-quantum key with one character changed" "${PQ_RECIPIENT:0:$pos}$swap${PQ_RECIPIENT:$((pos + 1))}"
+check_refused "post-quantum key with a line break inside" "${PQ_RECIPIENT:0:900}"$'\n'"${PQ_RECIPIENT:900}"
+# An age without post-quantum support, whichever way it prints its version.
+for v in 1.1.1 v1.2.1; do
+  mkdir -p "$T/old-age-$v"
+  printf '#!/bin/sh\n[ "$1" = --version ] && { echo %s; exit 0; }\nexec %s "$@"\n' "$v" "$(command -v age)" > "$T/old-age-$v/age"
+  chmod +x "$T/old-age-$v/age"
+  check_refused "a post-quantum key with age $v" "$PQ_RECIPIENT" "$T/old-age-$v"
+  grep -q "need age 1.3 or newer (this is age $v)" "$T/refused.log" || fail "no clear message for age $v: $(cat "$T/refused.log")"
 done
-ok "refuses a private key, two keys, upper case and non-age values as BACKUP_AGE_RECIPIENT"
+ok "refuses private keys, two keys, upper case, truncated or altered keys, non-age values and a too-old age, before pg_dump, with a /fail ping and without printing the value"
+
+# A trailing newline or spaces around the key (pasted into a dashboard) are dropped.
+RECIPIENT="  $PQ_RECIPIENT"$'\r\n'
+run_backup 2026-12-02T10:17:00Z
+age --decrypt --identity "$T/pq-key.txt" "$T/remote/daily/platebook_20261202T101700Z.dump.age" | pg_restore --list > /dev/null \
+  || fail "the backup made with a padded key can't be read"
+RECIPIENT=$old_recipient
+ok "white space and a trailing newline around BACKUP_AGE_RECIPIENT are ignored"
+
+# --- stopped by the timeout, or a short upload: alert, prune nothing -------------
+mkdir -p "$T/hang"
+printf '#!/bin/sh\n[ "$1" = --version ] && { echo "pg_dump (synthetic hang)"; exit 0; }\nexec sleep 60\n' > "$T/hang/pg_dump"
+chmod +x "$T/hang/pg_dump"
+before=$(ls "$T/remote/daily" | sort)
+fails_before=$(grep -c '^/hc/fail ' "$T/pings")
+rc=0
+PATH="$T/hang:$PATH" DATABASE_URL="$SRC_URL" BACKUP_AGE_RECIPIENT="$RECIPIENT" BACKUP_REMOTE="offsite:$T/remote" \
+  HEALTHCHECK_URL="http://127.0.0.1:$hc_port/hc" BACKUP_NOW=2026-12-04T10:17:00Z \
+  timeout -s TERM 3 "$here/backup.sh" 2>>"$T/backup.log" || rc=$?
+[ "$rc" != 0 ] || fail "a run stopped by the timeout exited 0"
+[ "$(grep -c '^/hc/fail ' "$T/pings")" -gt "$fails_before" ] || fail "a run stopped by the timeout didn't ping /fail"
+grep -q '^/hc/fail platebook backup stopped by SIGTERM' "$T/pings" || fail "the /fail ping doesn't say the run was stopped"
+[ "$(ls "$T/remote/daily" | sort)" = "$before" ] || fail "a run stopped by the timeout changed the stored copies"
+ok "a run stopped by the timeout pings /fail and changes nothing"
+
+mkdir -p "$T/short"
+real_rclone=$(command -v rclone)
+# copyto <src> <dst>: copy, then cut the stored copy short, like an interrupted upload.
+printf '#!/bin/sh\nif [ "$1" = copyto ]; then %s "$@" || exit 1; f=${4#offsite:}; truncate -s 100 "$f"; exit 0; fi\nexec %s "$@"\n' \
+  "$real_rclone" "$real_rclone" > "$T/short/rclone"
+chmod +x "$T/short/rclone"
+fails_before=$(grep -c '^/hc/fail ' "$T/pings")
+PATH="$T/short:$PATH" DATABASE_URL="$SRC_URL" BACKUP_AGE_RECIPIENT="$RECIPIENT" BACKUP_REMOTE="offsite:$T/remote" \
+  HEALTHCHECK_URL="http://127.0.0.1:$hc_port/hc" BACKUP_NOW=2026-12-05T10:17:00Z "$here/backup.sh" 2>>"$T/backup.log" \
+  && fail "a short upload exited 0"
+[ "$(grep -c '^/hc/fail ' "$T/pings")" -gt "$fails_before" ] || fail "a short upload didn't ping /fail"
+[ "$(ls "$T/remote/daily" | sort)" = "$before" ] || fail "a short upload was left in storage or old copies were pruned: $(ls "$T/remote/daily")"
+ok "a short upload pings /fail, is deleted, and prunes nothing"
 
 echo "backup tests: $pass passed"
