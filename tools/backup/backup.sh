@@ -16,7 +16,8 @@
 #
 # Settings (environment only; nothing secret is ever printed):
 #   DATABASE_URL           database to dump (required)
-#   BACKUP_AGE_RECIPIENT   age public key, "age1…" (required)
+#   BACKUP_AGE_RECIPIENT   age public key (required): post-quantum "age1pq1…"
+#                          from age-keygen -pq (recommended), or classical "age1…"
 #   BACKUP_REMOTE          rclone destination, e.g. "offsite:platebook-backups"
 #                          (required). The remote is configured with
 #                          RCLONE_CONFIG_<NAME>_* variables, e.g. for R2:
@@ -53,7 +54,23 @@ need() { [ -n "${!1:-}" ] || { log "missing setting: $1"; false; }; }
 need DATABASE_URL
 need BACKUP_AGE_RECIPIENT
 need BACKUP_REMOTE
-case "$BACKUP_AGE_RECIPIENT" in age1*) ;; *) log "BACKUP_AGE_RECIPIENT must be an age public key (age1…)"; false ;; esac
+# One age public key: post-quantum "age1pq1…" (age-keygen -pq, ML-KEM-768 +
+# X25519, needs age >= 1.3) or classical "age1…" (X25519 only). Both are
+# lowercase Bech32; anything else, such as a private key ("AGE-SECRET-KEY-…"),
+# is refused.
+case "$BACKUP_AGE_RECIPIENT" in
+  age1pq1*) KEY_DATA=${BACKUP_AGE_RECIPIENT#age1pq1} KEY_KIND="post-quantum (ML-KEM-768 + X25519)" ;;
+  age1*) KEY_DATA=${BACKUP_AGE_RECIPIENT#age1} KEY_KIND="classical X25519 (not post-quantum; docs/BACKUPS.md explains how to move to an age1pq1… key)" ;;
+  *) KEY_DATA="" ;;
+esac
+case "$KEY_DATA" in
+  '' | *[!02-9ac-hj-np-z]*) log "BACKUP_AGE_RECIPIENT must be one age public key (age1pq1… or age1…)"; false ;;
+esac
+if [ "${BACKUP_AGE_RECIPIENT#age1pq1}" != "$BACKUP_AGE_RECIPIENT" ]; then
+  case "$(age --version)" in
+    v0.* | v1.[0-2].* | v1.[0-2]) log "post-quantum age1pq1… keys need age 1.3 or newer (this is age $(age --version))"; false ;;
+  esac
+fi
 
 KEEP_DAILY=${BACKUP_KEEP_DAILY:-7}
 KEEP_WEEKLY=${BACKUP_KEEP_WEEKLY:-4}
@@ -85,6 +102,7 @@ grep -q 'TABLE DATA public accounts ' "$WORK/toc" || { log "dump has no accounts
 DUMP_BYTES=$(wc -c < "$DUMP")
 log "dump ok: $DUMP_BYTES bytes, $(grep -c 'TABLE DATA' "$WORK/toc") tables with data"
 
+log "encrypting with age $(age --version) to a $KEY_KIND key"
 age --encrypt --recipient "$BACKUP_AGE_RECIPIENT" --output "$WORK/$NAME" "$DUMP"
 rm -f "$DUMP"
 
