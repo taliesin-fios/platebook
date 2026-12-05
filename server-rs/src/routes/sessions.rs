@@ -914,60 +914,68 @@ async fn email_pdf(
     let account_id = t.account.id;
     // Don't hold the transaction across rendering and SMTP (which may retry).
     t.tx.commit().await?;
-    // No transport: fail (and record it) without rendering a PDF nobody gets.
-    let sent = if let Some(err) = email::unavailable(&state) {
-        Err(err)
-    } else {
-        let pdf = match pdf::render_blocking(
-            Template::MealPlan,
-            docs::meal_plan(&session, &settings, &conflicts),
-            vec![],
-        )
-        .await
-        {
-            Ok(pdf) => pdf,
-            Err(e) => {
-                send_claim::release(&state.pool, Target::MealPlan, id, account_id).await?;
-                return Err(e.into());
-            }
+    // Rendering, sending and recording the outcome run as a task of their
+    // own: a dropped request (the browser closed mid-send) must not leave a
+    // sent message unrecorded, or the next click after the claim expires
+    // would send it again.
+    let sent_to = to.clone();
+    let delivery = send_claim::run_to_completion(async move {
+        // No transport: fail (and record it) without rendering a PDF nobody gets.
+        let sent = if let Some(err) = email::unavailable(&state) {
+            Err(err)
+        } else {
+            let pdf = match pdf::render_blocking(
+                Template::MealPlan,
+                docs::meal_plan(&session, &settings, &conflicts),
+                vec![],
+            )
+            .await
+            {
+                Ok(pdf) => pdf,
+                Err(e) => {
+                    send_claim::release(&state.pool, Target::MealPlan, id, account_id).await?;
+                    return Err(e);
+                }
+            };
+            email::send_meal_plan_pdf(
+                &state,
+                email::MealPlan {
+                    account_id,
+                    client_name: &name,
+                    client_email: &to,
+                    session_date: session.session.session_date,
+                    pdf,
+                    serving_size: session.session.serving_size,
+                },
+            )
+            .await
         };
-        email::send_meal_plan_pdf(
-            &state,
-            email::MealPlan {
-                account_id,
-                client_name: &name,
-                client_email: &to,
-                session_date: session.session.session_date,
-                pdf,
-                serving_size: session.session.serving_size,
-            },
-        )
-        .await
-    };
 
-    // Remember the outcome, so the session page can show a failure (and offer
-    // a retry) after the chef has left it.
-    let mut tx = begin_tenant(&state.pool, account_id).await?;
-    sqlx::query(if sent.is_ok() {
-        "UPDATE sessions SET pdf_emailed_at = now(), pdf_email_failed_at = NULL,
-                pdf_email_sending_until = NULL
-          WHERE id = $1 AND account_id = $2"
-    } else {
-        "UPDATE sessions SET pdf_email_failed_at = now(), pdf_email_sending_until = NULL
-          WHERE id = $1 AND account_id = $2"
+        // Remember the outcome, so the session page can show a failure (and offer
+        // a retry) after the chef has left it.
+        let mut tx = begin_tenant(&state.pool, account_id).await?;
+        sqlx::query(if sent.is_ok() {
+            "UPDATE sessions SET pdf_emailed_at = now(), pdf_email_failed_at = NULL,
+                    pdf_email_sending_until = NULL
+              WHERE id = $1 AND account_id = $2"
+        } else {
+            "UPDATE sessions SET pdf_email_failed_at = now(), pdf_email_sending_until = NULL
+              WHERE id = $1 AND account_id = $2"
+        })
+        .bind(id)
+        .bind(account_id)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        sent.map_err(|e| {
+            tracing::error!(error = %e, "[sessions] email-pdf");
+            e.to_app_error("meal plan", true)
+        })
     })
-    .bind(id)
-    .bind(account_id)
-    .execute(&mut *tx)
     .await?;
-    tx.commit().await?;
-    let delivery = sent.map_err(|e| {
-        tracing::error!(error = %e, "[sessions] email-pdf");
-        e.to_app_error("meal plan", true)
-    })?;
     Ok(Json(EmailSentResponse {
         success: true,
-        sent_to: to,
+        sent_to,
         delivery,
     }))
 }

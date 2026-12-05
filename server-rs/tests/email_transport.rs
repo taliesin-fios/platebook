@@ -497,3 +497,104 @@ async fn a_repeat_send_seconds_later_is_refused_as_accidental(pool: PgPool) {
     // A repeat doesn't record a failure either.
     assert!(c.get(&invoice_url).await.body["email_failed_at"].is_null());
 }
+
+/// A chef who closes the tab mid-send: the request is dropped once the mail
+/// server has the message (it confirms 400 ms later). The send must still be
+/// recorded and its claim cleared; otherwise, once the claim expired, the
+/// next click would email the client a second time.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_send_is_recorded_when_the_browser_disconnects(pool: PgPool) {
+    let smtp = FakeSmtp::start(Mode::SlowAccept).await;
+    let (app, _) = app_with(pool.clone(), smtp.config(test_config()));
+    let (c, session_url, invoice_url) = chef_with_work(&pool, &app, "Gone Kitchen").await;
+    let intake = post(
+        "/api/intake",
+        json!({ "slug": "gone-kitchen", "name": "Gone Client",
+                "email": "gone.client@example.com", "terms_accepted": true }),
+    )
+    .send(&app)
+    .await;
+    assert_eq!(intake.status, StatusCode::CREATED, "{}", intake.body);
+    let intake_id = intake.body["id"].as_i64().unwrap();
+    // Let the submit's own background mail finish, then step out of the
+    // repeat window so a resend is allowed.
+    for _ in 0..100 {
+        let i = c.get(&format!("/api/intake/{intake_id}")).await.body;
+        if i["confirmation_emailed_at"].is_string() && smtp.messages().len() >= 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    sqlx::query(
+        "UPDATE client_intakes SET confirmation_emailed_at = now() - interval '1 hour' WHERE id = $1",
+    )
+    .bind(intake_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let last_id = |url: &str| url.rsplit('/').next().unwrap().parse::<i64>().unwrap();
+    for (url, table, sent_col, sending_col, id) in [
+        (
+            format!("{invoice_url}/email"),
+            "invoices",
+            "emailed_at",
+            "email_sending_until",
+            last_id(&invoice_url),
+        ),
+        (
+            format!("{session_url}/email-pdf"),
+            "sessions",
+            "pdf_emailed_at",
+            "pdf_email_sending_until",
+            last_id(&session_url),
+        ),
+        (
+            format!("/api/intake/{intake_id}/resend-confirmation"),
+            "client_intakes",
+            "confirmation_emailed_at",
+            "confirmation_sending_until",
+            intake_id,
+        ),
+    ] {
+        let before = smtp.messages().len();
+        let started = sqlx::query_scalar::<_, Option<chrono::DateTime<chrono::Utc>>>(&format!(
+            "SELECT {sent_col} FROM {table} WHERE id = $1"
+        ))
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        let mut req = Box::pin(c.post(&url, json!({})));
+        tokio::select! {
+            r = &mut req => panic!("{url} answered before the message arrived: {} {}", r.status, r.body),
+            _ = async {
+                while smtp.messages().len() == before {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            } => {}
+        }
+        drop(req); // the browser is gone
+
+        let mut recorded = false;
+        for _ in 0..60 {
+            recorded = sqlx::query_scalar::<_, bool>(&format!(
+                "SELECT {sent_col} IS DISTINCT FROM $2 AND {sending_col} IS NULL FROM {table} WHERE id = $1"
+            ))
+            .bind(id)
+            .bind(started)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            if recorded {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(
+            recorded,
+            "{url}: the message reached the mail server but the send wasn't recorded (claim left behind)"
+        );
+        assert_eq!(smtp.messages().len(), before + 1, "{url}");
+    }
+}
