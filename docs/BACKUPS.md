@@ -29,7 +29,7 @@ Use a **post-quantum** key. You need age 1.3 or newer (`age --version`; get it f
 age-keygen -pq -o platebook-backup-key.txt  # prints "Public key: age1pq1…"
 ```
 
-- The **public key** (`age1pq1…`, about 2,000 characters; copy all of it) goes into Railway as `BACKUP_AGE_RECIPIENT`. `age-keygen -y platebook-backup-key.txt` prints it again.
+- The **public key** (`age1pq1…`, about 2,000 characters; copy all of it) goes into Railway as `BACKUP_AGE_RECIPIENT`. `age-keygen -y platebook-backup-key.txt` prints it again. Before dumping anything, each run checks that age can encrypt to it, so a key cut short while pasting fails right away (with an alert) and the log never shows it.
 - The **private key file** is the only way to read the backups. Keep it in your password manager **and** one offline copy. Never put it in Railway, GitHub or the storage bucket. If you lose it, every backup is unreadable.
 
 Why post-quantum: backups stay in storage for weeks, and anyone who copies them (a leaked storage key, a provider breach) can keep them for years. A classical age key (`age1…`, X25519) could be broken by a large enough quantum computer later ("harvest now, decrypt later"). An `age1pq1…` key combines ML-KEM-768 with X25519, so a copy stays safe as long as either holds. Classical `age1…` keys still work; to move off one, see [Rotating the key](#rotating-the-key-or-moving-to-a-post-quantum-one).
