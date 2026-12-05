@@ -17,7 +17,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .init();
 
+    // Before any connection: outgoing TLS prefers post-quantum key exchange.
+    chef_server::tls::install_crypto_provider();
+
     let config = Config::from_env()?;
+    for name in config.short_secrets() {
+        tracing::warn!(
+            "{name} is shorter than {} characters; use a long random value \
+             (for example `openssl rand -base64 48`)",
+            chef_server::config::MIN_SECRET_LEN
+        );
+    }
 
     // `chef-server invite …`: manage sign-up invites, then exit (no server).
     let args: Vec<String> = std::env::args().skip(1).collect();

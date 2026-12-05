@@ -47,7 +47,7 @@ Don't use a public bucket, GitHub artifacts or the repository. Optionally turn o
 
 At [healthchecks.io](https://healthchecks.io) (free), create a check with:
 
-- Schedule: cron `17 10 * * *`, time zone **UTC** (the same as `tools/backup/railway.json`).
+- Schedule: cron `17 10 * * *`, time zone **UTC** (the same as the Railway cron schedule in step 4).
 - Grace time: 1 hour.
 - Integration: your email.
 
@@ -55,11 +55,15 @@ Copy its ping URL (`https://hc-ping.com/<uuid>`). Any service that accepts `/sta
 
 ### 4. Add the cron service in Railway
 
-In the Platebook project: **New → GitHub Repo → taliesin-fios/platebook**. Then in the new service's **Settings**:
+Start from an **empty** service, so its settings are in place before the first build:
 
-- **Name**: `backup`.
-- **Config as code / Railway config file**: `/tools/backup/railway.json`. This sets the Dockerfile, the cron schedule (`17 10 * * *` UTC) and "never restart".
-- **Networking**: don't generate a domain. The job serves nothing.
+1. In the Platebook project: **+ Create → Empty Service**, and name it `backup`.
+2. **Settings → Source**: connect the repo `taliesin-fios/platebook`, branch `main`, and set **Root Directory** to `/tools/backup`. The service then builds only that folder with its `Dockerfile`, and never picks up the app's root `railway.json`.
+3. **Settings → Deploy**:
+   - **Cron Schedule**: `17 10 * * *` (UTC).
+   - **Restart Policy**: **Never**. The job exits when it's done.
+4. **Settings → Networking**: don't generate a domain. The job serves nothing.
+5. Add the variables below, then **Deploy** the staged changes.
 
 **Variables** (Railway → backup → Variables):
 
@@ -121,7 +125,7 @@ To restore a particular copy, download it (`rclone copy offsite:platebook-backup
 
 ### Option B: inside the backup image
 
-Same steps, with the tools from the image (build it with `docker build -f tools/backup/Dockerfile -t platebook-backup .`):
+Same steps, with the tools from the image (build it with `docker build -t platebook-backup tools/backup`):
 
 ```bash
 docker run --rm -it --network host \

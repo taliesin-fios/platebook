@@ -62,6 +62,15 @@ platebook.example.com {
 
 With nginx, proxy to `http://127.0.0.1:3000`, set `proxy_set_header X-Forwarded-For $remote_addr;` and `client_max_body_size 10m;`, and get a certificate with certbot.
 
+### Post-quantum key exchange
+
+Traffic recorded today could be decrypted once large quantum computers exist ("harvest now, decrypt later"). The hybrid key exchange X25519MLKEM768 prevents that, and browsers already offer it. Platebook's own outgoing connections (database, email, AI providers, Stripe) use it whenever the other side supports it. For the connection from browsers to your proxy:
+
+- **Caddy 2.10 or later** uses it by default. Check with `caddy version`.
+- **nginx** needs to be built against OpenSSL 3.5 or later (`nginx -V`). Then add to the `server` block: `ssl_protocols TLSv1.3 TLSv1.2;` and `ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1;`.
+
+Browsers without it fall back to X25519, so nothing breaks. In Chrome, DevTools → Security shows the key exchange in use.
+
 ## Email
 
 Without an email transport the server has no email: invoice, meal-plan and booking-confirmation sends fail with a message telling the chef to download the PDF instead, nothing is marked as sent, reminders wait, and sign-in links and password resets can't be sent (the pages say so). The startup log says when email isn't configured. `EMAIL_USER` and `EMAIL_PASS` go together; a partial setup counts as no email. Set `EMAIL_HOST`, `EMAIL_PORT` (587 for STARTTLS), `EMAIL_USER`, `EMAIL_PASS` and `EMAIL_FROM` from your mail provider.

@@ -210,6 +210,23 @@ List columns (`allergens`, `dietary_styles`, `liked_proteins`, `equipment`, `rec
 | `typst` | Server-side PDFs |
 | `rust_decimal` | Money |
 | `ts-rs` | Generates the client's API types |
+| `rustls` (aws-lc-rs provider) | TLS for every outgoing connection; prefers post-quantum key exchange (see below) |
+
+### Cryptography inventory
+
+Everything the server does with cryptography, and how it stands against a future quantum computer. Platebook itself uses no public-key cryptography; the only public-key step is the TLS handshake.
+
+| What | Algorithm | Where | Quantum outlook |
+|------|-----------|-------|-----------------|
+| Outgoing TLS (Postgres, SMTP, AI providers, Stripe, recipe import) | TLS 1.3/1.2 via rustls + aws-lc-rs; key exchange **X25519MLKEM768** first, X25519 / P-256 fallback | `server-rs/src/tls.rs` | Hybrid ML-KEM protects recorded traffic when the other side supports it (Anthropic and Cloudflare do; Stripe falls back to X25519 for now). Certificates are still RSA/ECDSA, which only matters for live impersonation, not recorded traffic |
+| Incoming HTTPS | Terminated by the reverse proxy (Caddy, nginx, Railway's edge) | `docs/SELF_HOSTING.md` | Up to the proxy: Caddy 2.10+ offers X25519MLKEM768 by default; nginx needs OpenSSL 3.5+ |
+| Sign-in cookies, one-time sign-in / reset links | JWT HS256 (HMAC-SHA256), `JWT_SECRET` | `server-rs/src/auth.rs` | Symmetric: safe with a long random secret (startup warns in production below 32 characters) |
+| Intake and invoice links | HMAC-SHA256, truncated to 128 bits, `INTAKE_SECRET` | `server-rs/src/intake_token.rs` | Symmetric, as above |
+| Chefs' AI API keys at rest | XChaCha20-Poly1305 (256-bit key, HMAC-SHA256-derived from `JWT_SECRET`, account id as associated data) | `server-rs/src/ai_keys.rs` | 256-bit symmetric: keeps ~128-bit strength against Grover's algorithm |
+| Invite tokens | 32 random bytes from the OS, stored as SHA-256 | `server-rs/src/invites.rs` | Safe |
+| Passwords | bcrypt, cost 12 | `server-rs/src/routes/auth.rs` | Not affected by quantum attacks beyond a modest speed-up |
+| Stripe webhooks | HMAC-SHA256 (Stripe's scheme) | `server-rs/src/stripe.rs` | Symmetric, set by Stripe |
+| Off-site backups | age (X25519) public-key encryption | `tools/backup/` | Quantum-vulnerable: a stored backup could be decrypted later. age 1.3+ has hybrid ML-KEM recipients; the backup image (Debian bookworm's age 1.1) doesn't yet. See [docs/BACKUPS.md](docs/BACKUPS.md) |
 
 ### Client
 
