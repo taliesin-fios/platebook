@@ -941,6 +941,9 @@ async fn resend_confirmation(
     .fetch_optional(&mut *t.tx)
     .await?;
     let (name, email) = row.ok_or_else(intake_not_found)?;
+    // Before the claim, as for invoices and meal plans: a claim committed and
+    // then refused by the limit would read as "being sent" until it expired.
+    crate::email::check_limit(&state, account_id).await?;
     // One send at a time, and none right after a successful one (see
     // send_claim). Undone if a check below refuses the send.
     if crate::email::unavailable(&state).is_none()
@@ -965,7 +968,6 @@ async fn resend_confirmation(
     };
     // Don't hold the transaction across SMTP (which may retry).
     t.tx.commit().await?;
-    crate::email::check_limit(&state, account_id).await?;
 
     // Sending and recording the outcome run as a task of their
     // own: a dropped request (the browser closed mid-send) must not leave a
