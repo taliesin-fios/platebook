@@ -550,7 +550,7 @@ The same goes for the two emails sent when a client books through your booking p
 
 ### Booking Inquiries
 
-Requests from your booking page land on the **Inquiries** page. Tap one to see the client's answers, record a deposit, add private notes, or convert it into a client.
+Requests from your booking page land on the **Inquiries** page. To get there, tap **View Inquiries** on the booking-link card on your Dashboard (it shows how many are new), or the link in your new-booking email. Tap one to see the client's answers, record a deposit, add private notes, or convert it into a client.
 
 - **Payment history:** the Payment section lists every payment action on the inquiry, oldest first: deposit requested, marked paid, waived, and online payments and refunds when Stripe is on.
 - **Deposits:** with online payments on (Stripe, set up by whoever runs your Platebook server), clients pay the deposit themselves from their booking page: the link in their confirmation email, or right after they book. It's marked paid automatically and shows in Payment History. To send a client their page again, use **Copy client's booking link** on the inquiry. Without online payments, record deposits by hand with the Payment Actions buttons.

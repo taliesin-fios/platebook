@@ -16,9 +16,20 @@ import type { ClientListItem, CostSummary, SessionListItem } from '../types';
 import { pressable } from '../utils/keyboardActivate';
 
 function IntakeLinkCard() {
+  const navigate = useNavigate();
   const [copied, setCopied] = useState(false);
+  const [newCount, setNewCount] = useState<number | null>(null);
   const { slug } = useContext(SettingsContext);
   const intakeUrl = bookingUrl(slug);
+
+  // New (not yet reviewed) inquiries, so the chef has a way into the Inquiries
+  // page other than the new-booking email.
+  useEffect(() => {
+    fetch('/api/intake?status=submitted')
+      .then(r => (r.ok ? r.text() : '[]')).then(t => (t ? JSON.parse(t) : []))
+      .then(d => setNewCount(Array.isArray(d) ? d.length : 0))
+      .catch(() => setNewCount(0));
+  }, []);
 
   const handleCopy = useCallback(() => {
     navigator.clipboard.writeText(intakeUrl).then(() => {
@@ -61,6 +72,19 @@ function IntakeLinkCard() {
             {copied ? '✓ Copied!' : 'Copy'}
           </button>
         </div>
+        <button
+          onClick={() => navigate('/intake')}
+          className="mt-3 w-full flex items-center justify-between px-3 py-2 rounded-lg border border-gray-200 text-sm font-semibold text-navy"
+          style={{ minHeight: '44px' }}
+        >
+          <span>View Inquiries</span>
+          <span className="flex items-center gap-2">
+            {newCount ? (
+              <span className="bg-green-dark text-white text-xs font-semibold rounded-full px-2 py-0.5">{newCount} new</span>
+            ) : null}
+            <span aria-hidden="true">→</span>
+          </span>
+        </button>
       </div>
     </div>
   );
