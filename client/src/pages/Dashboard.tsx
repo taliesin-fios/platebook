@@ -12,8 +12,9 @@ import { SettingsContext } from '../App';
 import { parseNum } from '../utils/numbers';
 import { mtdTrend } from '../utils/trend';
 import { clientsTile, invoiceSummary, marginTile, parseStringList } from '../utils/dashboardStats';
-import type { ClientListItem, CostSummary, SessionListItem } from '../types';
+import type { ClientListItem, CostSummary, IntakeRow, SessionListItem } from '../types';
 import { pressable } from '../utils/keyboardActivate';
+import { apiCall } from '../hooks/useApi';
 
 function IntakeLinkCard() {
   const navigate = useNavigate();
@@ -25,9 +26,8 @@ function IntakeLinkCard() {
   // New (not yet reviewed) inquiries, so the chef has a way into the Inquiries
   // page other than the new-booking email.
   useEffect(() => {
-    fetch('/api/intake?status=submitted')
-      .then(r => (r.ok ? r.text() : '[]')).then(t => (t ? JSON.parse(t) : []))
-      .then(d => setNewCount(Array.isArray(d) ? d.length : 0))
+    apiCall<IntakeRow[]>('/api/intake?status=submitted')
+      .then(rows => setNewCount(rows.length))
       .catch(() => setNewCount(0));
   }, []);
 
