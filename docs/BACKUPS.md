@@ -181,3 +181,5 @@ Encrypted copies of deleted accounts and clients stay in backups until they rota
 node server-rs/scripts/cargo.mjs build
 PG_ADMIN_URL=postgres://postgres@localhost:5432/postgres npm run test:backup
 ```
+
+CI runs the same test on every push and pull request (the `backup` job in `.github/workflows/ci.yml`), with the pinned age release (SHA-256 checked) and Ubuntu's rclone and Postgres client.

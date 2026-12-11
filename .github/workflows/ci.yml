@@ -120,3 +120,74 @@ jobs:
           npm ci
           npm test
           npm run test:e2e
+
+  backup:
+    name: Backups (backup.sh / restore.sh end to end)
+    runs-on: ubuntu-24.04
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      SQLX_OFFLINE: "true"
+      PG_ADMIN_URL: postgres://postgres:postgres@localhost:5432/postgres
+      CARGO_TERM_COLOR: always
+      # The same pinned age release as tools/backup/Dockerfile; keep in step.
+      AGE_VERSION: v1.3.2
+      AGE_SHA256_AMD64: cbe24006683f8eb669266162894b9a522a1af52f2665fbc63a4bb032ed26ac10
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check the age pin matches the backup image
+        run: |
+          grep -qx "ARG AGE_VERSION=$AGE_VERSION" tools/backup/Dockerfile \
+            && grep -qx "ARG AGE_SHA256_AMD64=$AGE_SHA256_AMD64" tools/backup/Dockerfile \
+            || { echo "::error::AGE_VERSION / AGE_SHA256_AMD64 in ci.yml differ from tools/backup/Dockerfile"; exit 1; }
+
+      # Postgres 16 client tools (Ubuntu 24.04's default) match the service;
+      # rclone from Ubuntu, as in the backup image (Debian).
+      - name: Install Postgres client and rclone
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends postgresql-client rclone
+
+      - name: Install age (pinned, SHA-256 checked)
+        run: |
+          tgz="age-$AGE_VERSION-linux-amd64.tar.gz"
+          curl -fsSL --proto '=https' --tlsv1.2 -o "$RUNNER_TEMP/$tgz" \
+            "https://github.com/FiloSottile/age/releases/download/$AGE_VERSION/$tgz"
+          echo "$AGE_SHA256_AMD64  $RUNNER_TEMP/$tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$tgz" -C "$RUNNER_TEMP" age/age age/age-keygen
+          sudo install -m 755 "$RUNNER_TEMP/age/age" "$RUNNER_TEMP/age/age-keygen" /usr/local/bin/
+
+      - name: Tool versions
+        run: |
+          age --version
+          rclone version | head -1
+          pg_dump --version
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server-rs
+
+      - name: Build the server
+        working-directory: server-rs
+        run: cargo build
+
+      - name: Backup and restore tests
+        run: npm run test:backup
