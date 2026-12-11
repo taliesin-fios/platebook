@@ -63,7 +63,12 @@ async fn tls_server(
     speak: Speak,
 ) -> (u16, Arc<Mutex<Vec<Option<NamedGroup>>>>) {
     let mut provider = chef_server::tls::provider();
-    provider.kx_groups.retain(|g| groups.contains(&g.name()));
+    // Keep exactly `groups`, in that order (the server's preference order).
+    let all = std::mem::take(&mut provider.kx_groups);
+    provider.kx_groups = groups
+        .iter()
+        .filter_map(|want| all.iter().find(|g| g.name() == *want).copied())
+        .collect();
     assert_eq!(
         provider.kx_groups.len(),
         groups.len(),
@@ -139,6 +144,8 @@ async fn tls_server(
 fn app_http_client(pki: &TestPki) -> reqwest::Client {
     chef_server::tls::http_client_builder()
         .add_root_certificate(reqwest::Certificate::from_pem(pki.ca_pem.as_bytes()).unwrap())
+        // Straight to 127.0.0.1, whatever HTTPS_PROXY the machine has.
+        .no_proxy()
         .build()
         .unwrap()
 }
@@ -167,8 +174,9 @@ async fn http_client_negotiates_hybrid_post_quantum_with_a_pq_only_server() {
 
 #[tokio::test]
 async fn http_client_picks_hybrid_when_the_server_supports_both() {
-    // The server lists classical first; the client's first key share is the
-    // hybrid one, so that's what an ordinary modern server ends up using.
+    // The server prefers classical (listed first), but rustls servers follow
+    // the client's order, and the client's first key share is the hybrid one,
+    // so that's what an ordinary modern server ends up using.
     assert_eq!(http_get_group(&[NamedGroup::X25519, HYBRID]).await, HYBRID);
 }
 
