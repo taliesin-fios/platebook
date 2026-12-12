@@ -73,7 +73,7 @@ BACKUP_AGE_RECIPIENT=${BACKUP_AGE_RECIPIENT%"${BACKUP_AGE_RECIPIENT##*[![:space:
 # plugin's program at encryption time, which the backup image doesn't have:
 # say so instead of calling it malformed.
 case "$BACKUP_AGE_RECIPIENT" in
-  age1pq1*) ;;
+  age1pq1* | *[[:space:]]*) ;;
   # Bech32 data never holds a "1", so a second one marks a plugin name.
   age1[a-z]*1*) log "BACKUP_AGE_RECIPIENT is an age plugin (hardware key) recipient; the backup image has no age plugins. Use a key from age-keygen -pq (docs/BACKUPS.md)"; false ;;
 esac
