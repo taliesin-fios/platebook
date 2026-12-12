@@ -1144,6 +1144,16 @@ async fn deposits_are_never_payable_twice_or_unpaid_by_a_late_event(pool: PgPool
         .await;
     assert_eq!(again.status, StatusCode::OK, "{}", again.body);
     assert_eq!(c.get(&path).await.body["payment_status"], "payment_pending");
+
+    // A refund only undoes a deposit paid through Stripe: one settled by hand
+    // stays settled.
+    let stray = json!({
+        "id": "evt_r2", "type": "charge.refunded",
+        "data": { "object": { "status": "succeeded", "metadata": { "intake_id": other.to_string() } } }
+    });
+    send_webhook(&app, &stray, WHSEC).await;
+    let other_path = format!("/api/payments/status/{other}");
+    assert_eq!(c.get(&other_path).await.body["payment_status"], "waived");
 }
 
 fn ai_config(api_base: &str) -> Config {

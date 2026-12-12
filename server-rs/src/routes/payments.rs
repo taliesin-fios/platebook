@@ -492,8 +492,11 @@ async fn handle_event(state: &AppState, event: &Value) -> Result<Value, sqlx::Er
         }
         "charge.refunded" => {
             sqlx::query(
+                // Only a deposit paid through Stripe can be refunded there: a
+                // refund of an older checkout must not overwrite a newer
+                // pending one, or a deposit settled by hand.
                 "UPDATE client_intakes SET payment_status = 'refunded', updated_at = now()
-                 WHERE id = $1 AND account_id = $2",
+                 WHERE id = $1 AND account_id = $2 AND payment_status = 'paid'",
             )
             .bind(intake_id)
             .bind(owner)
