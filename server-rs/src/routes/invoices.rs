@@ -335,7 +335,12 @@ async fn next_invoice_number(
         .execute(&mut *conn)
         .await?;
     let settings = accounts::get_settings(&mut *conn, account_id).await?;
-    let prefix = format!("{}-{}-", invoice_prefix(&settings), Utc::now().year());
+    // The account's year, like the issue date: not the server's UTC one.
+    let year = accounts::local_clock(&mut *conn, account_id)
+        .await?
+        .today
+        .year();
+    let prefix = format!("{}-{}-", invoice_prefix(&settings), year);
     let existing: Vec<String> = sqlx::query_scalar(
         "SELECT invoice_number FROM invoices WHERE account_id = $1 AND invoice_number LIKE $2",
     )
@@ -784,10 +789,12 @@ async fn update(
         }
         if body.0.contains_key("internal_notes") {
             sqlx::query(
-                "UPDATE invoices SET internal_notes = $1, updated_at = now() WHERE id = $2",
+                "UPDATE invoices SET internal_notes = $1, updated_at = now()
+                  WHERE id = $2 AND account_id = $3",
             )
             .bind(body.text_or_empty("internal_notes"))
             .bind(id)
+            .bind(t.account.id)
             .execute(&mut *t.tx)
             .await?;
         }
@@ -832,7 +839,7 @@ async fn update(
            subtotal = $23, tax_rate = $24, tax_amount = $25, total = $26,
            paid_at = $27, updated_at = now(),
            stripe_session_id = CASE WHEN $29 THEN NULL ELSE stripe_session_id END
-         WHERE id = $28",
+         WHERE id = $28 AND account_id = $30",
     )
     .bind(status.or(existing_status))
     .bind(body_date(&body, "issue_date")?)
@@ -863,6 +870,7 @@ async fn update(
     .bind(paid_at)
     .bind(id)
     .bind(close_checkout)
+    .bind(t.account.id)
     .execute(&mut *t.tx)
     .await?;
     save_line_items(&mut t.tx, id, &items).await?;
@@ -1024,10 +1032,14 @@ async fn remove(
         .into()),
         // DI6: void invoices are soft-deleted so the audit trail is kept.
         Some("void") => {
-            sqlx::query("UPDATE invoices SET deleted_at = now(), updated_at = now() WHERE id = $1")
-                .bind(id)
-                .execute(&mut *t.tx)
-                .await?;
+            sqlx::query(
+                "UPDATE invoices SET deleted_at = now(), updated_at = now()
+                  WHERE id = $1 AND account_id = $2",
+            )
+            .bind(id)
+            .bind(t.account.id)
+            .execute(&mut *t.tx)
+            .await?;
             t.tx.commit().await?;
             Ok(Json(InvoiceDeleteResponse {
                 success: true,
@@ -1046,8 +1058,9 @@ async fn remove(
             .bind(t.account.id)
             .execute(&mut *t.tx)
             .await?;
-            sqlx::query("DELETE FROM invoices WHERE id = $1")
+            sqlx::query("DELETE FROM invoices WHERE id = $1 AND account_id = $2")
                 .bind(id)
+                .bind(t.account.id)
                 .execute(&mut *t.tx)
                 .await?;
             t.tx.commit().await?;

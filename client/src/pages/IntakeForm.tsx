@@ -60,8 +60,8 @@ const SPICE = ['Mild','Medium','Bold','No Preference'];
 
 // ── Small helpers ─────────────────────────────────────────────────────────────
 
-const Label = ({ children, required }: { children: ReactNode; required?: boolean }) => (
-  <label className="block text-sm font-medium mb-1" style={{ color: '#28302A' }}>
+const Label = ({ children, required, htmlFor }: { children: ReactNode; required?: boolean; htmlFor?: string }) => (
+  <label htmlFor={htmlFor} className="block text-sm font-medium mb-1" style={{ color: '#28302A' }}>
     {children}{required && <span style={{ color: '#A94442' }} className="ml-1">*</span>}
   </label>
 );
@@ -86,7 +86,7 @@ const ChipGroup = ({ options, selected, onChange }: { options: string[]; selecte
     {options.map(o => {
       const active = selected.includes(o);
       return (
-        <button key={o} type="button"
+        <button key={o} type="button" aria-pressed={active}
           onClick={() => onChange(active ? selected.filter(x => x !== o) : [...selected, o])}
           className={`px-3 py-1.5 rounded-full text-sm font-medium border transition-colors ${
             active
@@ -490,25 +490,25 @@ export default function IntakeForm() {
           {/* 1 — Contact */}
           <Section number="1" title="Your Contact Info">
             <div id="intake-name">
-              <Label required>Full Name / Family Name</Label>
-              <Input value={form.name} onChange={e => set('name', e.target.value)}
+              <Label required htmlFor="intake-full-name-family-name">Full Name / Family Name</Label>
+              <Input id="intake-full-name-family-name" value={form.name} onChange={e => set('name', e.target.value)}
                 placeholder="e.g., The Johnson Family" error={errors.name} />
               {errors.name && <p className="text-xs mt-1" style={{ color: '#A94442' }}>{errors.name}</p>}
             </div>
             <div>
-              <Label required>Email</Label>
-              <Input type="email" value={form.email} onChange={e => set('email', e.target.value)}
+              <Label required htmlFor="intake-email">Email</Label>
+              <Input id="intake-email" type="email" value={form.email} onChange={e => set('email', e.target.value)}
                 placeholder="you@example.com" error={errors.email} />
               {errors.email && <p className="text-xs mt-1" style={{ color: '#A94442' }}>{errors.email}</p>}
             </div>
             <div>
-              <Label>Phone</Label>
-              <Input type="tel" value={form.phone} onChange={e => set('phone', e.target.value)}
+              <Label htmlFor="intake-phone">Phone</Label>
+              <Input id="intake-phone" type="tel" value={form.phone} onChange={e => set('phone', e.target.value)}
                 placeholder="(555) 000-0000" />
             </div>
             <div>
-              <Label>Home Address</Label>
-              <Input value={form.address} onChange={e => set('address', e.target.value)}
+              <Label htmlFor="intake-home-address">Home Address</Label>
+              <Input id="intake-home-address" value={form.address} onChange={e => set('address', e.target.value)}
                 placeholder="123 Main St, City, CA" />
               <p className="text-xs text-gray-400 mt-1">Used to estimate travel — not shared.</p>
             </div>
@@ -533,13 +533,13 @@ export default function IntakeForm() {
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <Label>Adults</Label>
-                <Input type="number" min="1" max="20" value={form.adults}
+                <Label htmlFor="intake-adults">Adults</Label>
+                <Input id="intake-adults" type="number" min="1" max="20" value={form.adults}
                   onChange={e => set('adults', countOrBlank(e.target.value))} placeholder="e.g., 2" />
               </div>
               <div>
-                <Label>Children</Label>
-                <Input type="number" min="0" max="20" value={form.children}
+                <Label htmlFor="intake-children">Children</Label>
+                <Input id="intake-children" type="number" min="0" max="20" value={form.children}
                   onChange={e => set('children', countOrBlank(e.target.value))} placeholder="e.g., 0" />
               </div>
             </div>
@@ -556,8 +556,8 @@ export default function IntakeForm() {
               </select>
             </div>
             <div>
-              <Label>Number of Different Meals per Visit</Label>
-              <Input type="number" min="1" max="20" value={form.number_of_meals}
+              <Label htmlFor="intake-number-of-different-meals-per-visit">Number of Different Meals per Visit</Label>
+              <Input id="intake-number-of-different-meals-per-visit" type="number" min="1" max="20" value={form.number_of_meals}
                 onChange={e => set('number_of_meals', e.target.value)}
                 placeholder="e.g., 4" />
             </div>
@@ -581,8 +581,8 @@ export default function IntakeForm() {
                 onChange={v => set('liked_proteins', v)} />
             </div>
             <div>
-              <Label>Foods to Avoid</Label>
-              <TextArea rows={2} value={form.disliked_foods}
+              <Label htmlFor="intake-foods-to-avoid">Foods to Avoid</Label>
+              <TextArea id="intake-foods-to-avoid" rows={2} value={form.disliked_foods}
                 onChange={e => set('disliked_foods', e.target.value)}
                 placeholder="e.g., mushrooms, cilantro, olives..." />
             </div>
@@ -602,8 +602,8 @@ export default function IntakeForm() {
               </div>
             </div>
             <div>
-              <Label>Cuisine Preferences</Label>
-              <TextArea rows={2} value={form.cuisine_preferences}
+              <Label htmlFor="intake-cuisine-preferences">Cuisine Preferences</Label>
+              <TextArea id="intake-cuisine-preferences" rows={2} value={form.cuisine_preferences}
                 onChange={e => set('cuisine_preferences', e.target.value)}
                 placeholder="e.g., Mediterranean, Asian-inspired, comfort food..." />
             </div>
@@ -626,8 +626,8 @@ export default function IntakeForm() {
                 className="w-full px-4 py-3 rounded-xl border border-gray-200 text-sm bg-white focus:outline-hidden" />
             </div>
             <div>
-              <Label>Scheduling Notes</Label>
-              <TextArea rows={2} value={form.scheduling_notes}
+              <Label htmlFor="intake-scheduling-notes">Scheduling Notes</Label>
+              <TextArea id="intake-scheduling-notes" rows={2} value={form.scheduling_notes}
                 onChange={e => set('scheduling_notes', e.target.value)}
                 placeholder="Any flexibility constraints, travel windows, etc." />
             </div>
@@ -671,8 +671,8 @@ export default function IntakeForm() {
               </div>
             </div>
             <div>
-              <Label>Kitchen Notes</Label>
-              <TextArea rows={3} value={form.kitchen_notes}
+              <Label htmlFor="intake-kitchen-notes">Kitchen Notes</Label>
+              <TextArea id="intake-kitchen-notes" rows={3} value={form.kitchen_notes}
                 onChange={e => set('kitchen_notes', e.target.value)}
                 placeholder="Parking, gate code, key location, appliance quirks, pets..." />
             </div>
@@ -681,8 +681,8 @@ export default function IntakeForm() {
           {/* 6 — Notes for chef */}
           <Section number="6" title="Anything Else?">
             <div>
-              <Label>Notes for Your Chef</Label>
-              <TextArea rows={4} value={form.notes_for_chef}
+              <Label htmlFor="intake-notes-for-your-chef">Notes for Your Chef</Label>
+              <TextArea id="intake-notes-for-your-chef" rows={4} value={form.notes_for_chef}
                 onChange={e => set('notes_for_chef', e.target.value)}
                 placeholder="Share anything that would help us create the perfect meals for your household..." />
             </div>

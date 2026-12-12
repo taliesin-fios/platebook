@@ -1023,6 +1023,99 @@ async fn stripe_checkout_and_signed_webhooks(pool: PgPool) {
     assert_eq!(refused.body["code"], "NO_DEPOSIT");
 }
 
+/// A deposit can't be paid twice or quietly undone: after a declined card the
+/// next checkout closes the earlier one, a late "payment failed" event doesn't
+/// reset a paid deposit, and settling it by hand closes the open checkout.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn deposits_are_never_payable_twice_or_unpaid_by_a_late_event(pool: PgPool) {
+    let fake = fake_stripe().await;
+    let (app, _) = app_with(pool.clone(), stripe_config(&fake.url));
+    let c = Chef::new(&pool, &app, "Once Kitchen").await;
+    c.put("/api/settings", json!({ "deposit_cents": 5000 }))
+        .await;
+    let id = submit_intake(&app, "once-kitchen").await["id"]
+        .as_i64()
+        .unwrap();
+    let path = format!("/api/payments/status/{id}");
+
+    // Declined card: Stripe keeps cs_test_1 open, the intake reads "failed".
+    let first = c
+        .post("/api/payments/checkout", json!({ "intake_id": id }))
+        .await;
+    assert_eq!(first.body["session_id"], "cs_test_1");
+    let declined = json!({
+        "id": "evt_f1", "type": "payment_intent.payment_failed",
+        "data": { "object": { "metadata": { "intake_id": id.to_string() } } }
+    });
+    send_webhook(&app, &declined, WHSEC).await;
+    assert_eq!(c.get(&path).await.body["payment_status"], "failed");
+    // A new checkout closes the one still open, so only one can be paid.
+    let second = c
+        .post("/api/payments/checkout", json!({ "intake_id": id }))
+        .await;
+    assert_eq!(second.body["session_id"], "cs_test_2");
+    assert_eq!(*fake.expired.lock().unwrap(), ["cs_test_1"]);
+
+    // Paid; then a failure event arrives late (or is retried): still paid.
+    let paid = json!({
+        "id": "evt_p1", "type": "checkout.session.completed",
+        "data": { "object": { "payment_intent": "pi_1", "amount_total": 5000,
+                              "metadata": { "intake_id": id.to_string() } } }
+    });
+    send_webhook(&app, &paid, WHSEC).await;
+    let late = json!({
+        "id": "evt_f2", "type": "payment_intent.payment_failed",
+        "data": { "object": { "metadata": { "intake_id": id.to_string() } } }
+    });
+    assert_eq!(
+        send_webhook(&app, &late, WHSEC).await.status,
+        StatusCode::OK
+    );
+    let row = c.get(&path).await.body;
+    assert_eq!(row["payment_status"], "paid");
+    assert_eq!(row["status"], "deposit_paid");
+
+    // Waiving while the client's checkout is open closes it first.
+    let other = submit_intake(&app, "once-kitchen").await["id"]
+        .as_i64()
+        .unwrap();
+    let open = c
+        .post("/api/payments/checkout", json!({ "intake_id": other }))
+        .await;
+    let open_id = open.body["session_id"].as_str().unwrap().to_string();
+    let waived = c
+        .post(
+            "/api/payments/manual/action",
+            json!({ "intake_id": other, "action": "waive" }),
+        )
+        .await;
+    assert_eq!(waived.status, StatusCode::OK, "{}", waived.body);
+    assert_eq!(waived.body["payment_status"], "waived");
+    assert!(
+        waived.body["stripe_session_id"].is_null(),
+        "{}",
+        waived.body
+    );
+    assert_eq!(fake.expired.lock().unwrap().last(), Some(&open_id));
+
+    // If the client already paid that checkout, settling it by hand is refused
+    // instead of hiding the payment.
+    let third = submit_intake(&app, "once-kitchen").await["id"]
+        .as_i64()
+        .unwrap();
+    c.post("/api/payments/checkout", json!({ "intake_id": third }))
+        .await;
+    *fake.status.lock().unwrap() = "complete".into();
+    let refused = c
+        .post(
+            "/api/payments/manual/action",
+            json!({ "intake_id": third, "action": "mark_paid_offline" }),
+        )
+        .await;
+    assert_eq!(refused.status, StatusCode::CONFLICT, "{}", refused.body);
+    assert_eq!(refused.body["code"], "ALREADY_PAID");
+}
+
 fn ai_config(api_base: &str) -> Config {
     Config {
         anthropic_api_key: Some("sk-ant-test".into()),
@@ -1837,12 +1930,26 @@ async fn clients_pay_the_deposit_from_their_booking_page(pool: PgPool) {
     assert_eq!(again.body["code"], "ALREADY_PAID");
     assert_eq!(fake.created.lock().unwrap().len(), 1);
 
-    // A waived deposit can't be charged.
-    c.post(
-        "/api/payments/manual/action",
-        json!({ "intake_id": id, "action": "waive" }),
-    )
-    .await;
+    // Waiving a deposit the client has just paid is refused, so the payment
+    // isn't hidden behind "waived".
+    let hidden = c
+        .post(
+            "/api/payments/manual/action",
+            json!({ "intake_id": id, "action": "waive" }),
+        )
+        .await;
+    assert_eq!(hidden.status, StatusCode::CONFLICT, "{}", hidden.body);
+    assert_eq!(hidden.body["code"], "ALREADY_PAID");
+
+    // A waived deposit can't be charged (here the checkout was left unpaid).
+    *fake.status.lock().unwrap() = "open".into();
+    let waive = c
+        .post(
+            "/api/payments/manual/action",
+            json!({ "intake_id": id, "action": "waive" }),
+        )
+        .await;
+    assert_eq!(waive.status, StatusCode::OK, "{}", waive.body);
     let waived = post_req(format!("{url}?token={token}"), json!({}))
         .send(&app)
         .await;

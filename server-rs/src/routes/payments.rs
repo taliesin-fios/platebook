@@ -308,12 +308,13 @@ pub async fn start_checkout(state: &AppState, account: i64, id: i64) -> BareResu
         .into());
     }
 
-    // A checkout we started is in flight: don't leave two payable at once.
-    if intake.payment_status.as_deref() == Some("payment_pending")
-        && let Some(prev) = intake
-            .stripe_session_id
-            .as_deref()
-            .filter(|s| !s.is_empty())
+    // Any checkout we started earlier may still be payable (after a declined
+    // card Stripe keeps it open for another try): close it so only the new
+    // one can be paid, or answer 409 if it was paid already.
+    if let Some(prev) = intake
+        .stripe_session_id
+        .as_deref()
+        .filter(|s| !s.is_empty())
     {
         close_earlier_checkout(state, prev).await?;
     }
@@ -345,11 +346,12 @@ pub async fn start_checkout(state: &AppState, account: i64, id: i64) -> BareResu
         "UPDATE client_intakes
          SET stripe_session_id = $1, payment_status = 'payment_pending',
              status = 'deposit_pending', booking_fee_amount = $2, updated_at = now()
-         WHERE id = $3",
+         WHERE id = $3 AND account_id = $4",
     )
     .bind(&session.id)
     .bind(crate::money::from_cents(fee_cents))
     .bind(id)
+    .bind(account)
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -465,10 +467,16 @@ async fn handle_event(state: &AppState, event: &Value) -> Result<Value, sqlx::Er
         }
         "payment_intent.payment_failed" => {
             sqlx::query(
+                // Stripe doesn't promise event order: a declined attempt
+                // reported after (or retried after) a successful one, or after
+                // the chef settled the deposit by hand, must not undo it.
                 "UPDATE client_intakes SET payment_status = 'failed', status = 'submitted',
-                     updated_at = now() WHERE id = $1",
+                     updated_at = now()
+                 WHERE id = $1 AND account_id = $2
+                   AND COALESCE(payment_status, '') <> ALL (ARRAY['paid', 'paid_offline', 'waived', 'refunded'])",
             )
             .bind(intake_id)
+            .bind(owner)
             .execute(&mut *tx)
             .await?;
             tracing::info!(intake_id, "[stripe] Payment failed");
@@ -581,7 +589,11 @@ async fn log_event(
     }
 }
 
-async fn manual_action(mut t: Tenant, body: JsonBody) -> BareResult<Json<IntakeRow>> {
+async fn manual_action(
+    State(state): State<AppState>,
+    mut t: Tenant,
+    body: JsonBody,
+) -> BareResult<Json<IntakeRow>> {
     let account = t.account.id;
     if !body.truthy("intake_id") {
         return Err(AppError::bare(StatusCode::BAD_REQUEST, "intake_id is required").into());
@@ -603,16 +615,27 @@ async fn manual_action(mut t: Tenant, body: JsonBody) -> BareResult<Json<IntakeR
         .into());
     };
     let id = body_id(body.get("intake_id")).ok_or_else(intake_not_found)?;
-    let exists: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM client_intakes
-          WHERE id = $1 AND account_id = $2 AND deleted_at IS NULL)",
+    let found: Option<Option<String>> = sqlx::query_scalar(
+        "SELECT stripe_session_id FROM client_intakes
+          WHERE id = $1 AND account_id = $2 AND deleted_at IS NULL",
     )
     .bind(id)
     .bind(account)
-    .fetch_one(&mut *t.tx)
+    .fetch_optional(&mut *t.tx)
     .await?;
-    if !exists {
+    let Some(stripe_session) = found else {
         return Err(intake_not_found().into());
+    };
+    // Settling (or clearing) the deposit by hand closes the client's Stripe
+    // checkout first, so they can't pay it on top; one already paid gives
+    // 409 ALREADY_PAID instead of hiding that payment.
+    let settles = matches!(action.name, "mark_paid_offline" | "waive" | "reset");
+    let open_checkout = stripe_session.as_deref().filter(|s| !s.is_empty());
+    if settles
+        && state.config.payments_mode == PaymentsMode::Stripe
+        && let Some(prev) = open_checkout
+    {
+        close_earlier_checkout(&state, prev).await?;
     }
 
     let mut qb: QueryBuilder<Postgres> =
@@ -647,7 +670,13 @@ async fn manual_action(mut t: Tenant, body: JsonBody) -> BareResult<Json<IntakeR
     if action.name == "reset" {
         qb.push(", booking_fee_paid_at = NULL");
     }
-    qb.push(" WHERE id = ").push_bind(id);
+    if settles {
+        qb.push(", stripe_session_id = NULL");
+    }
+    qb.push(" WHERE id = ")
+        .push_bind(id)
+        .push(" AND account_id = ")
+        .push_bind(account);
     qb.build().execute(&mut *t.tx).await?;
 
     // Audit trail. Non-fatal: a failure is logged and rolled back to a savepoint.

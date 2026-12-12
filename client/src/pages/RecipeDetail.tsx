@@ -70,6 +70,7 @@ export default function RecipeDetail({ edit: editMode }: { edit?: boolean }) {
   const [showInstructions, setShowInstructions] = useState(false);
   const [saving, setSaving] = useState(false);
   const [recipe, setRecipe] = useState<RecipeDetailData | null>(null);
+  const [notFound, setNotFound] = useState(false);
   // '' while the servings input is cleared mid-edit
   const [viewServings, setViewServings] = useState<number | ''>(4);
   const [form, setForm] = useState<RecipeForm>({
@@ -84,6 +85,7 @@ export default function RecipeDetail({ edit: editMode }: { edit?: boolean }) {
     if (!isNew) {
       // C4: reset prior recipe state when navigating between recipes
       setRecipe(null);
+      setNotFound(false);
       fetch(`/api/recipes/${id}`)
         .then(r => r.ok ? r.json() : Promise.reject(new Error(String(r.status))))
         .then((d: RecipeDetailData) => {
@@ -95,7 +97,7 @@ export default function RecipeDetail({ edit: editMode }: { edit?: boolean }) {
             ingredients: d.ingredients || [],
           });
         })
-        .catch(() => {});
+        .catch(() => setNotFound(true));
     }
   }, [id]);
 
@@ -180,6 +182,15 @@ export default function RecipeDetail({ edit: editMode }: { edit?: boolean }) {
   const baseServings = parseInt(String(displayData.servings_base)) || 4;
   // Arithmetic below treats a cleared input ('') as 0, exactly as the JS did
   const viewN = viewServings as number;
+
+  if (!isNew && !recipe && !editing && notFound) {
+    return (
+      <div className="page">
+        <PageHeader title="Recipe" back="/recipes" />
+        <div className="px-4 pt-8 text-center text-gray-500">Recipe not found</div>
+      </div>
+    );
+  }
 
   if (!isNew && !recipe && !editing) {
     return (

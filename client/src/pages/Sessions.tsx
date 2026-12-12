@@ -3,7 +3,7 @@
 
 import { useState, useEffect, type MouseEvent } from 'react';
 import { useNavigate } from 'react-router';
-import { fmtSessionDate, fmtSessionTime, fmtUtcTimestamp } from '../utils/dateUtils';
+import { fmtSessionDate, fmtSessionTime, fmtUtcTimestamp, localTodayStr } from '../utils/dateUtils';
 import PageHeader from '../components/PageHeader';
 import { SkeletonList } from '../components/Skeleton';
 import { useToast } from '../components/Toast';
@@ -91,7 +91,8 @@ export default function Sessions() {
     }
   };
 
-  const today = new Date().toISOString().split('T')[0];
+  // The chef's local date: the UTC one moved today's sessions to Past each evening.
+  const today = localTodayStr();
 
   const filtered = sessions.filter(s => {
     const matchSearch = !search.trim() ||
@@ -101,14 +102,15 @@ export default function Sessions() {
   });
 
   const upcoming = filtered.filter(s =>
-    s.session_date! >= today &&
+    // An undated session (e.g. migrated) counts as upcoming, not lost.
+    (!s.session_date || s.session_date >= today) &&
     s.status !== 'Cancelled' && s.status !== 'Completed'
-  ).sort((a, b) => a.session_date!.localeCompare(b.session_date!));
+  ).sort((a, b) => (a.session_date || '9999').localeCompare(b.session_date || '9999'));
 
   const past = filtered.filter(s =>
-    s.session_date! < today ||
+    (!!s.session_date && s.session_date < today) ||
     s.status === 'Completed' || s.status === 'Cancelled'
-  ).sort((a, b) => b.session_date!.localeCompare(a.session_date!));
+  ).sort((a, b) => (b.session_date || '').localeCompare(a.session_date || ''));
 
   const SessionCard = ({ s }: { s: SessionListItem }) => {
     const isSending = sendingId === s.id;

@@ -264,7 +264,7 @@ async fn export_csv(
     if let Err(limited) = state
         .account_limits
         .csv_export
-        .check(&state.pool, &AccountLimits::key(t.account.id))
+        .check(&state.limits_pool, &AccountLimits::key(t.account.id))
         .await
     {
         return Ok(limited.with_code().into_response());
