@@ -105,7 +105,8 @@ test('another account\'s session is "not found", and its data never shows', asyn
   // A second chef in a separate browser makes a session...
   const other = await browser.newContext();
   const op = await other.newPage();
-  const ip = { 'x-forwarded-for': '10.99.0.1' };
+  // Its own address, distinct per run, so repeats stay under the signup limit.
+  const ip = { 'x-forwarded-for': `10.99.${(process.pid >> 8) & 255}.${Date.now() % 250}` };
   const signup = await op.request.post(`${process.env.E2E_BASE_URL}/api/auth/signup`, {
     headers: ip, data: { email: `other-${Date.now()}@example.test`, password: 'e2e-password-12345', business_name: 'Other Kitchen' },
   });
@@ -121,5 +122,5 @@ test('another account\'s session is "not found", and its data never shows', asyn
   await page.goto(`/sessions/${sid}`);
   await expect(page.getByText(/not found/i).first()).toBeVisible();
   await expect(page.getByText('Secret Household')).toHaveCount(0);
-  expect(chef.id).not.toBe(sid);
+  expect((await chef.api('GET', `/api/sessions/${sid}`)).status).toBe(404);
 });

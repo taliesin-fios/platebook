@@ -96,6 +96,7 @@ try {
       EMAIL_PROVIDER: 'smtp',
       EMAIL_HOST: '',
       RESEND_API_KEY: '',
+      EMAIL_CAPTURE: 'false',
       PAYMENTS_MODE: 'manual',
       SIGNUP_MODE: 'open',
       ANTHROPIC_API_KEY: '',

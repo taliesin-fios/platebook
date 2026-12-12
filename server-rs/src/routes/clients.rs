@@ -113,10 +113,12 @@ fn validate_lists(body: &JsonBody) -> Result<(), AppError> {
 
 /// People in a household and portions per dish: whole numbers in a sane
 /// range. A negative count used to be saved as-is, and a huge one wrapped
-/// around when stored (4294967295 became -1).
+/// around when stored (4294967295 became -1). The upper bound matches the
+/// booking form's (intake.rs `MAX_COUNT`), so a converted inquiry stays
+/// editable.
 const COUNT_LIMITS: &[(&str, i64, i64)] = &[
-    ("adults", 0, 100),
-    ("children", 0, 100),
+    ("adults", 0, 1000),
+    ("children", 0, 1000),
     ("serving_size", 1, 1000),
 ];
 

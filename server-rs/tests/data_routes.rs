@@ -184,11 +184,11 @@ async fn clients_crud_and_validation(pool: PgPool) {
         ),
         (
             json!({ "name": "A", "adults": -1 }),
-            "adults must be between 0 and 100",
+            "adults must be between 0 and 1000",
         ),
         (
             json!({ "name": "A", "children": -2 }),
-            "children must be between 0 and 100",
+            "children must be between 0 and 1000",
         ),
         // Would wrap around to -1 in the INTEGER column.
         (
@@ -234,7 +234,7 @@ async fn clients_crud_and_validation(pool: PgPool) {
         .put(&format!("/api/clients/{id}"), json!({ "adults": -1 }))
         .await;
     assert_eq!(negative.status, StatusCode::BAD_REQUEST);
-    assert_eq!(negative.body["error"], "adults must be between 0 and 100");
+    assert_eq!(negative.body["error"], "adults must be between 0 and 1000");
     let no_portions = c
         .put(&format!("/api/clients/{id}"), json!({ "serving_size": 0 }))
         .await;
