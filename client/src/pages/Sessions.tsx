@@ -13,6 +13,7 @@ import { emailSentMessage, errorCode, isRecordedEmailFailure } from '../utils/em
 import { useSingleFlight } from '../hooks/useSingleFlight';
 import type { EmailSentResponse, SessionListItem } from '../types';
 import { pressable } from '../utils/keyboardActivate';
+import { dishes } from '../utils/plural';
 
 const InvoiceIcon = () => (
   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -162,7 +163,7 @@ export default function Sessions() {
         </div>
 
         <div className="flex items-center gap-3 text-xs text-gray-400">
-          <span>{s.dish_count || 0} dishes</span>
+          <span>{dishes(s.dish_count)}</span>
           {s.repeat_every_weeks && <span title={repeatLabel(s.repeat_every_weeks)}>🔁 {s.repeat_every_weeks === 1 ? 'Weekly' : `${s.repeat_every_weeks}w`}</span>}
           {s.service_fee > 0 && <span>${(s.service_fee || 0).toFixed(0)}</span>}
           {s.margin_pct > 0 && (

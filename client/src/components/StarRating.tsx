@@ -6,14 +6,17 @@ interface StarRatingProps {
   max?: number;
   onChange?: (value: number) => void;
   size?: number;
+  /** Names the group of star buttons (e.g. "Hold quality") for screen readers. */
+  label?: string;
 }
 
-export default function StarRating({ value: rawValue = 0, max = 5, onChange, size = 20 }: StarRatingProps) {
+export default function StarRating({ value: rawValue = 0, max = 5, onChange, size = 20, label }: StarRatingProps) {
   const value = rawValue ?? 0;
   return (
-    <div className="flex gap-1">
+    <div className="flex gap-1" role="group" aria-label={label}>
       {Array.from({ length: max }).map((_, i) => (
         <button aria-label={`${i + 1} of ${max} stars`}
+          aria-pressed={i < value}
           key={i}
           onClick={() => onChange && onChange(i + 1)}
           style={{ minHeight: 'auto', padding: 0 }}

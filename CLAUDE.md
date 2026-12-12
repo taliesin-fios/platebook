@@ -17,6 +17,7 @@ cargo fmt --check
 cargo clippy --all-targets -- -D warnings   # with Postgres down, prefix SQLX_OFFLINE=true (else the query! macros fail)
 cargo test                        # throwaway Postgres DB per test; regenerates client/src/types/generated/ (commit it)
 npm run test:http                 # tests/http: api.smoke / auth / tenancy against a fresh server-rs
+npm run test:e2e                  # tests/e2e: Playwright, built client + fresh server-rs at 375px in a US time zone (needs Chromium: npx playwright install chromium)
 npm run test:migrate              # tools/migrate-sqlite: conversion tests + end-to-end migration into server-rs
 ```
 
@@ -28,7 +29,7 @@ Local Node is 24; CI uses Node 20 for the client (`engines: 20.x`). Don't use No
 
 - Commit authorship: the author of every commit is the maintainer, `taliesin-fios <273487487+taliesin-fios@users.noreply.github.com>`. Never set Claude or another AI tool as the commit author or committer (no `--author`, no `GIT_AUTHOR_*` / `GIT_COMMITTER_*` pointing at it); credit AI help only with a `Co-Authored-By:` trailer. If git has no identity configured, pass the maintainer's with `git -c user.name=… -c user.email=…`. Never use any other email address of the maintainer's.
 - Never push to `main` directly. Work on a branch, open a PR, merge only when the maintainer says so. If a change adds a migration in `server-rs/migrations/`, say so in the PR.
-- CI (`.github/workflows/ci.yml`) lints, tests and builds the client on Node 20 and runs fmt, clippy, cargo test, the HTTP suites and the backup/restore test (`npm run test:backup`). Still run them locally before pushing.
+- CI (`.github/workflows/ci.yml`) lints, tests and builds the client on Node 20 and runs fmt, clippy, cargo test, the HTTP suites, the browser suites (`npm run test:e2e`) and the backup/restore test (`npm run test:backup`). Still run them locally before pushing.
 - `.db` files and `.env` files (`server-rs/.env`, and `server/.env` in older checkouts) are gitignored and may hold real data and secrets. Never commit them, never delete them, never print `.env` values. Open a legacy SQLite file read-only, and only through the migrator. Test fixtures are SQL text with synthetic data only.
 - `CLAUDE.local.md` (gitignored) holds a maintainer's own notes and rules; read it when present.
 
@@ -72,4 +73,4 @@ Every chef business is a row in `accounts`. In server-rs the auth middleware put
 
 ## Verification
 
-For UI changes, check the flow in the preview browser against the Rust API (welcome → signup → onboarding → dashboard, or the affected page), including phone width (375px). For server-only changes, cargo tests plus `npm run test:http` are enough.
+For UI changes, run `npm run test:e2e` (add a spec in `tests/e2e/specs/` for a new flow) and check the flow in the preview browser against the Rust API (welcome → signup → onboarding → dashboard, or the affected page), including phone width (375px). For server-only changes, cargo tests plus `npm run test:http` are enough.

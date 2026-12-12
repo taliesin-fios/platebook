@@ -16,6 +16,7 @@ import type {
   ClientListItem, FromTemplateResponse, Id, MenuSuggestion, Recipe, SessionDetail, SessionListItem, SessionStatus, Settings,
 } from '../types';
 import { toggleable } from '../utils/keyboardActivate';
+import { dishes, plural } from '../utils/plural';
 
 /** The new session being built across the wizard steps. */
 interface SessionDraft {
@@ -299,6 +300,7 @@ export default function SessionNew() {
             <div className="card">
               <div className="section-header">Select Client</div>
               <select
+                aria-label="Client"
                 value={session.client_id}
                 onChange={e => {
                   const picked = clients.find(c => String(c.id) === e.target.value);
@@ -348,7 +350,7 @@ export default function SessionNew() {
                   <span className="font-medium text-navy">
                     {(() => { try { return format(parseLocalDate(prevSession.session_date), 'MMM d, yyyy'); } catch { return prevSession.session_date; } })()}
                   </span>
-                  {' '}had <span className="font-medium text-navy">{prevSession.dish_count || 0} dishes</span>.
+                  {' '}had <span className="font-medium text-navy">{dishes(prevSession.dish_count)}</span>.
                 </p>
                 <button
                   disabled={loadingPrev}
@@ -359,7 +361,7 @@ export default function SessionNew() {
                       const ids = (s.dishes || []).map(d => d.id);
                       if (ids.length) {
                         setSession(prev => ({ ...prev, recipe_ids: ids }));
-                        show(`Loaded ${ids.length} dishes from last session`, 'success');
+                        show(`Loaded ${dishes(ids.length)} from last session`, 'success');
                       } else {
                         show('No dishes found in that session', 'error');
                       }
@@ -384,13 +386,13 @@ export default function SessionNew() {
           <div className="space-y-4">
             <div className="card space-y-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">Date *</label>
-                <input type="date" value={session.session_date} onChange={e => { setPrefillNote(''); setSession(prev => ({ ...prev, session_date: e.target.value })); }} />
+                <label htmlFor="sessionnew-date" className="block text-sm font-medium text-gray-700 mb-1.5">Date *</label>
+                <input id="sessionnew-date" type="date" value={session.session_date} onChange={e => { setPrefillNote(''); setSession(prev => ({ ...prev, session_date: e.target.value })); }} />
                 {prefillNote && <p className="text-xs text-gray-500 mt-1.5">{prefillNote}</p>}
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">Time</label>
-                <input type="time" value={session.session_time} onChange={e => setSession(prev => ({ ...prev, session_time: e.target.value }))} />
+                <label htmlFor="sessionnew-time" className="block text-sm font-medium text-gray-700 mb-1.5">Time</label>
+                <input id="sessionnew-time" type="time" value={session.session_time} onChange={e => setSession(prev => ({ ...prev, session_time: e.target.value }))} />
               </div>
               <div>
                 <label htmlFor="session-servings" className="block text-sm font-medium text-gray-700 mb-1.5">Servings</label>
@@ -414,15 +416,15 @@ export default function SessionNew() {
                 <p className="text-xs text-gray-500 mt-1.5">Grocery amounts scale from each recipe’s own servings to this number.</p>
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">Session Window (hours)</label>
-                <input type="number" step="0.5" min="1" max="8" value={session.session_window_hours}
+                <label htmlFor="sessionnew-session-window-hours" className="block text-sm font-medium text-gray-700 mb-1.5">Session Window (hours)</label>
+                <input id="sessionnew-session-window-hours" type="number" step="0.5" min="1" max="8" value={session.session_window_hours}
                   onChange={e => setSession(prev => ({ ...prev, session_window_hours: parseFloat(e.target.value) }))} />
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">Status</label>
-                <div className="flex rounded-xl overflow-hidden border border-gray-200">
+                <div id="sessionnew-status" className="block text-sm font-medium text-gray-700 mb-1.5">Status</div>
+                <div role="group" aria-labelledby="sessionnew-status" className="flex rounded-xl overflow-hidden border border-gray-200">
                   {(['Pending', 'Confirmed'] as const).map(s => (
-                    <button key={s} onClick={() => setSession(prev => ({ ...prev, status: s }))}
+                    <button key={s} aria-pressed={session.status === s} onClick={() => setSession(prev => ({ ...prev, status: s }))}
                       className={`flex-1 py-3 text-sm font-medium ${session.status === s ? 'bg-navy text-white' : 'bg-white text-gray-600'}`}
                       style={{ minHeight: '44px' }}
                     >
@@ -501,7 +503,7 @@ export default function SessionNew() {
                   <span className={`absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${filters.hideConflicts ? 'translate-x-5' : 'translate-x-0.5'}`} />
                 </button>
                 <span className="text-xs text-gray-600">
-                  {filters.hideConflicts ? `Hiding ${conflictCount} allergen conflicts` : 'Showing all (conflicts flagged)'}
+                  {filters.hideConflicts ? `Hiding ${plural(conflictCount, 'allergen conflict', 'allergen conflicts')}` : 'Showing all (conflicts flagged)'}
                 </span>
               </div>
             )}
@@ -600,10 +602,10 @@ export default function SessionNew() {
           <div className="space-y-4">
             <div className="card space-y-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">Service Fee</label>
+                <label htmlFor="sessionnew-service-fee" className="block text-sm font-medium text-gray-700 mb-1.5">Service Fee</label>
                 <div className="relative">
                   <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">$</span>
-                  <input
+                  <input id="sessionnew-service-fee"
                     type="number"
                     min="0"
                     step="10"
@@ -614,10 +616,10 @@ export default function SessionNew() {
                 </div>
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">Estimated Ingredient Cost</label>
+                <label htmlFor="sessionnew-estimated-ingredient-cost" className="block text-sm font-medium text-gray-700 mb-1.5">Estimated Ingredient Cost</label>
                 <div className="relative">
                   <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">$</span>
-                  <input
+                  <input id="sessionnew-estimated-ingredient-cost"
                     type="number"
                     min="0"
                     step="5"
@@ -643,8 +645,8 @@ export default function SessionNew() {
             </div>
 
             <div className="card">
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">Chef Notes</label>
-              <textarea rows={4} value={session.chef_notes || ''} onChange={e => setSession(prev => ({ ...prev, chef_notes: e.target.value }))} placeholder="Notes for this session..." />
+              <label htmlFor="sessionnew-chef-notes" className="block text-sm font-medium text-gray-700 mb-1.5">Chef Notes</label>
+              <textarea id="sessionnew-chef-notes" rows={4} value={session.chef_notes || ''} onChange={e => setSession(prev => ({ ...prev, chef_notes: e.target.value }))} placeholder="Notes for this session..." />
             </div>
           </div>
         )}
@@ -670,7 +672,7 @@ export default function SessionNew() {
             </div>
 
             <div className="card">
-              <div className="section-header">Menu ({selectedRecipes.length} dishes)</div>
+              <div className="section-header">Menu ({dishes(selectedRecipes.length)})</div>
               {selectedRecipes.map(r => (
                 <div key={r.id} className="py-2 border-b border-gray-100 last:border-0">
                   <div className="text-sm font-medium text-navy">{r.name}</div>
@@ -736,7 +738,7 @@ export default function SessionNew() {
               onClick={() => { if (canProceed()) setStep(s => s + 1); else show('Complete this step first', 'error'); }}
               className="flex-1 py-3 bg-navy text-white rounded-xl text-sm font-semibold"
             >
-              {step === 2 ? `Next → (${session.recipe_ids.length} dishes)` : 'Next →'}
+              {step === 2 ? `Next → (${dishes(session.recipe_ids.length)})` : 'Next →'}
             </button>
           ) : (
             <button

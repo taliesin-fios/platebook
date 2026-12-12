@@ -294,4 +294,132 @@ mod tests {
             assert!(!is_url_blocked(url), "{url} should be allowed");
         }
     }
+
+    // ---- fetch_html against a local server ---------------------------------
+    // The fake site listens on loopback, which the import client's resolver
+    // refuses, and redirects to loopback are refused too. So these tests use
+    // a client that maps the public-looking name recipes.example to it; the
+    // resolver has its own test below.
+
+    use axum::Router;
+    use axum::http::{StatusCode, header};
+    use axum::response::IntoResponse;
+    use axum::routing::get;
+
+    async fn fake_site() -> (String, SocketAddr) {
+        let app = Router::new()
+            .route("/recipe", get(|| async { "<html>stew</html>" }))
+            .route(
+                "/hop",
+                get(|| async { (StatusCode::FOUND, [(header::LOCATION, "/recipe")]) }),
+            )
+            .route(
+                "/loop",
+                get(|| async { (StatusCode::FOUND, [(header::LOCATION, "/loop")]) }),
+            )
+            .route(
+                "/to-metadata",
+                get(|| async {
+                    (
+                        StatusCode::FOUND,
+                        [(header::LOCATION, "http://169.254.169.254/latest/meta-data")],
+                    )
+                }),
+            )
+            .route(
+                "/to-file",
+                get(|| async {
+                    (
+                        StatusCode::MOVED_PERMANENTLY,
+                        [(header::LOCATION, "file:///etc/passwd")],
+                    )
+                }),
+            )
+            .route("/gone", get(|| async { StatusCode::GONE }))
+            .route(
+                "/huge",
+                get(|| async { "x".repeat(MAX_BODY + 1).into_response() }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        (format!("http://recipes.example:{}", addr.port()), addr)
+    }
+
+    fn plain_client(addr: SocketAddr) -> reqwest::Client {
+        crate::tls::http_client_builder()
+            .resolve("recipes.example", addr)
+            .redirect(reqwest::redirect::Policy::none())
+            .no_proxy()
+            .timeout(TIMEOUT)
+            .build()
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn fetch_follows_redirects_it_checks_itself() {
+        let (site, addr) = fake_site().await;
+        let c = plain_client(addr);
+        assert_eq!(
+            fetch_html(&c, &format!("{site}/recipe")).await.unwrap(),
+            "<html>stew</html>"
+        );
+        assert_eq!(
+            fetch_html(&c, &format!("{site}/hop")).await.unwrap(),
+            "<html>stew</html>"
+        );
+    }
+
+    #[tokio::test]
+    async fn fetch_refuses_redirects_to_internal_or_non_web_targets() {
+        let (site, addr) = fake_site().await;
+        let c = plain_client(addr);
+        for path in ["/to-metadata", "/to-file"] {
+            assert!(
+                matches!(
+                    fetch_html(&c, &format!("{site}{path}")).await,
+                    Err(FetchError::Disallowed)
+                ),
+                "{path}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn fetch_reports_status_loops_and_oversized_pages() {
+        let (site, addr) = fake_site().await;
+        let c = plain_client(addr);
+        assert!(matches!(
+            fetch_html(&c, &format!("{site}/gone")).await,
+            Err(FetchError::Status(410))
+        ));
+        // Still redirecting after MAX_HOPS: the last status is reported.
+        assert!(matches!(
+            fetch_html(&c, &format!("{site}/loop")).await,
+            Err(FetchError::Status(302))
+        ));
+        assert!(matches!(
+            fetch_html(&c, &format!("{site}/huge")).await,
+            Err(FetchError::TooLarge)
+        ));
+        assert!(matches!(
+            fetch_html(&c, "not a url").await,
+            Err(FetchError::Disallowed)
+        ));
+    }
+
+    #[tokio::test]
+    async fn the_import_client_never_connects_to_a_name_that_resolves_locally() {
+        // A public-looking name can still resolve to loopback (DNS rebinding);
+        // "localhost" stands in for one here. The resolver refuses it before
+        // any connection, and the error is reported as disallowed.
+        let (_, addr) = fake_site().await;
+        let err = fetch_html(
+            &client(),
+            &format!("http://localhost:{}/recipe", addr.port()),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, FetchError::Disallowed), "{err:?}");
+    }
 }

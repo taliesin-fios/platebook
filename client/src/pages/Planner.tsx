@@ -10,6 +10,7 @@ import { downloadServerPdf, pdfFilename } from '../utils/serverPdf';
 import { errorMessage } from '../hooks/useApi';
 import type { Id, PlannerResponse, Recipe } from '../types';
 import { toggleable } from '../utils/keyboardActivate';
+import { dishes } from '../utils/plural';
 
 const CATEGORIES = ['All', 'Couples', 'Families', 'Plant-Based', 'Other'];
 const SECTION_ICONS: Record<string, string> = {
@@ -377,7 +378,7 @@ export default function Planner() {
                         <span className="text-sm font-medium text-navy">{item.name}</span>
                         {item.multi_source && (
                           <span className="ml-1.5 text-xs bg-green-light text-green-dark px-1.5 py-0.5 rounded-full font-medium">
-                            {item.source_dishes.length} dishes
+                            {dishes(item.source_dishes.length)}
                           </span>
                         )}
                       </div>

@@ -516,6 +516,7 @@ export default function SessionDetail() {
                         <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-xs">$</span>
                         <input
                           type="number" min="0" step="10"
+                          aria-label="Service fee"
                           value={costDraft.service_fee}
                           onChange={e => setCostDraft(p => ({ ...p, service_fee: e.target.value }))}
                           className="pl-5 pr-2 py-1.5 w-full text-sm text-right rounded-lg border border-gray-200 focus:outline-hidden focus:ring-2 focus:ring-green-mid"
@@ -528,6 +529,7 @@ export default function SessionDetail() {
                         <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-xs">$</span>
                         <input
                           type="number" min="0" step="5"
+                          aria-label="Ingredient cost"
                           value={costDraft.ingredient_cost}
                           onChange={e => setCostDraft(p => ({ ...p, ingredient_cost: e.target.value }))}
                           className="pl-5 pr-2 py-1.5 w-full text-sm text-right rounded-lg border border-gray-200 focus:outline-hidden focus:ring-2 focus:ring-green-mid"
@@ -679,6 +681,7 @@ export default function SessionDetail() {
                   <textarea
                     rows={4}
                     autoFocus
+                    aria-label="Session notes"
                     value={notesDraft}
                     onChange={e => setNotesDraft(e.target.value)}
                     placeholder="Session-specific reminders, client preferences, access notes…"

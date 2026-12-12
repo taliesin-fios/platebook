@@ -182,6 +182,19 @@ async fn clients_crud_and_validation(pool: PgPool) {
             json!({ "name": "A", "phone": "12" }),
             "Invalid phone format",
         ),
+        (
+            json!({ "name": "A", "adults": -1 }),
+            "adults must be between 0 and 100",
+        ),
+        (
+            json!({ "name": "A", "children": -2 }),
+            "children must be between 0 and 100",
+        ),
+        // Would wrap around to -1 in the INTEGER column.
+        (
+            json!({ "name": "A", "serving_size": 4_294_967_295_i64 }),
+            "serving_size must be between 1 and 1000",
+        ),
     ] {
         let r = c.post("/api/clients", body).await;
         assert_eq!(r.status, StatusCode::BAD_REQUEST);
@@ -217,6 +230,15 @@ async fn clients_crud_and_validation(pool: PgPool) {
         .put(&format!("/api/clients/{id}"), json!({ "children": 1.5 }))
         .await;
     assert_eq!(bad_int.body["error"], "children must be an integer");
+    let negative = c
+        .put(&format!("/api/clients/{id}"), json!({ "adults": -1 }))
+        .await;
+    assert_eq!(negative.status, StatusCode::BAD_REQUEST);
+    assert_eq!(negative.body["error"], "adults must be between 0 and 100");
+    let no_portions = c
+        .put(&format!("/api/clients/{id}"), json!({ "serving_size": 0 }))
+        .await;
+    assert_eq!(no_portions.status, StatusCode::BAD_REQUEST);
 
     let list = c.get("/api/clients").await;
     assert_eq!(list.body[0]["session_count"], 0);
