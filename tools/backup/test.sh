@@ -20,7 +20,6 @@ SERVER=${PG_ADMIN_URL%/*}
 SERVER=${SERVER:-postgres://postgres@localhost:5432}
 SRC_DB="platebook_backup_test_src_$$"
 RESTORE_DB="platebook_restore_test_$$"
-T=$(mktemp -d)
 pass=0
 ok() { pass=$((pass + 1)); printf '  ok  %s\n' "$*"; }
 fail() { printf 'FAIL  %s\n' "$*" >&2; exit 1; }
@@ -43,6 +42,9 @@ cleanup() {
   done
   rm -rf "$T"
 }
+# The scratch dir is made only now, so an early exit (age missing or too old)
+# leaves nothing behind.
+T=$(mktemp -d)
 trap cleanup EXIT
 
 # --- synthetic source database through the real API -------------------------
@@ -202,6 +204,7 @@ check_refused "two keys" "$PQ_RECIPIENT $old_recipient"
 check_refused "two keys on two lines" "$PQ_RECIPIENT"$'\n'"$old_recipient"
 check_refused "upper case" "AGE1PQ1${PQ_RECIPIENT#age1pq1}"
 check_refused "a bare prefix" age1
+check_refused "a hardware-key (plugin) recipient" "age1yubikey1qwt50d05nh5vutpdzmlg5wn80xq5negm4uj9ghv0snvdd3yysf5yw3rhl3t"
 check_refused "an SSH key" "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAISyntheticSyntheticSynthetic"
 check_refused "post-quantum key cut to 1,900 characters" "${PQ_RECIPIENT:0:1900}"
 check_refused "post-quantum key cut to 1,000 characters" "${PQ_RECIPIENT:0:1000}"
