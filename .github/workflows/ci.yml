@@ -155,12 +155,13 @@ jobs:
             && grep -qx "ARG AGE_SHA256_AMD64=$AGE_SHA256_AMD64" tools/backup/Dockerfile \
             || { echo "::error::AGE_VERSION / AGE_SHA256_AMD64 in ci.yml differ from tools/backup/Dockerfile"; exit 1; }
 
-      # Postgres 16 client tools (Ubuntu 24.04's default) match the service;
+      # Postgres 16 client tools to match the service (pinned: the runner's
+      # PGDG repo would otherwise bring the newest client);
       # rclone from Ubuntu, as in the backup image (Debian).
       - name: Install Postgres client and rclone
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends postgresql-client rclone
+          sudo apt-get install -y --no-install-recommends postgresql-client-16 rclone
 
       - name: Install age (pinned, SHA-256 checked)
         run: |
