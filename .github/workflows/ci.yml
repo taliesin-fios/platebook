@@ -121,6 +121,72 @@ jobs:
           npm test
           npm run test:e2e
 
+  e2e:
+    name: Browser suites (Playwright, phone width)
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      SQLX_OFFLINE: "true"
+      PARITY_ADMIN_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+      CARGO_TERM_COLOR: always
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server-rs
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "20"
+
+      - name: Build the client
+        run: |
+          npm ci --prefix client
+          npm --prefix client run build
+
+      - name: Install Playwright and Chromium
+        working-directory: tests/e2e
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      # The built client served by a fresh server-rs, driven at 375px in a US
+      # time zone (tests/e2e/run.mjs). No mail, payments or AI leave the runner.
+      - name: Browser suites
+        working-directory: tests/e2e
+        env:
+          E2E_SKIP_CLIENT_BUILD: "1"
+        run: npm test
+
+      # Screenshots of failed steps (synthetic data only).
+      - name: Upload failure screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-test-results
+          path: tests/e2e/test-results
+          retention-days: 7
+
   backup:
     name: Backups (backup.sh / restore.sh end to end)
     runs-on: ubuntu-24.04

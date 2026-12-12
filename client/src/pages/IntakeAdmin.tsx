@@ -561,8 +561,8 @@ function IntakeDetail({ intake: initialIntake, onClose, onStatusChange, onConver
           <div className="card">
             <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-3">Admin Actions</p>
             <div className="mb-3">
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">Status</label>
-              <select value={status} onChange={e => setStatus(e.target.value as IntakeStatus)}
+              <label htmlFor="intakeadmin-status" className="block text-sm font-medium text-gray-700 mb-1.5">Status</label>
+              <select id="intakeadmin-status" value={status} onChange={e => setStatus(e.target.value as IntakeStatus)}
                 className="w-full">
                 {ALL_STATUSES.map(s => (
                   <option key={s} value={s}>{STATUS_LABELS[s]?.label || s}</option>
@@ -570,8 +570,8 @@ function IntakeDetail({ intake: initialIntake, onClose, onStatusChange, onConver
               </select>
             </div>
             <div className="mb-3">
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">Internal Notes</label>
-              <textarea rows={3} value={notes} onChange={e => setNotes(e.target.value)}
+              <label htmlFor="intakeadmin-internal-notes" className="block text-sm font-medium text-gray-700 mb-1.5">Internal Notes</label>
+              <textarea id="intakeadmin-internal-notes" rows={3} value={notes} onChange={e => setNotes(e.target.value)}
                 placeholder="Private notes (not visible to client)..." />
             </div>
             <button

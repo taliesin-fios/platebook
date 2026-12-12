@@ -111,6 +111,30 @@ fn validate_lists(body: &JsonBody) -> Result<(), AppError> {
     Ok(())
 }
 
+/// People in a household and portions per dish: whole numbers in a sane
+/// range. A negative count used to be saved as-is, and a huge one wrapped
+/// around when stored (4294967295 became -1). The upper bound matches the
+/// booking form's (intake.rs `MAX_COUNT`), so a converted inquiry stays
+/// editable.
+const COUNT_LIMITS: &[(&str, i64, i64)] = &[
+    ("adults", 0, 1000),
+    ("children", 0, 1000),
+    ("serving_size", 1, 1000),
+];
+
+fn validate_counts(body: &JsonBody) -> Result<(), AppError> {
+    for &(f, min, max) in COUNT_LIMITS {
+        if let Some(n) = body.opt_i64(f)
+            && !(min..=max).contains(&n)
+        {
+            return Err(AppError::validation(format!(
+                "{f} must be between {min} and {max}"
+            )));
+        }
+    }
+    Ok(())
+}
+
 async fn list(mut t: Tenant) -> DbResult<Json<Vec<ClientListItem>>> {
     let rows = sqlx::query_as::<_, ClientListItem>(
         r#"SELECT c.*,
@@ -169,6 +193,7 @@ async fn create(mut t: Tenant, body: JsonBody) -> DbResult<(StatusCode, Json<Cli
         return Err(AppError::validation("Invalid phone format").into());
     }
     validate_lists(&body)?;
+    validate_counts(&body)?;
 
     let client = sqlx::query_as::<_, Client>(
         "INSERT INTO clients (
@@ -280,6 +305,7 @@ async fn update(
         }
     }
     validate_lists(&body)?;
+    validate_counts(&body)?;
 
     let mut qb: QueryBuilder<Postgres> = QueryBuilder::new("UPDATE clients SET ");
     let mut sets = qb.separated(", ");

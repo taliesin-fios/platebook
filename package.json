@@ -20,6 +20,7 @@
     "test:client": "npm --prefix client test",
     "test:server": "node server-rs/scripts/cargo.mjs test",
     "test:http": "node tests/http/run.mjs",
+    "test:e2e": "node tests/e2e/run.mjs",
     "test:backup": "bash tools/backup/test.sh",
     "test:migrate": "npm --prefix tools/migrate-sqlite test && npm --prefix tools/migrate-sqlite run test:e2e"
   },

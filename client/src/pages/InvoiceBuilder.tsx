@@ -463,6 +463,7 @@ export default function InvoiceBuilder() {
               {Object.entries(STATUS_CONFIG).map(([s, cfg]) => (
                 <button
                   key={s}
+                  aria-pressed={form.status === s}
                   onClick={() => setField('status', s)}
                   className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-all ${
                     form.status === s
@@ -481,8 +482,8 @@ export default function InvoiceBuilder() {
             <div className="section-header mb-3">Dates</div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="text-xs text-gray-500 mb-1 block">Issue Date</label>
-                <input
+                <label htmlFor="invoicebuilder-issue-date" className="text-xs text-gray-500 mb-1 block">Issue Date</label>
+                <input id="invoicebuilder-issue-date"
                   type="date"
                   value={form.issue_date}
                   onChange={e => setField('issue_date', e.target.value)}
@@ -490,8 +491,8 @@ export default function InvoiceBuilder() {
                 />
               </div>
               <div>
-                <label className="text-xs text-gray-500 mb-1 block">Due Date</label>
-                <input
+                <label htmlFor="invoicebuilder-due-date" className="text-xs text-gray-500 mb-1 block">Due Date</label>
+                <input id="invoicebuilder-due-date"
                   type="date"
                   value={form.due_date}
                   onChange={e => setField('due_date', e.target.value)}
@@ -506,8 +507,8 @@ export default function InvoiceBuilder() {
             <div className="section-header mb-3">Bill To (Client)</div>
             <div className="space-y-2.5">
               <div>
-                <label className="text-xs text-gray-500 mb-1 block">Client Name</label>
-                <input
+                <label htmlFor="invoicebuilder-client-name" className="text-xs text-gray-500 mb-1 block">Client Name</label>
+                <input id="invoicebuilder-client-name"
                   type="text"
                   value={form.client_name}
                   onChange={e => setField('client_name', e.target.value)}
@@ -516,8 +517,8 @@ export default function InvoiceBuilder() {
                 />
               </div>
               <div>
-                <label className="text-xs text-gray-500 mb-1 block">Email</label>
-                <input
+                <label htmlFor="invoicebuilder-email" className="text-xs text-gray-500 mb-1 block">Email</label>
+                <input id="invoicebuilder-email"
                   type="email"
                   value={form.client_email}
                   onChange={e => setField('client_email', e.target.value)}
@@ -526,8 +527,8 @@ export default function InvoiceBuilder() {
                 />
               </div>
               <div>
-                <label className="text-xs text-gray-500 mb-1 block">Phone</label>
-                <input
+                <label htmlFor="invoicebuilder-phone" className="text-xs text-gray-500 mb-1 block">Phone</label>
+                <input id="invoicebuilder-phone"
                   type="tel"
                   value={form.client_phone}
                   onChange={e => setField('client_phone', e.target.value)}
@@ -536,8 +537,8 @@ export default function InvoiceBuilder() {
                 />
               </div>
               <div>
-                <label className="text-xs text-gray-500 mb-1 block">Address</label>
-                <textarea
+                <label htmlFor="invoicebuilder-address" className="text-xs text-gray-500 mb-1 block">Address</label>
+                <textarea id="invoicebuilder-address"
                   value={form.client_address}
                   onChange={e => setField('client_address', e.target.value)}
                   placeholder="Client address"
@@ -553,8 +554,8 @@ export default function InvoiceBuilder() {
             <div className="section-header mb-3">From (Your Business)</div>
             <div className="space-y-2.5">
               <div>
-                <label className="text-xs text-gray-500 mb-1 block">Business Name</label>
-                <input
+                <label htmlFor="invoicebuilder-business-name" className="text-xs text-gray-500 mb-1 block">Business Name</label>
+                <input id="invoicebuilder-business-name"
                   type="text"
                   value={form.business_name}
                   onChange={e => setField('business_name', e.target.value)}
@@ -562,8 +563,8 @@ export default function InvoiceBuilder() {
                 />
               </div>
               <div>
-                <label className="text-xs text-gray-500 mb-1 block">Chef / Contact Name</label>
-                <input
+                <label htmlFor="invoicebuilder-chef-contact-name" className="text-xs text-gray-500 mb-1 block">Chef / Contact Name</label>
+                <input id="invoicebuilder-chef-contact-name"
                   type="text"
                   value={form.chef_name}
                   onChange={e => setField('chef_name', e.target.value)}
@@ -573,8 +574,8 @@ export default function InvoiceBuilder() {
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="text-xs text-gray-500 mb-1 block">Email</label>
-                  <input
+                  <label htmlFor="invoicebuilder-email-2" className="text-xs text-gray-500 mb-1 block">Email</label>
+                  <input id="invoicebuilder-email-2"
                     type="email"
                     value={form.chef_email}
                     onChange={e => setField('chef_email', e.target.value)}
@@ -583,8 +584,8 @@ export default function InvoiceBuilder() {
                   />
                 </div>
                 <div>
-                  <label className="text-xs text-gray-500 mb-1 block">Phone</label>
-                  <input
+                  <label htmlFor="invoicebuilder-phone-2" className="text-xs text-gray-500 mb-1 block">Phone</label>
+                  <input id="invoicebuilder-phone-2"
                     type="tel"
                     value={form.chef_phone}
                     onChange={e => setField('chef_phone', e.target.value)}

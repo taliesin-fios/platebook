@@ -11,6 +11,10 @@ import { apiCall } from '../hooks/useApi';
 import { parseNum } from '../utils/numbers';
 import type { ClientDetail as ClientDetailData, InvoiceListItem } from '../types';
 import { pressable } from '../utils/keyboardActivate';
+import { dishes } from '../utils/plural';
+import ConfirmModal from '../components/ConfirmModal';
+import { deleteClientMessage } from '../utils/clientDelete';
+import { localTodayStr } from '../utils/dateUtils';
 
 const INVOICE_STATUS: Record<string, { label: string; bg: string; text: string }> = {
   draft: { label: 'Draft', bg: 'bg-gray-100',  text: 'text-gray-600' },
@@ -46,6 +50,7 @@ export default function ClientDetail() {
   const [editingNotes, setEditingNotes] = useState(false);
   const [notesDraft,   setNotesDraft]   = useState('');
   const [savingNotes,  setSavingNotes]  = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   useEffect(() => {
     // C4: reset prior state when navigating between clients
@@ -74,6 +79,29 @@ export default function ClientDetail() {
       show('Could not save notes', 'error');
     } finally {
       setSavingNotes(false);
+    }
+  };
+
+  // The client list only offers Delete on a touch swipe; this is the way to it
+  // with a mouse or keyboard. Same Undo as the list.
+  const handleDelete = async () => {
+    if (!client || 'error' in client) return;
+    const removed = client;
+    setConfirmDelete(false);
+    try {
+      await apiCall(`/api/clients/${removed.id}`, 'DELETE');
+      show(`${removed.name} deleted`, 'info', 6000, async () => {
+        try {
+          await apiCall(`/api/clients/${removed.id}/restore`, 'POST');
+          show(`${removed.name} restored`, 'success');
+          navigate(`/clients/${removed.id}`);
+        } catch {
+          show('Could not restore client', 'error');
+        }
+      });
+      navigate('/clients');
+    } catch {
+      show('Could not delete client', 'error');
     }
   };
 
@@ -269,6 +297,7 @@ export default function ClientDetail() {
                   <textarea
                     rows={4}
                     autoFocus
+                    aria-label="Client notes"
                     value={notesDraft}
                     onChange={e => setNotesDraft(e.target.value)}
                     placeholder="Access notes, kitchen layout, pet info, preferences, special instructions…"
@@ -298,6 +327,13 @@ export default function ClientDetail() {
                 <p className="text-sm text-gray-400 italic">No notes for this client</p>
               )}
             </div>
+
+            <button
+              onClick={() => setConfirmDelete(true)}
+              className="w-full py-3 border border-danger text-danger rounded-xl text-sm font-medium"
+            >
+              Delete client
+            </button>
           </div>
         )}
 
@@ -328,7 +364,7 @@ export default function ClientDetail() {
                     <div className="text-sm font-semibold text-navy">
                       {fmtSessionDate(s.session_date, 'EEEE, MMM d, yyyy')}
                     </div>
-                    <div className="text-xs text-gray-500 mt-0.5">{s.dish_count} dishes · ${(parseNum(s.service_fee) || 0).toFixed(0)}</div>
+                    <div className="text-xs text-gray-500 mt-0.5">{dishes(s.dish_count)} · ${(parseNum(s.service_fee) || 0).toFixed(0)}</div>
                   </div>
                   <span className={`text-xs px-2.5 py-1 rounded-full font-medium ${STATUS_COLORS[s.status] || 'bg-gray-100'}`}>
                     {s.status}
@@ -382,6 +418,22 @@ export default function ClientDetail() {
           </div>
         )}
       </div>
+
+      <ConfirmModal
+        open={confirmDelete}
+        title="Delete Client"
+        message={deleteClientMessage(
+          {
+            name: client.name,
+            last_session_date: (client.sessions || []).reduce<string | null>(
+              (max, s) => (s.session_date && (!max || s.session_date > max) ? s.session_date : max), null),
+          },
+          localTodayStr(),
+        )}
+        confirmLabel="Delete"
+        onConfirm={handleDelete}
+        onCancel={() => setConfirmDelete(false)}
+      />
     </div>
   );
 }

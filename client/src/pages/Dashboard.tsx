@@ -15,6 +15,7 @@ import { clientsTile, invoiceSummary, marginTile, parseStringList } from '../uti
 import type { ClientListItem, CostSummary, IntakeRow, SessionListItem } from '../types';
 import { pressable } from '../utils/keyboardActivate';
 import { apiCall } from '../hooks/useApi';
+import { dishes } from '../utils/plural';
 
 function IntakeLinkCard() {
   const navigate = useNavigate();
@@ -294,7 +295,7 @@ export default function Dashboard() {
               </span>
             </div>
             <div className="flex items-center gap-3 text-sm text-gray-500">
-              <span>{nextSession.dish_count || 0} dishes</span>
+              <span>{dishes(nextSession.dish_count)}</span>
               {nextSession.service_fee > 0 && (
                 <span>${nextSession.service_fee.toFixed(0)}</span>
               )}
@@ -335,7 +336,7 @@ export default function Dashboard() {
                   </div>
                 </div>
                 <div className="flex items-center gap-2 ml-2 shrink-0">
-                  <span className="text-xs text-gray-400">{s.dish_count || 0} dishes</span>
+                  <span className="text-xs text-gray-400">{dishes(s.dish_count)}</span>
                   <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${STATUS_COLORS[s.status] || 'bg-gray-100'}`}>
                     {s.status}
                   </span>

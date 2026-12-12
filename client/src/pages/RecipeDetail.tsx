@@ -264,8 +264,8 @@ export default function RecipeDetail({ edit: editMode }: { edit?: boolean }) {
         {editing && (
           <div className="card mb-3 space-y-4">
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">Recipe Name *</label>
-              <input
+              <label htmlFor="recipedetail-recipe-name" className="block text-sm font-medium text-gray-700 mb-1.5">Recipe Name *</label>
+              <input id="recipedetail-recipe-name"
                 value={form.name}
                 onChange={e => set('name', e.target.value)}
                 placeholder="Recipe name…"
@@ -276,14 +276,14 @@ export default function RecipeDetail({ edit: editMode }: { edit?: boolean }) {
 
             <div className="flex gap-3">
               <div className="flex-1">
-                <label className="block text-xs text-gray-500 mb-1">Category</label>
-                <select value={form.category as string} onChange={e => set('category', e.target.value)}>
+                <label htmlFor="recipedetail-category" className="block text-xs text-gray-500 mb-1">Category</label>
+                <select id="recipedetail-category" value={form.category as string} onChange={e => set('category', e.target.value)}>
                   {['Couples', 'Families', 'Plant-Based', 'Other'].map(c => <option key={c}>{c}</option>)}
                 </select>
               </div>
               <div className="flex-1">
-                <label className="block text-xs text-gray-500 mb-1">Session Fit</label>
-                <select value={form.session_fit as string} onChange={e => set('session_fit', e.target.value)}>
+                <label htmlFor="recipedetail-session-fit" className="block text-xs text-gray-500 mb-1">Session Fit</label>
+                <select id="recipedetail-session-fit" value={form.session_fit as string} onChange={e => set('session_fit', e.target.value)}>
                   <option>Session-Friendly</option>
                   <option>Long-Cook</option>
                 </select>
@@ -292,16 +292,16 @@ export default function RecipeDetail({ edit: editMode }: { edit?: boolean }) {
 
             <div className="grid grid-cols-3 gap-3">
               <div>
-                <label className="block text-xs text-gray-500 mb-1">Prep (min)</label>
-                <input type="number" min="0" value={form.prep_time_min || ''} onChange={e => set('prep_time_min', parseInt(e.target.value) || 0)} />
+                <label htmlFor="recipedetail-prep-min" className="block text-xs text-gray-500 mb-1">Prep (min)</label>
+                <input id="recipedetail-prep-min" type="number" min="0" value={form.prep_time_min || ''} onChange={e => set('prep_time_min', parseInt(e.target.value) || 0)} />
               </div>
               <div>
-                <label className="block text-xs text-gray-500 mb-1">Cook (min)</label>
-                <input type="number" min="0" value={form.cook_time_min || ''} onChange={e => set('cook_time_min', parseInt(e.target.value) || 0)} />
+                <label htmlFor="recipedetail-cook-min" className="block text-xs text-gray-500 mb-1">Cook (min)</label>
+                <input id="recipedetail-cook-min" type="number" min="0" value={form.cook_time_min || ''} onChange={e => set('cook_time_min', parseInt(e.target.value) || 0)} />
               </div>
               <div>
-                <label className="block text-xs text-gray-500 mb-1">Base Serves</label>
-                <input
+                <label htmlFor="recipedetail-base-serves" className="block text-xs text-gray-500 mb-1">Base Serves</label>
+                <input id="recipedetail-base-serves"
                   type="number" min="1" max="100"
                   value={form.servings_base || ''}
                   onChange={e => set('servings_base', parseInt(e.target.value) || '')}
@@ -312,18 +312,18 @@ export default function RecipeDetail({ edit: editMode }: { edit?: boolean }) {
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs text-gray-500 mb-1.5">Hold Quality</label>
-                <StarRating value={form.hold_quality} onChange={v => set('hold_quality', v)} />
+                <div className="block text-xs text-gray-500 mb-1.5">Hold Quality</div>
+                <StarRating label="Hold quality" value={form.hold_quality} onChange={v => set('hold_quality', v)} />
               </div>
               <div>
-                <label className="block text-xs text-gray-500 mb-1.5">Reheat Quality</label>
-                <StarRating value={form.reheat_quality} onChange={v => set('reheat_quality', v)} />
+                <div className="block text-xs text-gray-500 mb-1.5">Reheat Quality</div>
+                <StarRating label="Reheat quality" value={form.reheat_quality} onChange={v => set('reheat_quality', v)} />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs text-gray-500 mb-1">Chef Notes</label>
-              <textarea rows={3} value={form.chef_notes || ''} onChange={e => set('chef_notes', e.target.value)} />
+              <label htmlFor="recipedetail-chef-notes" className="block text-xs text-gray-500 mb-1">Chef Notes</label>
+              <textarea id="recipedetail-chef-notes" rows={3} value={form.chef_notes || ''} onChange={e => set('chef_notes', e.target.value)} />
             </div>
           </div>
         )}
