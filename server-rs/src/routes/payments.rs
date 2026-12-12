@@ -240,6 +240,14 @@ pub(crate) fn stripe_error(e: stripe::StripeError) -> AppError {
     AppError::internal_bare(e)
 }
 
+/// Whether an intake's stored Checkout may still be payable or paid without
+/// us knowing. Once a Stripe payment has been recorded (`paid`, or `refunded`
+/// after it), that checkout is `complete` for good and is not news: closing
+/// it would only answer 409 forever.
+fn checkout_may_be_unrecorded(payment_status: Option<&str>) -> bool {
+    !matches!(payment_status, Some("paid" | "refunded"))
+}
+
 /// Before opening a new Checkout for something, deal with the one opened
 /// earlier: still `open` → expire it, so only the newest can be paid;
 /// `complete` → 409, it was paid and the webhook is on its way.
@@ -315,6 +323,7 @@ pub async fn start_checkout(state: &AppState, account: i64, id: i64) -> BareResu
         .stripe_session_id
         .as_deref()
         .filter(|s| !s.is_empty())
+        && checkout_may_be_unrecorded(intake.payment_status.as_deref())
     {
         close_earlier_checkout(state, prev).await?;
     }
@@ -484,9 +493,10 @@ async fn handle_event(state: &AppState, event: &Value) -> Result<Value, sqlx::Er
         "charge.refunded" => {
             sqlx::query(
                 "UPDATE client_intakes SET payment_status = 'refunded', updated_at = now()
-                 WHERE id = $1",
+                 WHERE id = $1 AND account_id = $2",
             )
             .bind(intake_id)
+            .bind(owner)
             .execute(&mut *tx)
             .await?;
         }
@@ -615,15 +625,17 @@ async fn manual_action(
         .into());
     };
     let id = body_id(body.get("intake_id")).ok_or_else(intake_not_found)?;
-    let found: Option<Option<String>> = sqlx::query_scalar(
-        "SELECT stripe_session_id FROM client_intakes
-          WHERE id = $1 AND account_id = $2 AND deleted_at IS NULL",
+    // FOR UPDATE: a checkout the client starts meanwhile waits for this
+    // action, so the session closed below is the one being cleared.
+    let found: Option<(Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT stripe_session_id, payment_status FROM client_intakes
+          WHERE id = $1 AND account_id = $2 AND deleted_at IS NULL FOR UPDATE",
     )
     .bind(id)
     .bind(account)
     .fetch_optional(&mut *t.tx)
     .await?;
-    let Some(stripe_session) = found else {
+    let Some((stripe_session, payment_status)) = found else {
         return Err(intake_not_found().into());
     };
     // Settling (or clearing) the deposit by hand closes the client's Stripe
@@ -633,6 +645,7 @@ async fn manual_action(
     let open_checkout = stripe_session.as_deref().filter(|s| !s.is_empty());
     if settles
         && state.config.payments_mode == PaymentsMode::Stripe
+        && checkout_may_be_unrecorded(payment_status.as_deref())
         && let Some(prev) = open_checkout
     {
         close_earlier_checkout(&state, prev).await?;

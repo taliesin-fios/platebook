@@ -1114,6 +1114,36 @@ async fn deposits_are_never_payable_twice_or_unpaid_by_a_late_event(pool: PgPool
         .await;
     assert_eq!(refused.status, StatusCode::CONFLICT, "{}", refused.body);
     assert_eq!(refused.body["code"], "ALREADY_PAID");
+
+    // Once the webhook has recorded that payment, its complete checkout is
+    // no longer news: the chef can still reset the deposit.
+    let paid_third = json!({
+        "id": "evt_p3", "type": "checkout.session.completed",
+        "data": { "object": { "payment_intent": "pi_3", "amount_total": 5000,
+                              "metadata": { "intake_id": third.to_string() } } }
+    });
+    send_webhook(&app, &paid_third, WHSEC).await;
+    let reset = c
+        .post(
+            "/api/payments/manual/action",
+            json!({ "intake_id": third, "action": "reset" }),
+        )
+        .await;
+    assert_eq!(reset.status, StatusCode::OK, "{}", reset.body);
+    assert_eq!(reset.body["payment_status"], "not_requested");
+
+    // A refunded deposit can be asked for again.
+    let refund = json!({
+        "id": "evt_r1", "type": "charge.refunded",
+        "data": { "object": { "status": "succeeded", "metadata": { "intake_id": id.to_string() } } }
+    });
+    send_webhook(&app, &refund, WHSEC).await;
+    assert_eq!(c.get(&path).await.body["payment_status"], "refunded");
+    let again = c
+        .post("/api/payments/checkout", json!({ "intake_id": id }))
+        .await;
+    assert_eq!(again.status, StatusCode::OK, "{}", again.body);
+    assert_eq!(c.get(&path).await.body["payment_status"], "payment_pending");
 }
 
 fn ai_config(api_base: &str) -> Config {
