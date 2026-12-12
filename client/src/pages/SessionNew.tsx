@@ -4,7 +4,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { format } from 'date-fns';
-import { parseLocalDate, fmtSessionDate, fmtSessionTime } from '../utils/dateUtils';
+import { parseLocalDate, fmtSessionDate, fmtSessionTime, localTodayStr } from '../utils/dateUtils';
 import { nextDateForWeekday, defaultTimeFor, applySuggestion } from '../utils/sessionDefaults';
 import type { DayAndTime } from '../utils/sessionDefaults';
 import PageHeader from '../components/PageHeader';
@@ -133,7 +133,9 @@ export default function SessionNew() {
       .then(r => r.ok ? r.json() : [])
       .then(data => {
         const arr: SessionListItem[] = Array.isArray(data) ? data : [];
-        setPrevSession(arr[0] || null); // sessions ordered DESC, first = most recent
+        // Ordered by date, newest first: skip bookings still ahead.
+        const today = localTodayStr();
+        setPrevSession(arr.find(s => !!s.session_date && s.session_date <= today) || null);
       })
       .catch(() => setPrevSession(null));
   }, [session.client_id]);

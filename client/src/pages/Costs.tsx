@@ -13,6 +13,11 @@ import { marginColor } from '../constants';
 import { parseNum, type NumInput } from '../utils/numbers';
 import type { CostByClient, CostSession, CostSummary, Id } from '../types';
 import { pressableRow } from '../utils/keyboardActivate';
+import { apiCall, errorMessage } from '../hooks/useApi';
+import { useToast } from '../components/Toast';
+
+// Dollar amounts with cents, e.g. $1,234.50 (not $1,234.5).
+const MONEY = { minimumFractionDigits: 2, maximumFractionDigits: 2 } as const;
 
 type ChartPoint = { date: string | null; revenue: number; cost: number };
 type CostEdit = { service_fee?: NumInput; ingredient_cost?: NumInput };
@@ -20,6 +25,7 @@ type CostEdit = { service_fee?: NumInput; ingredient_cost?: NumInput };
 
 export default function Costs() {
   const navigate = useNavigate();
+  const { show } = useToast();
   // An empty object until (or if the request fails) — every field reads as undefined
   const [summary, setSummary] = useState<CostSummary | null>(null);
   const [sessions, setSessions] = useState<CostSession[]>([]);
@@ -58,13 +64,10 @@ export default function Costs() {
 
   const handleEditSave = async (sessionId: Id) => {
     try {
-      await fetch(`/api/sessions/${sessionId}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          service_fee: parseNum(editValues.service_fee) || 0,
-          ingredient_cost: parseNum(editValues.ingredient_cost) || 0,
-        }),
+      // apiCall throws on a refused save, so the row only changes once it's stored.
+      await apiCall(`/api/sessions/${sessionId}`, 'PUT', {
+        service_fee: parseNum(editValues.service_fee) || 0,
+        ingredient_cost: parseNum(editValues.ingredient_cost) || 0,
       });
       setSessions(prev => prev.map(s => s.id === sessionId ? {
         ...s,
@@ -78,7 +81,10 @@ export default function Costs() {
           : 0,
       } : s));
       setEditingRow(null);
-    } catch { /* network error: leave the row in edit mode */ }
+    } catch (err) {
+      // Leave the row in edit mode and say why.
+      show(errorMessage(err) || 'Could not save costs', 'error');
+    }
   };
 
   const marginClass = (pct: number) => `${marginColor(pct)} font-semibold`;
@@ -99,16 +105,16 @@ export default function Costs() {
             <div className="grid grid-cols-2 gap-3 mb-3">
               <div className="card">
                 <div className="text-xs text-gray-500 mb-1">Billed (MTD)</div>
-                <div className="text-2xl font-bold font-display text-navy">${(summary.total_revenue || 0).toLocaleString()}</div>
+                <div className="text-2xl font-bold font-display text-navy">${(summary.total_revenue || 0).toLocaleString(undefined, MONEY)}</div>
                 <div className="text-xs text-gray-400">{summary.session_count} sessions</div>
               </div>
               <div className="card">
                 <div className="text-xs text-gray-500 mb-1">Ingredient Cost</div>
-                <div className="text-2xl font-bold font-display text-navy">${(summary.total_cost || 0).toLocaleString()}</div>
+                <div className="text-2xl font-bold font-display text-navy">${(summary.total_cost || 0).toLocaleString(undefined, MONEY)}</div>
               </div>
               <div className="card">
                 <div className="text-xs text-gray-500 mb-1">Gross Margin</div>
-                <div className="text-2xl font-bold font-display text-navy">${(summary.gross_margin || 0).toLocaleString()}</div>
+                <div className="text-2xl font-bold font-display text-navy">${(summary.gross_margin || 0).toLocaleString(undefined, MONEY)}</div>
               </div>
               <div className="card">
                 <div className="text-xs text-gray-500 mb-1">Margin %</div>
@@ -129,11 +135,11 @@ export default function Costs() {
                     <div className="text-[11px] text-gray-500">Sessions</div>
                   </div>
                   <div>
-                    <div className="text-base font-bold font-display text-green-dark">${(summary.ytd_revenue || 0).toLocaleString()}</div>
+                    <div className="text-base font-bold font-display text-green-dark">${(summary.ytd_revenue || 0).toLocaleString(undefined, MONEY)}</div>
                     <div className="text-[11px] text-gray-500">Revenue</div>
                   </div>
                   <div>
-                    <div className="text-base font-bold font-display text-navy">${(summary.ytd_margin || 0).toLocaleString()}</div>
+                    <div className="text-base font-bold font-display text-navy">${(summary.ytd_margin || 0).toLocaleString(undefined, MONEY)}</div>
                     <div className="text-[11px] text-gray-500">Margin $</div>
                   </div>
                   <div>
@@ -152,11 +158,11 @@ export default function Costs() {
               <div className="grid grid-cols-3 gap-3">
                 <div className="text-center">
                   <div className="text-xs text-gray-500 mb-1">Collected (MTD)</div>
-                  <div className="text-lg font-bold text-green-dark">${(summary.collected_mtd || 0).toLocaleString()}</div>
+                  <div className="text-lg font-bold text-green-dark">${(summary.collected_mtd || 0).toLocaleString(undefined, MONEY)}</div>
                 </div>
                 <div className="text-center">
                   <div className="text-xs text-gray-500 mb-1">Outstanding</div>
-                  <div className="text-lg font-bold text-amber-600">${(summary.outstanding_total || 0).toLocaleString()}</div>
+                  <div className="text-lg font-bold text-amber-600">${(summary.outstanding_total || 0).toLocaleString(undefined, MONEY)}</div>
                 </div>
                 <div className="text-center">
                   <div className="text-xs text-gray-500 mb-1">Overdue</div>

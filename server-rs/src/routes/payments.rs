@@ -240,6 +240,14 @@ pub(crate) fn stripe_error(e: stripe::StripeError) -> AppError {
     AppError::internal_bare(e)
 }
 
+/// Whether an intake's stored Checkout may still be payable or paid without
+/// us knowing. Once a Stripe payment has been recorded (`paid`, or `refunded`
+/// after it), that checkout is `complete` for good and is not news: closing
+/// it would only answer 409 forever.
+fn checkout_may_be_unrecorded(payment_status: Option<&str>) -> bool {
+    !matches!(payment_status, Some("paid" | "refunded"))
+}
+
 /// Before opening a new Checkout for something, deal with the one opened
 /// earlier: still `open` → expire it, so only the newest can be paid;
 /// `complete` → 409, it was paid and the webhook is on its way.
@@ -308,12 +316,14 @@ pub async fn start_checkout(state: &AppState, account: i64, id: i64) -> BareResu
         .into());
     }
 
-    // A checkout we started is in flight: don't leave two payable at once.
-    if intake.payment_status.as_deref() == Some("payment_pending")
-        && let Some(prev) = intake
-            .stripe_session_id
-            .as_deref()
-            .filter(|s| !s.is_empty())
+    // Any checkout we started earlier may still be payable (after a declined
+    // card Stripe keeps it open for another try): close it so only the new
+    // one can be paid, or answer 409 if it was paid already.
+    if let Some(prev) = intake
+        .stripe_session_id
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        && checkout_may_be_unrecorded(intake.payment_status.as_deref())
     {
         close_earlier_checkout(state, prev).await?;
     }
@@ -345,11 +355,12 @@ pub async fn start_checkout(state: &AppState, account: i64, id: i64) -> BareResu
         "UPDATE client_intakes
          SET stripe_session_id = $1, payment_status = 'payment_pending',
              status = 'deposit_pending', booking_fee_amount = $2, updated_at = now()
-         WHERE id = $3",
+         WHERE id = $3 AND account_id = $4",
     )
     .bind(&session.id)
     .bind(crate::money::from_cents(fee_cents))
     .bind(id)
+    .bind(account)
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -465,20 +476,30 @@ async fn handle_event(state: &AppState, event: &Value) -> Result<Value, sqlx::Er
         }
         "payment_intent.payment_failed" => {
             sqlx::query(
+                // Stripe doesn't promise event order: a declined attempt
+                // reported after (or retried after) a successful one, or after
+                // the chef settled the deposit by hand, must not undo it.
                 "UPDATE client_intakes SET payment_status = 'failed', status = 'submitted',
-                     updated_at = now() WHERE id = $1",
+                     updated_at = now()
+                 WHERE id = $1 AND account_id = $2
+                   AND COALESCE(payment_status, '') <> ALL (ARRAY['paid', 'paid_offline', 'waived', 'refunded'])",
             )
             .bind(intake_id)
+            .bind(owner)
             .execute(&mut *tx)
             .await?;
             tracing::info!(intake_id, "[stripe] Payment failed");
         }
         "charge.refunded" => {
             sqlx::query(
+                // Only a deposit paid through Stripe can be refunded there: a
+                // refund of an older checkout must not overwrite a newer
+                // pending one, or a deposit settled by hand.
                 "UPDATE client_intakes SET payment_status = 'refunded', updated_at = now()
-                 WHERE id = $1",
+                 WHERE id = $1 AND account_id = $2 AND payment_status = 'paid'",
             )
             .bind(intake_id)
+            .bind(owner)
             .execute(&mut *tx)
             .await?;
         }
@@ -581,7 +602,11 @@ async fn log_event(
     }
 }
 
-async fn manual_action(mut t: Tenant, body: JsonBody) -> BareResult<Json<IntakeRow>> {
+async fn manual_action(
+    State(state): State<AppState>,
+    mut t: Tenant,
+    body: JsonBody,
+) -> BareResult<Json<IntakeRow>> {
     let account = t.account.id;
     if !body.truthy("intake_id") {
         return Err(AppError::bare(StatusCode::BAD_REQUEST, "intake_id is required").into());
@@ -603,16 +628,30 @@ async fn manual_action(mut t: Tenant, body: JsonBody) -> BareResult<Json<IntakeR
         .into());
     };
     let id = body_id(body.get("intake_id")).ok_or_else(intake_not_found)?;
-    let exists: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM client_intakes
-          WHERE id = $1 AND account_id = $2 AND deleted_at IS NULL)",
+    // FOR UPDATE: a checkout the client starts meanwhile waits for this
+    // action, so the session closed below is the one being cleared.
+    let found: Option<(Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT stripe_session_id, payment_status FROM client_intakes
+          WHERE id = $1 AND account_id = $2 AND deleted_at IS NULL FOR UPDATE",
     )
     .bind(id)
     .bind(account)
-    .fetch_one(&mut *t.tx)
+    .fetch_optional(&mut *t.tx)
     .await?;
-    if !exists {
+    let Some((stripe_session, payment_status)) = found else {
         return Err(intake_not_found().into());
+    };
+    // Settling (or clearing) the deposit by hand closes the client's Stripe
+    // checkout first, so they can't pay it on top; one already paid gives
+    // 409 ALREADY_PAID instead of hiding that payment.
+    let settles = matches!(action.name, "mark_paid_offline" | "waive" | "reset");
+    let open_checkout = stripe_session.as_deref().filter(|s| !s.is_empty());
+    if settles
+        && state.config.payments_mode == PaymentsMode::Stripe
+        && checkout_may_be_unrecorded(payment_status.as_deref())
+        && let Some(prev) = open_checkout
+    {
+        close_earlier_checkout(&state, prev).await?;
     }
 
     let mut qb: QueryBuilder<Postgres> =
@@ -647,7 +686,13 @@ async fn manual_action(mut t: Tenant, body: JsonBody) -> BareResult<Json<IntakeR
     if action.name == "reset" {
         qb.push(", booking_fee_paid_at = NULL");
     }
-    qb.push(" WHERE id = ").push_bind(id);
+    if settles {
+        qb.push(", stripe_session_id = NULL");
+    }
+    qb.push(" WHERE id = ")
+        .push_bind(id)
+        .push(" AND account_id = ")
+        .push_bind(account);
     qb.build().execute(&mut *t.tx).await?;
 
     // Audit trail. Non-fatal: a failure is logged and rolled back to a savepoint.

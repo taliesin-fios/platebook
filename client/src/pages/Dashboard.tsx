@@ -109,7 +109,10 @@ export default function Dashboard() {
     ]).then(([s, up, all, cl]) => {
       setSummary(s as CostSummary | null);
       setUpcoming(Array.isArray(up) ? up : []);
-      setRecent(Array.isArray(all) ? all.slice(0, 5) : []);
+      // The list is newest date first, so future bookings come first: keep
+      // the ones on or before today.
+      const today = localTodayStr();
+      setRecent(Array.isArray(all) ? (all as SessionListItem[]).filter(x => !!x.session_date && x.session_date <= today).slice(0, 5) : []);
       setClients(Array.isArray(cl) ? cl : []);
     }).catch(console.error).finally(() => setLoading(false));
   }, []);

@@ -3,8 +3,8 @@
 
 import { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
-import { format, isAfter } from 'date-fns';
-import { parseLocalDate } from '../utils/dateUtils';
+import { format } from 'date-fns';
+import { localTodayStr, parseLocalDate } from '../utils/dateUtils';
 import PageHeader from '../components/PageHeader';
 import type { InvoiceListItem } from '../types';
 import { pressable } from '../utils/keyboardActivate';
@@ -22,9 +22,8 @@ const fmtDate = (str: string | null) => {
 };
 const isOverdue = (due: string | null, status: string) => {
   if (!due || status === 'paid' || status === 'void') return false;
-  // parseLocalDate anchors to local noon — an invoice due today is not overdue
-  // until tomorrow, instead of flipping at 4-5pm local (UTC midnight).
-  try { return isAfter(new Date(), parseLocalDate(due)); } catch { return false; }
+  // Overdue from the day after the due date, on the chef's local calendar.
+  return due < localTodayStr();
 };
 
 export default function Invoices() {
