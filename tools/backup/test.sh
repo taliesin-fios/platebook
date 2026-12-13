@@ -16,8 +16,7 @@ set -Eeuo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 ADMIN=${PG_ADMIN_URL:-postgres://postgres@localhost:5432/postgres}
-SERVER=${PG_ADMIN_URL%/*}
-SERVER=${SERVER:-postgres://postgres@localhost:5432}
+SERVER=${ADMIN%/*}
 SRC_DB="platebook_backup_test_src_$$"
 RESTORE_DB="platebook_restore_test_$$"
 pass=0
