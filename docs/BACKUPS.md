@@ -70,7 +70,7 @@ Start from an **empty** service, so its settings are in place before the first b
 | Variable | Value |
 | --- | --- |
 | `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` (the private URL) |
-| `BACKUP_AGE_RECIPIENT` | your `age1pq1…` public key (a classical `age1…` key also works) |
+| `BACKUP_AGE_RECIPIENT` | your `age1pq1…` public key (a classical `age1…` key also works; hardware-key plugin recipients such as `age1yubikey1…` don't, since the image has no age plugins) |
 | `BACKUP_REMOTE` | `offsite:platebook-backups` (the bucket name) |
 | `RCLONE_CONFIG_OFFSITE_TYPE` | `s3` |
 | `RCLONE_CONFIG_OFFSITE_PROVIDER` | `Cloudflare` (or `Other` for B2) |
@@ -181,3 +181,5 @@ Encrypted copies of deleted accounts and clients stay in backups until they rota
 node server-rs/scripts/cargo.mjs build
 PG_ADMIN_URL=postgres://postgres@localhost:5432/postgres npm run test:backup
 ```
+
+CI runs the same test on every push and pull request (the `backup` job in `.github/workflows/ci.yml`), with the pinned age release (SHA-256 checked) and Ubuntu's rclone and Postgres client.

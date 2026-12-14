@@ -12,7 +12,8 @@
 //!
 //! Recording the outcome clears the claim ([`Target::clear_sql`]). A claim left
 //! behind (the server stopped mid-send, the request was dropped) expires after
-//! [`claim_secs`].
+//! [`claim_secs`] (about 100 seconds with the default 20 s `EMAIL_TIMEOUT_SECS`);
+//! until then a new send of that row is refused with `EMAIL_IN_PROGRESS`.
 
 use axum::http::StatusCode;
 use sqlx::PgConnection;
@@ -80,7 +81,7 @@ impl Refused {
                 StatusCode::CONFLICT,
                 "EMAIL_IN_PROGRESS",
                 format!(
-                    "This {} is being sent right now, so it wasn't sent again. Wait a moment and check whether it went through.",
+                    "This {} is being sent right now, so it wasn't sent again. Check in a minute whether it went through; if the send was cut off, you can try again after about two minutes.",
                     target.what()
                 ),
             ),

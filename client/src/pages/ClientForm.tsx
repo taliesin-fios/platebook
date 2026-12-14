@@ -89,8 +89,8 @@ const Segmented = ({ options, value, onChange }: { options: string[]; value: str
   </div>
 );
 
-const Label = ({ children, required }: { children: ReactNode; required?: boolean }) => (
-  <label className="block text-sm font-medium text-gray-700 mb-1.5">
+const Label = ({ children, required, htmlFor }: { children: ReactNode; required?: boolean; htmlFor?: string }) => (
+  <label htmlFor={htmlFor} className="block text-sm font-medium text-gray-700 mb-1.5">
     {children}{required && <span className="text-danger ml-1">*</span>}
   </label>
 );
@@ -271,8 +271,8 @@ export default function ClientForm() {
         {/* ── Section A: Personal Info ────────────────────────────── */}
         <Section title="A — Personal Info" open={sections.A} onToggle={() => toggle('A')}>
           <div>
-            <Label required>Full Name</Label>
-            <input
+            <Label htmlFor="client-full-name" required>Full Name</Label>
+            <input id="client-full-name"
               value={form.name}
               onChange={e => set('name', e.target.value)}
               placeholder="e.g., The Chen Family"
@@ -281,8 +281,8 @@ export default function ClientForm() {
             {errors.name && <p className="text-danger text-xs mt-1">{errors.name}</p>}
           </div>
           <div>
-            <Label>Phone</Label>
-            <input
+            <Label htmlFor="client-phone">Phone</Label>
+            <input id="client-phone"
               type="tel"
               value={form.phone || ''}
               onChange={e => set('phone', e.target.value)}
@@ -292,8 +292,8 @@ export default function ClientForm() {
             {errors.phone && <p className="text-danger text-xs mt-1">{errors.phone}</p>}
           </div>
           <div>
-            <Label>Email</Label>
-            <input
+            <Label htmlFor="client-email">Email</Label>
+            <input id="client-email"
               type="email"
               value={form.email || ''}
               onChange={e => set('email', e.target.value)}
@@ -303,8 +303,8 @@ export default function ClientForm() {
             {errors.email && <p className="text-danger text-xs mt-1">{errors.email}</p>}
           </div>
           <div>
-            <Label>Address (for travel reference only)</Label>
-            <input
+            <Label htmlFor="client-address">Address (for travel reference only)</Label>
+            <input id="client-address"
               value={form.address || ''}
               onChange={e => set('address', e.target.value)}
               placeholder="123 Main St, City, State"
@@ -320,19 +320,19 @@ export default function ClientForm() {
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <Label>Adults</Label>
-              <input type="number" min="1" max="20" value={form.adults as number}
+              <Label htmlFor="client-adults">Adults</Label>
+              <input id="client-adults" type="number" min="1" max="20" value={form.adults as number}
                 onChange={e => set('adults', parseInt(e.target.value))} />
             </div>
             <div>
-              <Label>Children</Label>
-              <input type="number" min="0" max="20" value={form.children as number}
+              <Label htmlFor="client-children">Children</Label>
+              <input id="client-children" type="number" min="0" max="20" value={form.children as number}
                 onChange={e => set('children', parseInt(e.target.value))} />
             </div>
           </div>
           <div>
-            <Label>Preferred Serving Size</Label>
-            <select value={selectedPreset} onChange={handleServingSizeChange}>
+            <Label htmlFor="client-preferred-serving-size">Preferred Serving Size</Label>
+            <select id="client-preferred-serving-size" value={selectedPreset} onChange={handleServingSizeChange}>
               {SERVING_SIZE_OPTIONS.map(n => (
                 <option key={n} value={String(n)}>{n} servings</option>
               ))}
@@ -372,8 +372,8 @@ export default function ClientForm() {
               onChange={v => set('liked_proteins', v)} />
           </div>
           <div>
-            <Label>Foods to Avoid (free text)</Label>
-            <textarea rows={2} value={form.disliked_foods || ''}
+            <Label htmlFor="client-foods-to-avoid">Foods to Avoid (free text)</Label>
+            <textarea id="client-foods-to-avoid" rows={2} value={form.disliked_foods || ''}
               onChange={e => set('disliked_foods', e.target.value)}
               placeholder="e.g., mushrooms, cilantro, olives" />
           </div>
@@ -386,8 +386,8 @@ export default function ClientForm() {
             />
           </div>
           <div>
-            <Label>Additional Dietary Notes</Label>
-            <textarea rows={2} value={form.chef_notes || ''}
+            <Label htmlFor="client-additional-dietary-notes">Additional Dietary Notes</Label>
+            <textarea id="client-additional-dietary-notes" rows={2} value={form.chef_notes || ''}
               onChange={e => set('chef_notes', e.target.value)} />
           </div>
         </Section>
@@ -430,8 +430,8 @@ export default function ClientForm() {
             )}
           </div>
           <div>
-            <Label>Parking Notes</Label>
-            <input
+            <Label htmlFor="client-parking-notes">Parking Notes</Label>
+            <input id="client-parking-notes"
               value={form.parking_notes || ''}
               onChange={e => set('parking_notes', e.target.value)}
               placeholder="e.g., street parking, driveway" />
@@ -441,15 +441,15 @@ export default function ClientForm() {
         {/* ── Section D: Service Preferences ─────────────────────── */}
         <Section title="D — Service Preferences" open={sections.D} onToggle={() => toggle('D')}>
           <div>
-            <Label>Preferred Session Day</Label>
-            <select value={form.preferred_day || ''} onChange={e => set('preferred_day', e.target.value)}>
+            <Label htmlFor="client-preferred-session-day">Preferred Session Day</Label>
+            <select id="client-preferred-session-day" value={form.preferred_day || ''} onChange={e => set('preferred_day', e.target.value)}>
               <option value="">Select day</option>
               {DAYS.map(d => <option key={d} value={d}>{d}</option>)}
             </select>
           </div>
           <div>
-            <Label>Preferred Session Time</Label>
-            <input type="time" value={form.preferred_time || ''}
+            <Label htmlFor="client-preferred-session-time">Preferred Session Time</Label>
+            <input id="client-preferred-session-time" type="time" value={form.preferred_time || ''}
               onChange={e => set('preferred_time', e.target.value)} />
           </div>
           <div>
@@ -466,8 +466,8 @@ export default function ClientForm() {
             )}
           </div>
           <div>
-            <Label>Chef Notes</Label>
-            <textarea rows={4} value={form.chef_notes || ''}
+            <Label htmlFor="client-chef-notes">Chef Notes</Label>
+            <textarea id="client-chef-notes" rows={4} value={form.chef_notes || ''}
               onChange={e => set('chef_notes', e.target.value)}
               placeholder="Important notes about this client..." />
           </div>

@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: LicenseRef-PolyForm-Shield-1.0.0
+// Copyright (c) 2026 taliesin-fios. Platebook: https://github.com/taliesin-fios/platebook
+
+import fs from 'node:fs';
+import { test, expect, expectNoSidewaysScroll, watchErrors } from './fixtures.mjs';
+
+const EVENING_LA = new Date('2026-12-12T04:30:00Z'); // Dec 11, 8:30 pm in Los Angeles
+const TODAY_LA = '2026-12-11';
+const YESTERDAY_LA = '2026-12-10';
+
+async function sessionToInvoice(chef) {
+  const client = await chef.api('POST', '/api/clients', { name: 'Okoro Household', email: 'okoro@example.test' });
+  const session = await chef.api('POST', '/api/sessions', {
+    client_id: client.body.id, session_date: '2026-12-09', service_fee: 240, ingredient_cost: 60,
+  });
+  expect(session.status, JSON.stringify(session.body)).toBe(201);
+  return session.body;
+}
+
+test('an invoice made from a session is due, then overdue, by the chef\'s date', async ({ page, chef }) => {
+  const errors = watchErrors(page);
+  await page.clock.install({ time: EVENING_LA });
+  const session = await sessionToInvoice(chef);
+
+  await page.goto(`/invoices/new?session_id=${session.id}`);
+  await page.waitForURL(/\/invoices\/\d+$/);
+  const id = Number(new URL(page.url()).pathname.split('/').pop());
+  await expect(page.getByLabel('Client Name')).toHaveValue('Okoro Household');
+  await expect(page.getByRole('button', { name: 'Draft' })).toHaveAttribute('aria-pressed', 'true');
+  await expectNoSidewaysScroll(page);
+
+  // Due today (the chef's today, while UTC is already tomorrow): not overdue.
+  await page.getByLabel('Due Date').fill(TODAY_LA);
+  await page.getByRole('button', { name: /Save/ }).click();
+  await expect.poll(async () => (await chef.api('GET', `/api/invoices/${id}`)).body.due_date).toBe(TODAY_LA);
+  await page.getByRole('button', { name: 'Sent' }).click();
+  await page.getByRole('button', { name: /Save/ }).click();
+  await expect.poll(async () => (await chef.api('GET', `/api/invoices/${id}`)).body.status).toBe('sent');
+  await page.goto('/invoices');
+  await expect(page.getByText('Okoro Household').first()).toBeVisible();
+  await expect(page.getByText('Overdue', { exact: true })).toHaveCount(0);
+
+  // Due yesterday: overdue.
+  const put = await chef.api('PUT', `/api/invoices/${id}`, { due_date: YESTERDAY_LA });
+  expect(put.status, JSON.stringify(put.body)).toBe(200);
+  await page.reload();
+  await expect(page.getByText('Overdue', { exact: true }).first()).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('an invoice downloads as a PDF, fails to email visibly with no mail set up, and locks once paid', async ({ page, chef }) => {
+  const session = await sessionToInvoice(chef);
+  await page.goto(`/invoices/new?session_id=${session.id}`);
+  await page.waitForURL(/\/invoices\/\d+$/);
+  const id = Number(new URL(page.url()).pathname.split('/').pop());
+
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Download as PDF' }).click(),
+  ]);
+  const file = await download.path();
+  const bytes = fs.readFileSync(file);
+  expect(bytes.subarray(0, 4).toString()).toBe('%PDF');
+  expect(bytes.length).toBeGreaterThan(1000);
+
+  // No mail transport on this server: the send must fail where the chef sees
+  // it, and the invoice must not be recorded as emailed.
+  await page.getByRole('button', { name: /Email/ }).click();
+  await expect(page.getByText(/not sent|couldn.t|could not|isn.t set up|not configured/i).first()).toBeVisible();
+  const afterEmail = (await chef.api('GET', `/api/invoices/${id}`)).body;
+  expect(afterEmail.emailed_at ?? null).toBeNull();
+
+  await page.getByRole('button', { name: /Paid/ }).last().click();
+  await page.getByRole('button', { name: 'Mark as Paid' }).click();
+  await expect.poll(async () => (await chef.api('GET', `/api/invoices/${id}`)).body.status).toBe('paid');
+  await page.reload();
+  await expect(page.getByLabel('Client Name')).toBeDisabled();
+  await expect(page.getByRole('button', { name: /Email/ })).toHaveCount(0);
+});
+
+test('the client\'s invoice link shows the invoice without signing in', async ({ page, chef, browser }) => {
+  const session = await sessionToInvoice(chef);
+  const inv = await chef.api('POST', `/api/invoices/from-session/${session.id}`, {});
+  expect(inv.status, JSON.stringify(inv.body)).toBeLessThan(300);
+  const link = await chef.api('GET', `/api/invoices/${inv.body.id}/client-link`);
+  expect(link.status, JSON.stringify(link.body)).toBe(200);
+  const url = link.body.url || link.body.link;
+  expect(url).toBeTruthy();
+
+  const visitor = await browser.newContext({ viewport: { width: 375, height: 812 } });
+  const vp = await visitor.newPage();
+  await vp.goto(new URL(new URL(url).pathname + new URL(url).search, process.env.E2E_BASE_URL).toString());
+  await expect(vp.getByText('Okoro Household').first()).toBeVisible();
+  await expect(vp.getByText(/240/).first()).toBeVisible();
+  await visitor.close();
+  expect(page).toBeTruthy();
+});

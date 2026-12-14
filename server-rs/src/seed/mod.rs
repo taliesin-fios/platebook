@@ -60,6 +60,12 @@ pub async fn seed_starter_library(
     conn: &mut PgConnection,
     account_id: i64,
 ) -> Result<SeedLibrary, sqlx::Error> {
+    // Two seeds at once (a double click, a retry) wait here, so the second
+    // sees the first one's recipes instead of copying the library again.
+    sqlx::query("SELECT pg_advisory_xact_lock(7102, $1::int)")
+        .bind(account_id as i32)
+        .execute(&mut *conn)
+        .await?;
     let already: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM recipes WHERE account_id = $1 AND import_source = 'seeded')",
     )

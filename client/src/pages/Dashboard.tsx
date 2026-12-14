@@ -12,13 +12,25 @@ import { SettingsContext } from '../App';
 import { parseNum } from '../utils/numbers';
 import { mtdTrend } from '../utils/trend';
 import { clientsTile, invoiceSummary, marginTile, parseStringList } from '../utils/dashboardStats';
-import type { ClientListItem, CostSummary, SessionListItem } from '../types';
+import type { ClientListItem, CostSummary, IntakeRow, SessionListItem } from '../types';
 import { pressable } from '../utils/keyboardActivate';
+import { apiCall } from '../hooks/useApi';
+import { dishes } from '../utils/plural';
 
 function IntakeLinkCard() {
+  const navigate = useNavigate();
   const [copied, setCopied] = useState(false);
+  const [newCount, setNewCount] = useState<number | null>(null);
   const { slug } = useContext(SettingsContext);
   const intakeUrl = bookingUrl(slug);
+
+  // New (not yet reviewed) inquiries, so the chef has a way into the Inquiries
+  // page other than the new-booking email.
+  useEffect(() => {
+    apiCall<IntakeRow[]>('/api/intake?status=submitted')
+      .then(rows => setNewCount(rows.length))
+      .catch(() => setNewCount(0));
+  }, []);
 
   const handleCopy = useCallback(() => {
     navigator.clipboard.writeText(intakeUrl).then(() => {
@@ -61,6 +73,19 @@ function IntakeLinkCard() {
             {copied ? '✓ Copied!' : 'Copy'}
           </button>
         </div>
+        <button
+          onClick={() => navigate('/intake')}
+          className="mt-3 w-full flex items-center justify-between px-3 py-2 rounded-lg border border-gray-200 text-sm font-semibold text-navy"
+          style={{ minHeight: '44px' }}
+        >
+          <span>View Inquiries</span>
+          <span className="flex items-center gap-2">
+            {newCount ? (
+              <span className="bg-green-dark text-white text-xs font-semibold rounded-full px-2 py-0.5">{newCount} new</span>
+            ) : null}
+            <span aria-hidden="true">→</span>
+          </span>
+        </button>
       </div>
     </div>
   );
@@ -85,7 +110,10 @@ export default function Dashboard() {
     ]).then(([s, up, all, cl]) => {
       setSummary(s as CostSummary | null);
       setUpcoming(Array.isArray(up) ? up : []);
-      setRecent(Array.isArray(all) ? all.slice(0, 5) : []);
+      // The list is newest date first, so future bookings come first: keep
+      // the ones on or before today.
+      const today = localTodayStr();
+      setRecent(Array.isArray(all) ? (all as SessionListItem[]).filter(x => !!x.session_date && x.session_date <= today).slice(0, 5) : []);
       setClients(Array.isArray(cl) ? cl : []);
     }).catch(console.error).finally(() => setLoading(false));
   }, []);
@@ -267,7 +295,7 @@ export default function Dashboard() {
               </span>
             </div>
             <div className="flex items-center gap-3 text-sm text-gray-500">
-              <span>{nextSession.dish_count || 0} dishes</span>
+              <span>{dishes(nextSession.dish_count)}</span>
               {nextSession.service_fee > 0 && (
                 <span>${nextSession.service_fee.toFixed(0)}</span>
               )}
@@ -308,7 +336,7 @@ export default function Dashboard() {
                   </div>
                 </div>
                 <div className="flex items-center gap-2 ml-2 shrink-0">
-                  <span className="text-xs text-gray-400">{s.dish_count || 0} dishes</span>
+                  <span className="text-xs text-gray-400">{dishes(s.dish_count)}</span>
                   <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${STATUS_COLORS[s.status] || 'bg-gray-100'}`}>
                     {s.status}
                   </span>

@@ -8,7 +8,8 @@ import ConfirmModal from '../components/ConfirmModal';
 import { SkeletonList } from '../components/Skeleton';
 import { useToast } from '../components/Toast';
 import { apiCall } from '../hooks/useApi';
-import { clientSessionLabel } from '../utils/dateUtils';
+import { clientSessionLabel, localTodayStr } from '../utils/dateUtils';
+import { deleteClientMessage } from '../utils/clientDelete';
 import type { ClientListItem } from '../types';
 import { pressable } from '../utils/keyboardActivate';
 
@@ -117,9 +118,13 @@ export default function Clients() {
             onTouchStart={e => handleSwipeStart(c.id, e)}
             onTouchEnd={e => handleSwipeEnd(c.id, e)}
           >
-            {/* Swipe actions */}
-            <div className="absolute right-0 top-0 bottom-0 flex items-center gap-2 pr-2 bg-gray-50">
+            {/* Swipe actions: hidden behind the card (and out of the tab order)
+                until swiped open. Mouse and keyboard users delete from the
+                client's own page. */}
+            <div className="absolute right-0 top-0 bottom-0 flex items-center gap-2 pr-2 bg-gray-50"
+              aria-hidden={swipedId !== c.id}>
               <button
+                tabIndex={swipedId === c.id ? 0 : -1}
                 onClick={() => { navigate(`/clients/${c.id}/edit`); setSwipedId(null); }}
                 className="px-3 py-2 bg-navy-mid text-white rounded-lg text-sm font-medium"
                 style={{ minHeight: '44px' }}
@@ -127,6 +132,7 @@ export default function Clients() {
                 Edit
               </button>
               <button
+                tabIndex={swipedId === c.id ? 0 : -1}
                 onClick={() => setDeleteTarget(c)}
                 className="px-3 py-2 bg-danger text-white rounded-lg text-sm font-medium"
                 style={{ minHeight: '44px' }}
@@ -175,7 +181,7 @@ export default function Clients() {
       <ConfirmModal
         open={!!deleteTarget}
         title="Delete Client"
-        message={`Remove ${deleteTarget?.name} from your client list? Their past sessions and invoices are kept.`}
+        message={deleteClientMessage(deleteTarget, localTodayStr())}
         confirmLabel="Delete"
         onConfirm={handleDelete}
         onCancel={() => setDeleteTarget(null)}

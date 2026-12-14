@@ -284,8 +284,8 @@ function ReviewForm({ form, setForm, confidence, confidenceLevel, source, onSave
 
       {/* Name */}
       <div className="card mb-3">
-        <label className="block text-xs text-gray-500 mb-1.5">Recipe Name</label>
-        <input
+        <label htmlFor="recipeimport-recipe-name" className="block text-xs text-gray-500 mb-1.5">Recipe Name</label>
+        <input id="recipeimport-recipe-name"
           value={form.name}
           onChange={e => set('name', e.target.value)}
           placeholder="Recipe name..."
@@ -297,14 +297,14 @@ function ReviewForm({ form, setForm, confidence, confidenceLevel, source, onSave
       <div className="card mb-3 space-y-3">
         <div className="flex gap-3">
           <div className="flex-1">
-            <label className="block text-xs text-gray-500 mb-1">Category</label>
-            <select value={form.category} onChange={e => set('category', e.target.value)}>
+            <label htmlFor="recipeimport-category" className="block text-xs text-gray-500 mb-1">Category</label>
+            <select id="recipeimport-category" value={form.category} onChange={e => set('category', e.target.value)}>
               {['Couples','Families','Plant-Based','Other'].map(c => <option key={c}>{c}</option>)}
             </select>
           </div>
           <div className="flex-1">
-            <label className="block text-xs text-gray-500 mb-1">Session Fit</label>
-            <select value={form.session_fit} onChange={e => set('session_fit', e.target.value)}>
+            <label htmlFor="recipeimport-session-fit" className="block text-xs text-gray-500 mb-1">Session Fit</label>
+            <select id="recipeimport-session-fit" value={form.session_fit} onChange={e => set('session_fit', e.target.value)}>
               <option>Session-Friendly</option>
               <option>Long-Cook</option>
             </select>
@@ -315,15 +315,15 @@ function ReviewForm({ form, setForm, confidence, confidenceLevel, source, onSave
         )}
         <div className="grid grid-cols-3 gap-2">
           <div>
-            <label className="block text-xs text-gray-500 mb-1">Prep (min)</label>
-            <input type="number" value={form.prep_time_min || ''} onChange={e => set('prep_time_min', parseInt(e.target.value) || 0)} />
+            <label htmlFor="recipeimport-prep-min" className="block text-xs text-gray-500 mb-1">Prep (min)</label>
+            <input id="recipeimport-prep-min" type="number" value={form.prep_time_min || ''} onChange={e => set('prep_time_min', parseInt(e.target.value) || 0)} />
           </div>
           <div>
-            <label className="block text-xs text-gray-500 mb-1">Cook (min)</label>
-            <input type="number" value={form.cook_time_min || ''} onChange={e => set('cook_time_min', parseInt(e.target.value) || 0)} />
+            <label htmlFor="recipeimport-cook-min" className="block text-xs text-gray-500 mb-1">Cook (min)</label>
+            <input id="recipeimport-cook-min" type="number" value={form.cook_time_min || ''} onChange={e => set('cook_time_min', parseInt(e.target.value) || 0)} />
           </div>
           <div>
-            <label className="block text-xs text-gray-500 mb-1">Total</label>
+            <div className="block text-xs text-gray-500 mb-1">Total</div>
             <div className="py-2.5 px-3 bg-gray-50 rounded-lg text-sm text-gray-600">
               {(parseInt(String(form.prep_time_min)) || 0) + (parseInt(String(form.cook_time_min)) || 0)} min
             </div>

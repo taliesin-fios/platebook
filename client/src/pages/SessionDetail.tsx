@@ -4,7 +4,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { format, addDays } from 'date-fns';
-import { parseLocalDate, fmtSessionDate, fmtSessionTime, fmtUtcTimestamp, localTodayStr } from '../utils/dateUtils';
+import { fmtSessionDate, fmtSessionTime, fmtUtcTimestamp, localTodayStr } from '../utils/dateUtils';
 import PageHeader from '../components/PageHeader';
 import EmailFailedBanner from '../components/EmailFailedBanner';
 import ConfirmModal from '../components/ConfirmModal';
@@ -58,12 +58,13 @@ export default function SessionDetail() {
   const [editingCosts, setEditingCosts] = useState(false);
   const [costDraft, setCostDraft] = useState<{ service_fee: NumInput; ingredient_cost: NumInput }>({ service_fee: '', ingredient_cost: '' });
   const [savingCosts, setSavingCosts] = useState(false);
+  const [notFound, setNotFound] = useState(false);
 
   const load = useCallback(() => {
     fetch(`/api/sessions/${id}`)
       .then(r => r.ok ? r.json() : Promise.reject(new Error(`Request failed: ${r.status}`)))
-      .then(d => setSession(d))
-      .catch(() => {});
+      .then(d => { setSession(d); setNotFound(false); })
+      .catch(() => setNotFound(true));
     // Load the most recent non-void invoice for this session
     fetch(`/api/invoices?session_id=${id}`)
       .then(r => r.ok ? r.json() : Promise.resolve([]))
@@ -264,7 +265,9 @@ export default function SessionDetail() {
     try {
       const fee  = parseNum(costDraft.service_fee)    || 0;
       const cost = parseNum(costDraft.ingredient_cost) || 0;
-      await apiCall(`/api/sessions/${id}`, 'PUT', { ...session, service_fee: fee, ingredient_cost: cost });
+      // Only the changed fields: sending the whole session (client_id included)
+      // re-ran the allergen check and refused sessions with an acknowledged conflict.
+      await apiCall(`/api/sessions/${id}`, 'PUT', { service_fee: fee, ingredient_cost: cost });
       setSession(prev => ({
         ...prev!,
         service_fee: fee,
@@ -284,7 +287,7 @@ export default function SessionDetail() {
   const handleSaveNotes = async () => {
     setSavingNotes(true);
     try {
-      await apiCall(`/api/sessions/${id}`, 'PUT', { ...session, chef_notes: notesDraft });
+      await apiCall(`/api/sessions/${id}`, 'PUT', { chef_notes: notesDraft });
       setSession(prev => ({ ...prev!, chef_notes: notesDraft }));
       setEditingNotes(false);
       show('Notes saved', 'success');
@@ -364,6 +367,15 @@ export default function SessionDetail() {
 
     return { steps, ovenConflicts };
   };
+
+  if (!session && notFound) {
+    return (
+      <div className="page">
+        <PageHeader title="Session" back="/sessions" />
+        <div className="px-4 pt-8 text-center text-gray-500">Session not found</div>
+      </div>
+    );
+  }
 
   if (!session) {
     return (
@@ -504,6 +516,7 @@ export default function SessionDetail() {
                         <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-xs">$</span>
                         <input
                           type="number" min="0" step="10"
+                          aria-label="Service fee"
                           value={costDraft.service_fee}
                           onChange={e => setCostDraft(p => ({ ...p, service_fee: e.target.value }))}
                           className="pl-5 pr-2 py-1.5 w-full text-sm text-right rounded-lg border border-gray-200 focus:outline-hidden focus:ring-2 focus:ring-green-mid"
@@ -516,6 +529,7 @@ export default function SessionDetail() {
                         <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-xs">$</span>
                         <input
                           type="number" min="0" step="5"
+                          aria-label="Ingredient cost"
                           value={costDraft.ingredient_cost}
                           onChange={e => setCostDraft(p => ({ ...p, ingredient_cost: e.target.value }))}
                           className="pl-5 pr-2 py-1.5 w-full text-sm text-right rounded-lg border border-gray-200 focus:outline-hidden focus:ring-2 focus:ring-green-mid"
@@ -588,7 +602,7 @@ export default function SessionDetail() {
                       </div>
                       {invoice.status === 'paid' && invoice.paid_at && (
                         <div className="text-xs text-green-600 font-medium">
-                          ✓ Paid {(() => { try { return format(parseLocalDate(invoice.paid_at), 'MMM d, yyyy'); } catch { return ''; } })()}
+                          ✓ Paid {fmtUtcTimestamp(invoice.paid_at, 'MMM d, yyyy')}
                         </div>
                       )}
                       {overdue && (
@@ -667,6 +681,7 @@ export default function SessionDetail() {
                   <textarea
                     rows={4}
                     autoFocus
+                    aria-label="Session notes"
                     value={notesDraft}
                     onChange={e => setNotesDraft(e.target.value)}
                     placeholder="Session-specific reminders, client preferences, access notes…"

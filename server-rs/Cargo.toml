@@ -49,6 +49,10 @@ typst-pdf = "0.15.1"
 http-body-util = "0.1"
 tower = { version = "0.5", features = ["util"] }
 pdf-extract = "0.12"
+# Local TLS servers for the post-quantum negotiation tests (tests/tls_negotiation.rs),
+# on the same aws-lc-rs provider as the app; certificates are generated per run.
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs"] }
+rcgen = { version = "0.13", default-features = false, features = ["aws_lc_rs", "pem"] }
 
 # bcrypt at cost 12 takes seconds per hash unoptimized; keep tests fast.
 [profile.dev.package.bcrypt]

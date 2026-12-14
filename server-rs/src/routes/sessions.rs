@@ -560,17 +560,22 @@ async fn update(
         }
     }
     if changed {
-        qb.push(" WHERE id = ").push_bind(id);
+        qb.push(" WHERE id = ")
+            .push_bind(id)
+            .push(" AND account_id = ")
+            .push_bind(t.account.id);
         qb.build().execute(&mut *t.tx).await?;
     }
     if let Some((date, time)) = old_slot {
         sqlx::query(
             "UPDATE sessions SET client_reminder_sent_at = NULL, chef_reminder_sent_at = NULL
-             WHERE id = $1 AND (session_date IS DISTINCT FROM $2 OR session_time IS DISTINCT FROM $3)",
+             WHERE id = $1 AND account_id = $4
+               AND (session_date IS DISTINCT FROM $2 OR session_time IS DISTINCT FROM $3)",
         )
         .bind(id)
         .bind(date)
         .bind(time)
+        .bind(t.account.id)
         .execute(&mut *t.tx)
         .await?;
     }
@@ -624,12 +629,17 @@ async fn remove(mut t: Tenant, Path(raw_id): Path<String>) -> DbResult<Json<Succ
     }
     // Only void invoices are left: keep them as records (with their payment
     // events), no longer linked to the session.
-    sqlx::query("UPDATE invoices SET session_id = NULL, updated_at = now() WHERE session_id = $1")
+    sqlx::query(
+        "UPDATE invoices SET session_id = NULL, updated_at = now()
+          WHERE session_id = $1 AND account_id = $2",
+    )
+    .bind(id)
+    .bind(t.account.id)
+    .execute(&mut *t.tx)
+    .await?;
+    sqlx::query("DELETE FROM sessions WHERE id = $1 AND account_id = $2")
         .bind(id)
-        .execute(&mut *t.tx)
-        .await?;
-    sqlx::query("DELETE FROM sessions WHERE id = $1")
-        .bind(id)
+        .bind(t.account.id)
         .execute(&mut *t.tx)
         .await?;
     t.tx.commit().await?;
@@ -758,9 +768,10 @@ async fn complete(mut t: Tenant, Path(raw_id): Path<String>) -> DbResult<Json<Co
     // Atomic: only proceeds if the session is not already Completed
     let res = sqlx::query(
         "UPDATE sessions SET status = 'Completed', completed_at = now()
-         WHERE id = $1 AND status IS DISTINCT FROM 'Completed'",
+         WHERE id = $1 AND account_id = $2 AND status IS DISTINCT FROM 'Completed'",
     )
     .bind(id)
+    .bind(t.account.id)
     .execute(&mut *t.tx)
     .await?;
     if res.rows_affected() == 0 {

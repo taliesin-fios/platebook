@@ -1,0 +1,16 @@
+{
+  "name": "chef-e2e-tests",
+  "version": "1.0.0",
+  "license": "SEE LICENSE IN LICENSE",
+  "private": true,
+  "description": "Browser suites: the built client against a fresh server-rs, driven by Playwright",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node run.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0"
+  }
+}

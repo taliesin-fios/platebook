@@ -13,7 +13,8 @@ FROM postgres:18
 # release binary from github.com/FiloSottile/age, pinned by version and
 # SHA-256 (the digests GitHub lists for the release assets; each asset also has
 # a Sigsum proof, see the age README). To upgrade: change AGE_VERSION and both
-# digests, from https://github.com/FiloSottile/age/releases.
+# digests, from https://github.com/FiloSottile/age/releases, and the same
+# values in the backup job of .github/workflows/ci.yml (CI checks they match).
 ARG AGE_VERSION=v1.3.2
 ARG AGE_SHA256_AMD64=cbe24006683f8eb669266162894b9a522a1af52f2665fbc63a4bb032ed26ac10
 ARG AGE_SHA256_ARM64=6b8dc4333c53a5a57c9e5834e3a48f92605d7154014cd07269ff3327db5d37f4

@@ -787,6 +787,8 @@ async fn update(
     }
     qb.push(" WHERE id = ")
         .push_bind(id)
+        .push(" AND account_id = ")
+        .push_bind(owner)
         .push(" AND deleted_at IS NULL");
 
     if qb.build().execute(&mut *tx).await?.rows_affected() == 0 {

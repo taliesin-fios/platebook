@@ -99,10 +99,11 @@ function TemplateEditModal({ template, onSave, onClose }: TemplateEditModalProps
         <div className="overflow-y-auto flex-1 space-y-4 pb-2 pr-0.5">
           {/* Name */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1.5">
+            <label htmlFor="template-name" className="block text-sm font-medium text-gray-700 mb-1.5">
               Template Name <span className="text-danger">*</span>
             </label>
             <input
+              id="template-name"
               type="text"
               value={form.name}
               onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
@@ -113,10 +114,11 @@ function TemplateEditModal({ template, onSave, onClose }: TemplateEditModalProps
 
           {/* Description */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1.5">
+            <label htmlFor="template-description" className="block text-sm font-medium text-gray-700 mb-1.5">
               Description <span className="text-xs text-gray-400 font-normal">(optional)</span>
             </label>
             <textarea
+              id="template-description"
               value={form.description}
               onChange={e => setForm(f => ({ ...f, description: e.target.value }))}
               placeholder="Quick note about when to use this template…"

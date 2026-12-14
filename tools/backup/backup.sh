@@ -69,6 +69,14 @@ BACKUP_AGE_RECIPIENT=${BACKUP_AGE_RECIPIENT%"${BACKUP_AGE_RECIPIENT##*[![:space:
 # X25519, needs age >= 1.3) or classical "age1…" (X25519 only). Both are
 # lowercase Bech32; anything else, such as a private key ("AGE-SECRET-KEY-…"),
 # is refused.
+# A plugin recipient (a hardware key, "age1yubikey1…", "age1tpm1…") needs that
+# plugin's program at encryption time, which the backup image doesn't have:
+# say so instead of calling it malformed.
+case "$BACKUP_AGE_RECIPIENT" in
+  age1pq1* | *[[:space:]]*) ;;
+  # Bech32 data never holds a "1", so a second one marks a plugin name.
+  age1[a-z]*1*) log "BACKUP_AGE_RECIPIENT is an age plugin (hardware key) recipient; the backup image has no age plugins. Use a key from age-keygen -pq (docs/BACKUPS.md)"; false ;;
+esac
 case "$BACKUP_AGE_RECIPIENT" in
   age1pq1*) KEY_DATA=${BACKUP_AGE_RECIPIENT#age1pq1} KEY_KIND="post-quantum (ML-KEM-768 + X25519)" ;;
   age1*) KEY_DATA=${BACKUP_AGE_RECIPIENT#age1} KEY_KIND="classical X25519 (not post-quantum; docs/BACKUPS.md explains how to move to an age1pq1… key)" ;;
