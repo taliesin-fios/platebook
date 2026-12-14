@@ -105,7 +105,7 @@ interface IntakeDetailProps {
   onRemoved: (id: Id) => void;
 }
 
-function IntakeDetail({ intake: initialIntake, onClose, onStatusChange, onConvert, onEmailChange, onRemoved }: IntakeDetailProps) {
+export function IntakeDetail({ intake: initialIntake, onClose, onStatusChange, onConvert, onEmailChange, onRemoved }: IntakeDetailProps) {
   const [intake, setIntake]         = useState<IntakeState>(initialIntake);
   const [status, setStatus]         = useState(initialIntake.status);
   const [notes, setNotes]           = useState(initialIntake.internal_notes || '');
@@ -272,10 +272,13 @@ function IntakeDetail({ intake: initialIntake, onClose, onStatusChange, onConver
   };
 
   // A card shows only when the client filled in at least one of its rows
-  // (InfoRow hides empty values the same way).
-  const filled = (...values: unknown[]) => values.some(v => (Array.isArray(v) ? v.length > 0 : Boolean(v)));
+  // (InfoRow hides empty values the same way). Zero is an answer (no
+  // children), not an empty value; null means the client left it blank.
+  const filled = (...values: unknown[]) => values.some(v => (
+    Array.isArray(v) ? v.length > 0 : v === 0 || Boolean(v)
+  ));
 
-  const InfoRow = ({ label, value }: { label: string; value: ReactNode }) => value ? (
+  const InfoRow = ({ label, value }: { label: string; value: ReactNode }) => filled(value) ? (
     <div className="flex justify-between text-sm py-1.5 border-b border-gray-50 last:border-0">
       <span className="text-gray-500">{label}</span>
       <span className="font-medium text-navy text-right max-w-[55%]">{value}</span>
