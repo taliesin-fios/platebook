@@ -1389,4 +1389,55 @@ mod tests {
         assert_eq!(t.tax_amount, Decimal::new(991, 2));
         assert_eq!(t.total, Decimal::new(13006, 2));
     }
+
+    /// The invoice editor previews totals with `invoiceTotals` in
+    /// client/src/utils/money.ts; these are the same cases as its test, so the
+    /// preview and the saved invoice can't drift apart silently.
+    #[test]
+    fn totals_match_the_client() {
+        let cases: &[(Vec<Value>, Value, i64, i64, i64)] = &[
+            (vec![json!(0.5), json!(0.5)], json!(9.5), 100, 10, 110),
+            (vec![json!(2)], json!(7.25), 200, 15, 215),
+            (vec![json!(4)], json!(8.875), 400, 36, 436),
+            (
+                vec![json!(1.5 * 0.33), json!(1.5 * 0.33)],
+                json!(0),
+                100,
+                0,
+                100,
+            ),
+            (
+                vec![json!(100), json!(25.5), json!("19.99")],
+                json!("8.25"),
+                14549,
+                1200,
+                15749,
+            ),
+            (vec![json!(50)], json!(""), 5000, 0, 5000),
+            (vec![json!(3.0 * 19.99)], json!(0), 5997, 0, 5997),
+            (vec![json!(-10), json!(30)], json!(5), 2000, 100, 2100),
+        ];
+        for (amounts, rate, sub, tax, total) in cases {
+            let body = JsonBody(
+                json!({ "tax_rate": rate })
+                    .as_object()
+                    .cloned()
+                    .unwrap_or_default(),
+            );
+            let lines: Vec<Value> = amounts.iter().map(|a| json!({ "amount": a })).collect();
+            let t = body_totals(&body, &lines);
+            let case = format!("{amounts:?} at {rate}%");
+            assert_eq!(money::to_cents(t.subtotal), *sub, "subtotal of {case}");
+            assert_eq!(money::to_cents(t.tax_amount), *tax, "tax of {case}");
+            assert_eq!(money::to_cents(t.total), *total, "total of {case}");
+        }
+        assert_eq!(
+            money::to_cents(line_amount(&json!({ "amount": 1.005 }))),
+            101
+        );
+        assert_eq!(
+            money::to_cents(line_amount(&json!({ "amount": 0.495 }))),
+            50
+        );
+    }
 }
