@@ -25,7 +25,7 @@ use crate::db::Tenant;
 use crate::error::{AppError, DbResult};
 use crate::js;
 use crate::pdf::{self, Template, docs};
-use crate::quantity::{display_unit, format_qty, normalize_name, normalize_unit};
+use crate::quantity::{ascii_fractions, display_unit, format_qty, normalize_name, normalize_unit};
 use crate::routes::grocery::STORE_SECTION_ORDER;
 use crate::routes::{JsonBody, id_list};
 use crate::state::AppState;
@@ -66,6 +66,7 @@ fn parse_qty_string(s: &str) -> Parsed {
     if s.is_empty() {
         return num_unit(0.0, "");
     }
+    let s = ascii_fractions(s.trim());
     let s = s.trim();
     if TO_TASTE.is_match(s) {
         return Parsed {
@@ -76,13 +77,17 @@ fn parse_qty_string(s: &str) -> Parsed {
         };
     }
     let int = |v: &str| v.parse::<f64>().unwrap_or(f64::NAN);
+    // A zero denominator ("1/0 cup") isn't an amount: it falls through to
+    // the as-written case instead of printing an infinite one.
     if let Some(c) = MIXED.captures(s) {
-        return num_unit(int(&c[1]) + int(&c[2]) / int(&c[3]), &c[4]);
-    }
-    if let Some(c) = FRAC.captures(s) {
-        return num_unit(int(&c[1]) / int(&c[2]), &c[3]);
-    }
-    if let Some(c) = NUM.captures(s) {
+        if int(&c[3]) != 0.0 {
+            return num_unit(int(&c[1]) + int(&c[2]) / int(&c[3]), &c[4]);
+        }
+    } else if let Some(c) = FRAC.captures(s) {
+        if int(&c[2]) != 0.0 {
+            return num_unit(int(&c[1]) / int(&c[2]), &c[3]);
+        }
+    } else if let Some(c) = NUM.captures(s) {
         return num_unit(js::parse_float_str(&c[1]).unwrap_or(f64::NAN), &c[2]);
     }
     // Cannot parse at all: treat as 1 of the full string
@@ -359,5 +364,18 @@ mod tests {
         let odd = parse_qty_string("a splash");
         assert!(odd.unparseable);
         assert_eq!(odd.value, 1.0);
+    }
+
+    #[test]
+    fn reads_unicode_fractions_and_refuses_zero_denominators() {
+        let p = parse_qty_string("1½ cups");
+        assert_eq!((p.value, p.norm_unit.as_str()), (1.5, "cup"));
+        assert!(!p.unparseable);
+        assert_eq!(parse_qty_string("¾ tsp").value, 0.75);
+        for s in ["1/0 cup", "1 1/0 cup"] {
+            let p = parse_qty_string(s);
+            assert!(p.unparseable, "{s}");
+            assert!(p.value.is_finite(), "{s}");
+        }
     }
 }

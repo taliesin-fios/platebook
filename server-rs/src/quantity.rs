@@ -98,6 +98,45 @@ pub fn normalize_unit(raw: &str) -> String {
         .unwrap_or(lower)
 }
 
+/// Unicode vulgar fractions, as recipe sites write them ("1½ cups").
+const VULGAR_FRACTIONS: &[(char, &str)] = &[
+    ('½', "1/2"),
+    ('⅓', "1/3"),
+    ('⅔', "2/3"),
+    ('¼', "1/4"),
+    ('¾', "3/4"),
+    ('⅕', "1/5"),
+    ('⅖', "2/5"),
+    ('⅗', "3/5"),
+    ('⅘', "4/5"),
+    ('⅙', "1/6"),
+    ('⅚', "5/6"),
+    ('⅛', "1/8"),
+    ('⅜', "3/8"),
+    ('⅝', "5/8"),
+    ('⅞', "7/8"),
+];
+
+/// "1½ cups" → "1 1/2 cups", "¾ tsp" → "3/4 tsp", "1⁄2" → "1/2": an amount
+/// copied from a recipe site in the plain form the quantity parsers read.
+pub fn ascii_fractions(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 4);
+    for c in s.chars() {
+        if let Some((_, frac)) = VULGAR_FRACTIONS.iter().find(|(v, _)| *v == c) {
+            if out.ends_with(|p: char| p.is_ascii_digit()) {
+                out.push(' ');
+            }
+            out.push_str(frac);
+        } else if c == '\u{2044}' {
+            // FRACTION SLASH
+            out.push('/');
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 pub(crate) fn js_round(x: f64) -> f64 {
     (x + 0.5).floor()
 }
@@ -205,6 +244,15 @@ mod tests {
         assert_eq!(format_qty(0.333, "cup"), "3/8 cup");
         assert_eq!(format_qty(0.25, "tsp"), "1/4 tsp");
         assert_eq!(format_qty(0.99, ""), "1");
+    }
+
+    #[test]
+    fn unicode_fractions_become_ascii() {
+        assert_eq!(ascii_fractions("1½ cups"), "1 1/2 cups");
+        assert_eq!(ascii_fractions("1 ½ cups"), "1 1/2 cups");
+        assert_eq!(ascii_fractions("¾ tsp"), "3/4 tsp");
+        assert_eq!(ascii_fractions("1\u{2044}3 cup"), "1/3 cup");
+        assert_eq!(ascii_fractions("2 cups"), "2 cups");
     }
 
     #[test]

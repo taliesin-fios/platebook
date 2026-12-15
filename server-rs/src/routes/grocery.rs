@@ -26,7 +26,7 @@ use crate::db::Tenant;
 use crate::error::{AppError, DbResult};
 use crate::models::{GroceryItemRow, Ingredient};
 use crate::pdf::{self, Template, docs};
-use crate::quantity::{display_unit, format_qty, normalize_name, normalize_unit};
+use crate::quantity::{ascii_fractions, display_unit, format_qty, normalize_name, normalize_unit};
 use crate::routes::{JsonBody, parse_id};
 use crate::state::AppState;
 
@@ -108,6 +108,7 @@ fn parse_qty_simple(s: Option<&str>) -> Option<(Qty, String)> {
     if s.is_empty() || s == "—" {
         return None;
     }
+    let s = ascii_fractions(s.trim());
     let s = s.trim();
     if TO_TASTE.is_match(s) {
         return None;
@@ -344,16 +345,25 @@ pub async fn generate_grocery_list(
                 }
                 Some(acc) => {
                     acc.item.source_dishes.push(source);
+                    let Some(q) = qty else { continue };
+                    if acc.item.total_quantity == "—" {
+                        // No amount from the dishes so far: this one starts the total.
+                        acc.item.total_quantity = q;
+                        acc.parsed = parsed;
+                        continue;
+                    }
                     // DI12: sum when units match; fall back to "x + y" for non-numeric
-                    match (&qty, &parsed, &mut acc.parsed) {
-                        (Some(_), Some((p, _)), Some((total, u))) => {
+                    match (&parsed, &mut acc.parsed) {
+                        (Some((p, _)), Some((total, u))) => {
                             total.value += p.value;
                             acc.item.total_quantity = shown_total(total.value, u);
                         }
-                        (Some(q), _, _) if acc.item.total_quantity != "—" => {
+                        _ => {
                             acc.item.total_quantity = format!("{} + {q}", acc.item.total_quantity);
+                            // The total is text now: summing into it later would
+                            // overwrite the part that isn't a number.
+                            acc.parsed = None;
                         }
-                        _ => {}
                     }
                 }
             }
@@ -570,6 +580,11 @@ mod tests {
         assert_eq!(p("1/0 cup"), None);
         assert_eq!(p("—"), None);
         assert_eq!(p("pinch"), None);
+        // Recipe sites (and the URL import) write unicode fractions.
+        assert_eq!(p("1½ cups"), Some((1.5, "cups".into())));
+        assert_eq!(p("¾ tsp"), Some((0.75, "tsp".into())));
+        let scaled = scaled_qty(Some("½ cup"), None, 4, 8).unwrap();
+        assert_eq!(scaled.total, "1 cup");
     }
 
     #[test]

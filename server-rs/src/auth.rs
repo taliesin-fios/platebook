@@ -232,6 +232,22 @@ pub fn verify_one_time(
     Ok(claims)
 }
 
+impl OneTimeClaims {
+    /// True if the link was issued before the account's last password reset
+    /// (`accounts.sessions_valid_after`). A reset ends every sign-in, so it
+    /// also ends the magic and reset links mailed before it. Like session
+    /// cookies, a link from the same second as the reset still works.
+    pub async fn revoked(&self, pool: &PgPool) -> Result<bool, sqlx::Error> {
+        let cutoff: Option<chrono::DateTime<Utc>> =
+            sqlx::query_scalar("SELECT sessions_valid_after FROM accounts WHERE id = $1")
+                .bind(self.account_id.unwrap_or_default())
+                .fetch_optional(pool)
+                .await?
+                .flatten();
+        Ok(cutoff.is_some_and(|c| self.iat < c.timestamp()))
+    }
+}
+
 /// Marks a one-time token's `jti` as used. True the first time (the caller
 /// may proceed), false if it was already used.
 ///
