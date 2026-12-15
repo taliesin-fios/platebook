@@ -1416,6 +1416,7 @@ mod tests {
             (vec![json!(50)], json!(""), 5000, 0, 5000),
             (vec![json!(3.0 * 19.99)], json!(0), 5997, 0, 5997),
             (vec![json!(-10), json!(30)], json!(5), 2000, 100, 2100),
+            (vec![json!(100)], json!("1e1"), 10000, 100, 10100),
         ];
         for (amounts, rate, sub, tax, total) in cases {
             let body = JsonBody(

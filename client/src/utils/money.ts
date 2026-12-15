@@ -19,10 +19,26 @@ import { parseNum } from './numbers';
  * cent (the preview showed $1.00 + $0.10 = $1.09).
  */
 
-/** A value in millionths, as the server's 6-decimal rounding sees it (0 for non-numbers). */
+/**
+ * A body value as the server reads it (`js::parse_float`): numbers as they
+ * are; text by its leading sign, digits and one dot only. Unlike `parseFloat`
+ * it stops at an exponent, so "1e1" is 1, as the server will store it.
+ */
+function serverFloat(v: unknown): number {
+  if (typeof v === 'number') return v;
+  if (typeof v !== 'string') return Number.NaN;
+  const m = /^\s*([+-]?(?:\d+\.?\d*|\.\d+))/.exec(v);
+  return m ? parseNum(m[1]) : Number.NaN;
+}
+
+/** The largest value the server's NUMERIC conversion accepts (`rust_decimal::Decimal::MAX`); beyond it, it stores 0. */
+const DECIMAL_MAX = 7.922816251426434e28;
+
+/** A value in millionths, as the server's 6-decimal rounding sees it (0 for non-numbers and out-of-range values). */
 function micros(v: unknown): bigint {
-  const x = parseNum(v);
-  return Number.isFinite(x) ? BigInt(Math.round(x * 1e6)) : 0n;
+  const x = serverFloat(v);
+  if (!Number.isFinite(x) || Math.abs(x) > DECIMAL_MAX) return 0n;
+  return BigInt(Math.round(x * 1e6));
 }
 
 /** `floor(n / d + 1/2)` for integers, d > 0: the server's half-up rounding. */

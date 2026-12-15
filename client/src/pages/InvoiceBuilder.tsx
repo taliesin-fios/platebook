@@ -834,7 +834,6 @@ interface InvoicePreviewProps {
 }
 
 function InvoicePreview({ form, subtotal, taxAmount, total, logoBase64 }: InvoicePreviewProps) {
-
   return (
     <div className="invoice-preview-card bg-white rounded-2xl shadow-lg overflow-hidden border border-gray-100">
       {/* Header band */}

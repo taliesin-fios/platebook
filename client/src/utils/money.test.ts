@@ -21,6 +21,10 @@ describe('toCents', () => {
     [Number.NaN, 0],
     [Number.POSITIVE_INFINITY, 0],
     ['7.5 hours', 750], // parseFloat semantics, like the server's js::parse_float
+    ['1e1', 100], // the server stops at an exponent: 1, not 10
+    [1e303, 0], // beyond what the server can store: it keeps 0 (and nothing throws)
+    ['9'.repeat(305), 0],
+    [-1e303, 0],
   ])('%s → %s cents', (input, cents) => {
     expect(toCents(input)).toBe(cents);
   });
@@ -39,6 +43,7 @@ describe('invoiceTotals', () => {
     { lines: [50], rate: '', sub: 5000, tax: 0, total: 5000 },
     { lines: [3 * 19.99], rate: 0, sub: 5997, tax: 0, total: 5997 },
     { lines: [-10, 30], rate: 5, sub: 2000, tax: 100, total: 2100 }, // a discount line
+    { lines: [100], rate: '1e1', sub: 10000, tax: 100, total: 10100 }, // typed "1e1": the server saves 1%
   ])('$lines at $rate% → $sub + $tax = $total', ({ lines, rate, sub, tax, total }) => {
     const t = invoiceTotals(lines, rate);
     expect(t.subtotalCents).toBe(sub);
