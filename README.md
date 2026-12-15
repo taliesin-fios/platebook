@@ -4,6 +4,8 @@
 >
 > **[Source code](https://github.com/taliesin-fios/platebook)** · **[Self-hosting guide](docs/SELF_HOSTING.md)** · **[Give feedback](https://github.com/taliesin-fios/platebook/discussions)**
 >
+> **Just been invited to a Platebook?** Start with the [getting-started guide](docs/GETTING_STARTED.md): your first day, step by step.
+>
 > Created by **[Taliesin Fios](https://github.com/taliesin-fios)** (taliesin-fios) · Source-available under [PolyForm Shield 1.0.0](LICENSE), not an OSI-approved open-source license.
 
 <p align="center">
