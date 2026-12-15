@@ -56,7 +56,7 @@ Settings is one long page with one save button. **Scroll to the bottom and tap S
 4. **Booking & Payments.** Your booking link is at the top of this section with a **Copy** button. Below it you can change the **Booking Deposit ($)**, **Cancellation Notice (hrs)**, **Payment Methods Accepted**, the **Response Time** clients see after they book (for example "within 24 hours"), and your **Booking Terms**.
 5. **Session Defaults.** The usual session length, serving size and service fee for new sessions. **Invoice Number Prefix** sets how your invoices are numbered (for example INV-2026-0001). Invoices are due 14 days after they're issued; you can change the date on each one.
 6. **Reminder Emails → Your time zone.** Pick your time zone. Platebook uses it for what counts as "today", this month's totals and which invoices are overdue. Until you set it, Platebook uses UTC, which can make late-evening sessions look like they're on the wrong day.
-7. **Reminder Emails.** If your Platebook host has turned on email, you can tick **Remind clients** (date, time and menu, about 24 hours before each pending or confirmed session) and **Send me a prep sheet** (address, parking, phone, allergens and menu, to your business email). Both are off until you turn them on.
+7. **Reminder Emails.** Tick **Remind clients** (date, time and menu, about 24 hours before each pending or confirmed session) and **Send me a prep sheet** (address, parking, phone, allergens and menu, to your business email). They're only sent if your Platebook host has turned on email. Both are off until you turn them on.
 8. Tap **Save Settings**.
 
 Further down are **AI Assistant** (see section 5), **Data Management** (exports, see "Common questions") and **Help** (**Open the guide**).
@@ -97,7 +97,7 @@ Go to **Recipes** (the page is called **Recipe Library**). Search by name, filte
 1. Tap **+**, then **Add Manually**.
 2. Fill in the **Recipe Name**, **Category**, **Session Fit** (Session-Friendly, or Long-Cook for dishes that need hours), **Prep (min)**, **Cook (min)** and **Base Serves** (how many servings the amounts are for).
 3. Under **Ingredients**, tap **+ Add Ingredient** for each one. Enter the name, the amount for your base servings (for example "2 cups"), and the store section it's in. The store section decides where it lands on the grocery list.
-4. Add the **Cooking Method** and any **Chef Notes**.
+4. Tap **Cooking Method** to open it and add the method, then add any **Chef Notes**.
 5. Tap **Save** at the top right.
 
 Name ingredients plainly ("peanut butter", "parmesan"). That's what the allergen check reads.
@@ -221,7 +221,7 @@ If your Platebook host has turned on email, they also get a confirmation email, 
 4. Under **Admin Actions**, set the **Status** and add private **Internal Notes**, then tap **Save**.
 5. When you take them on, tap **✓ Convert to Client Record**. Their answers become a new client, allergies included, and their client page opens so you can plan the first session.
 
-**🔗 Copy client's booking link** gives you their personal link, where they can update their answers (and pay the deposit, if online payments are on). **Delete Inquiry** moves it to the **Deleted** filter, where you can **Restore** it.
+**🔗 Copy client’s booking link** gives you their personal link, where they can update their answers (and pay the deposit, if online payments are on). **Delete Inquiry** moves it to the **Deleted** filter, where you can **Restore** it.
 
 ---
 
@@ -235,7 +235,7 @@ It depends on what it was:
 
 - **A client:** right after you delete one, a message appears with an **Undo** button for a few seconds. Their past sessions and invoices are kept either way. If they still have a session booked, it stays on your calendar, so cancel it first if it's not happening.
 - **An inquiry:** it moves to the **Deleted** filter on the Inquiries page. Open it and tap **Restore**.
-- **A recipe or a session:** there's no Undo. Platebook asks first, so read the question. A session that has an invoice can't be deleted until you void the invoice.
+- **A recipe or a session:** there's no Undo. Platebook asks first, so read the question. A session with an unpaid invoice can't be deleted until you void the invoice. A session with a paid invoice can't be deleted.
 - **A paid or void invoice:** these can't be changed, by design. They're your records.
 
 **How do I get my data out?**
