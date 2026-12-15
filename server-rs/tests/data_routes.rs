@@ -409,6 +409,35 @@ async fn recipes_crud_filters_and_in_use_guard(pool: PgPool) {
             .len(),
         2
     );
+
+    // Undo: restore brings the removed recipe back, ingredients and all.
+    let restored = c
+        .post(&format!("/api/recipes/{id}/restore"), json!({}))
+        .await;
+    assert_eq!(restored.status, StatusCode::OK, "{}", restored.body);
+    assert_eq!(restored.body, json!({ "success": true }));
+    assert_eq!(
+        c.get("/api/recipes").await.body.as_array().unwrap().len(),
+        2
+    );
+    assert_eq!(
+        c.get(&format!("/api/recipes/{id}")).await.body["name"],
+        "Salad"
+    );
+    // Restoring a recipe that isn't removed, or doesn't exist, is a 404.
+    for uri in [
+        format!("/api/recipes/{id}/restore"),
+        format!("/api/recipes/{recipe}/restore"),
+        "/api/recipes/999999/restore".to_string(),
+        "/api/recipes/abc/restore".to_string(),
+    ] {
+        assert_eq!(
+            c.post(&uri, json!({})).await.status,
+            StatusCode::NOT_FOUND,
+            "{uri}"
+        );
+    }
+
     assert_eq!(
         c.post("/api/recipes", json!({})).await.status,
         StatusCode::BAD_REQUEST
