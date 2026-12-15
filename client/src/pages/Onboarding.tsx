@@ -422,7 +422,7 @@ export default function Onboarding() {
                 ].map(([to, icon, label]) => (
                   <button key={to} type="button" disabled={busy} onClick={() => finish(to)}
                     className="flex items-center gap-3 px-4 py-3 rounded-xl border border-gray-200 text-sm font-medium text-olive text-left hover:border-herb">
-                    <span aria-hidden="true">{icon}</span>{label}<span className="ml-auto text-gray-300">›</span>
+                    <span aria-hidden="true">{icon}</span>{label}<span className="ml-auto text-gray-300" aria-hidden="true">›</span>
                   </button>
                 ))}
               </div>

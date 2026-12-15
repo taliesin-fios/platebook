@@ -69,6 +69,7 @@ export default function Invoices() {
         {filters.map(f => (
           <button
             key={f}
+            aria-pressed={filter === f}
             onClick={() => setFilter(f)}
             className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors ${
               filter === f

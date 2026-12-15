@@ -78,7 +78,10 @@ try {
 
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
-  const exe = path.join(crateDir, 'target', 'debug', process.platform === 'win32' ? 'chef-server.exe' : 'chef-server');
+  // cargo puts the binary under CARGO_TARGET_DIR when it is set (relative
+  // paths are relative to the crate, where cargo runs).
+  const targetDir = path.resolve(crateDir, process.env.CARGO_TARGET_DIR || 'target');
+  const exe = path.join(targetDir, 'debug', process.platform === 'win32' ? 'chef-server.exe' : 'chef-server');
   server = spawn(exe, [], {
     // Run outside server-rs/ so its .env (dev settings) is never picked up.
     cwd: os.tmpdir(),

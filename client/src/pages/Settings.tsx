@@ -18,7 +18,7 @@ const Label = ({ children, htmlFor }: { children: ReactNode; htmlFor?: string })
 );
 
 const SectionHeader = ({ children }: { children: ReactNode }) => (
-  <div className="font-display text-base font-semibold text-green-dark mb-3 mt-1">{children}</div>
+  <h2 className="font-display text-base font-semibold text-green-dark mb-3 mt-1">{children}</h2>
 );
 
 export default function Settings() {
@@ -135,29 +135,29 @@ export default function Settings() {
           <SectionHeader>Business Info</SectionHeader>
           <div className="space-y-3">
             <div>
-              <Label>Business Name</Label>
-              <input value={settings.business_name || ''} onChange={e => set('business_name', e.target.value)} />
+              <Label htmlFor="settings-business-name">Business Name</Label>
+              <input id="settings-business-name" value={settings.business_name || ''} onChange={e => set('business_name', e.target.value)} />
             </div>
             <div>
-              <Label>Chef Name</Label>
-              <input value={settings.chef_name || ''} onChange={e => set('chef_name', e.target.value)} placeholder="Your name" />
+              <Label htmlFor="settings-chef-name">Chef Name</Label>
+              <input id="settings-chef-name" value={settings.chef_name || ''} onChange={e => set('chef_name', e.target.value)} placeholder="Your name" />
             </div>
             <div>
-              <Label>Phone</Label>
-              <input type="tel" value={settings.phone || ''} onChange={e => set('phone', e.target.value)} />
+              <Label htmlFor="settings-phone">Phone</Label>
+              <input id="settings-phone" type="tel" value={settings.phone || ''} onChange={e => set('phone', e.target.value)} />
             </div>
             <div>
-              <Label>Business Email</Label>
-              <input type="email" value={settings.email || ''} onChange={e => set('email', e.target.value)} placeholder={settings.account_email} />
+              <Label htmlFor="settings-business-email">Business Email</Label>
+              <input id="settings-business-email" type="email" value={settings.email || ''} onChange={e => set('email', e.target.value)} placeholder={settings.account_email} />
               <p className="text-xs text-gray-400 mt-1">Shown to clients and used for new-booking alerts. You sign in with {settings.account_email}.</p>
             </div>
             <div>
-              <Label>Website</Label>
-              <input value={settings.website || ''} onChange={e => set('website', e.target.value)} placeholder="yourchefwebsite.com" />
+              <Label htmlFor="settings-website">Website</Label>
+              <input id="settings-website" value={settings.website || ''} onChange={e => set('website', e.target.value)} placeholder="yourchefwebsite.com" />
             </div>
             <div>
-              <Label>Location / City</Label>
-              <input value={settings.location || ''} onChange={e => set('location', e.target.value)} placeholder="e.g. Austin, TX" />
+              <Label htmlFor="settings-location-city">Location / City</Label>
+              <input id="settings-location-city" value={settings.location || ''} onChange={e => set('location', e.target.value)} placeholder="e.g. Austin, TX" />
             </div>
           </div>
         </div>
@@ -231,26 +231,26 @@ export default function Settings() {
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <Label>Booking Deposit ($)</Label>
-                <input type="number" min="0" step="5" value={deposit} onChange={e => setDeposit(e.target.value)} />
+                <Label htmlFor="settings-booking-deposit">Booking Deposit ($)</Label>
+                <input id="settings-booking-deposit" type="number" min="0" step="5" value={deposit} onChange={e => setDeposit(e.target.value)} />
               </div>
               <div>
-                <Label>Cancellation Notice (hrs)</Label>
-                <input type="number" min="0" max="720" value={settings.cancellation_hours ?? 48}
+                <Label htmlFor="settings-cancellation-notice">Cancellation Notice (hrs)</Label>
+                <input id="settings-cancellation-notice" type="number" min="0" max="720" value={settings.cancellation_hours ?? 48}
                   onChange={e => set('cancellation_hours', e.target.value)} />
               </div>
             </div>
             <div>
-              <Label>Payment Methods Accepted</Label>
-              <input value={settings.payment_methods || ''} onChange={e => set('payment_methods', e.target.value)} placeholder="e.g. Venmo, Zelle, card, or check" />
+              <Label htmlFor="settings-payment-methods-accepted">Payment Methods Accepted</Label>
+              <input id="settings-payment-methods-accepted" value={settings.payment_methods || ''} onChange={e => set('payment_methods', e.target.value)} placeholder="e.g. Venmo, Zelle, card, or check" />
             </div>
             <div>
-              <Label>Response Time (shown after a client books)</Label>
-              <input value={settings.response_time_text || ''} onChange={e => set('response_time_text', e.target.value)} placeholder="within 24 hours" />
+              <Label htmlFor="settings-response-time">Response Time (shown after a client books)</Label>
+              <input id="settings-response-time" value={settings.response_time_text || ''} onChange={e => set('response_time_text', e.target.value)} placeholder="within 24 hours" />
             </div>
             <div>
-              <Label>Booking Terms</Label>
-              <textarea rows={4} value={settings.booking_terms || ''} onChange={e => set('booking_terms', e.target.value)}
+              <Label htmlFor="settings-booking-terms">Booking Terms</Label>
+              <textarea id="settings-booking-terms" rows={4} value={settings.booking_terms || ''} onChange={e => set('booking_terms', e.target.value)}
                 placeholder="Deposit, cancellation and refund policy clients must accept before booking" />
             </div>
           </div>
@@ -277,21 +277,21 @@ export default function Settings() {
           <SectionHeader>Session Defaults</SectionHeader>
           <div className="space-y-3">
             <div>
-              <Label>Default Session Window (hours)</Label>
-              <input type="number" step="0.5" min="1" max="8"
+              <Label htmlFor="settings-default-session-window">Default Session Window (hours)</Label>
+              <input id="settings-default-session-window" type="number" step="0.5" min="1" max="8"
                 value={settings.default_session_window || 3.0}
                 onChange={e => set('default_session_window', parseFloat(e.target.value))} />
             </div>
             <div>
-              <Label>Default Serving Size</Label>
-              <input type="number" min="1" max="100" value={settings.default_serving_size || 4}
+              <Label htmlFor="settings-default-serving-size">Default Serving Size</Label>
+              <input id="settings-default-serving-size" type="number" min="1" max="100" value={settings.default_serving_size || 4}
                 onChange={e => set('default_serving_size', parseInt(e.target.value, 10) || '')} />
             </div>
             <div>
-              <Label>Default Service Fee</Label>
+              <Label htmlFor="settings-default-service-fee">Default Service Fee</Label>
               <div className="relative">
                 <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">$</span>
-                <input
+                <input id="settings-default-service-fee"
                   type="number"
                   min="0"
                   step="10"
@@ -302,8 +302,8 @@ export default function Settings() {
               </div>
             </div>
             <div>
-              <Label>Invoice Number Prefix</Label>
-              <input value={settings.invoice_prefix || ''} maxLength={8}
+              <Label htmlFor="settings-invoice-number-prefix">Invoice Number Prefix</Label>
+              <input id="settings-invoice-number-prefix" value={settings.invoice_prefix || ''} maxLength={8}
                 onChange={e => set('invoice_prefix', e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} placeholder="INV" />
               <p className="text-xs text-gray-400 mt-1">Invoices are numbered {settings.invoice_prefix || 'INV'}-{new Date().getFullYear()}-0001, 0002…</p>
             </div>

@@ -297,7 +297,7 @@ export default function Costs() {
                         ) : (
                           <button aria-label="Create invoice"
                             onClick={e => { e.stopPropagation(); navigate(`/invoices/new?session_id=${s.id}`); }}
-                            className="text-[10px] text-gray-300 hover:text-navy transition-colors font-medium"
+                            className="text-[10px] text-gray-400 hover:text-navy transition-colors font-medium"
                             style={{ minHeight: 'auto' }}
                             title="Create invoice"
                           >

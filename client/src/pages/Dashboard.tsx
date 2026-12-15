@@ -170,19 +170,19 @@ export default function Dashboard() {
       <FirstRunTour onOpenGuide={() => navigate('/guide')} />
       <div className="page-header">
         <div className="flex-1">
-          <div className="font-display text-xl font-semibold">{appSettings.business_name || APP_NAME}</div>
-          {appSettings.location && <div className="text-xs text-blue-200 mt-0.5">{appSettings.location}</div>}
+          <h1 className="font-display text-xl font-semibold">{appSettings.business_name || APP_NAME}</h1>
+          {appSettings.location && <div className="text-xs text-white mt-0.5">{appSettings.location}</div>}
         </div>
         <button
           onClick={() => navigate('/guide')}
-          className="text-white text-sm font-semibold rounded-lg bg-white/15 px-3 py-1.5 hover:bg-white/25"
+          className="text-white text-sm font-semibold rounded-lg bg-black/20 px-3 py-1.5 hover:bg-black/30"
           style={{ minHeight: 'auto' }}
         >
           Guide
         </button>
         <button aria-label="Settings"
           onClick={() => navigate('/settings')}
-          className="text-white opacity-80"
+          className="text-white"
           style={{ minHeight: 'auto' }}
         >
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">

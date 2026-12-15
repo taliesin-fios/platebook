@@ -66,7 +66,7 @@ export default function InvoicePay() {
 
   if (loadError || !invoice) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center px-6 py-12" style={{ background: '#FBF8F1' }}>
+      <main className="min-h-screen flex flex-col items-center justify-center px-6 py-12" style={{ background: '#FBF8F1' }}>
         <div className="max-w-md w-full text-center">
           {loadError ? (
             <>
@@ -75,10 +75,10 @@ export default function InvoicePay() {
               <p className="text-gray-600 text-sm">{loadError}</p>
             </>
           ) : (
-            <p style={{ color: '#9CA3AF', fontSize: '14px' }}>Loading your invoice…</p>
+            <p style={{ color: 'var(--color-gray-500)', fontSize: '14px' }}>Loading your invoice…</p>
           )}
         </div>
-      </div>
+      </main>
     );
   }
 
@@ -88,7 +88,7 @@ export default function InvoicePay() {
   const label = invoice.invoice_number ? `Invoice ${invoice.invoice_number}` : 'Invoice';
 
   return (
-    <div className="min-h-screen px-4 py-8" style={{ background: '#FBF8F1', color: '#28302A' }}>
+    <main className="min-h-screen px-4 py-8" style={{ background: '#FBF8F1', color: '#28302A' }}>
       <div className="max-w-lg mx-auto">
         <div className="text-center mb-6">
           <h1 className="text-3xl font-bold font-serif mb-1" style={{ color: '#3A5C32' }}>
@@ -163,12 +163,12 @@ export default function InvoicePay() {
         {canPay && (
           <button type="button" onClick={pay} disabled={paying}
             className="w-full py-3.5 rounded-xl text-white font-semibold text-sm disabled:opacity-60"
-            style={{ background: '#5E7F57' }}>
+            style={{ background: 'var(--color-navy)' }}>
             {paying ? 'Opening secure checkout…' : `Pay ${money(invoice.total)} →`}
           </button>
         )}
         {payNote && (
-          <div className="rounded-2xl border p-4" style={{ background: '#EEF3EA', borderColor: '#5E7F57' }}>
+          <div className="rounded-2xl border p-4" style={{ background: '#EEF3EA', borderColor: 'var(--color-navy)' }}>
             <h2 className="font-semibold mb-1 text-sm" style={{ color: '#3A5C32' }}>How to pay</h2>
             <p className="text-sm text-gray-700 whitespace-pre-line">{payNote}</p>
           </div>
@@ -177,6 +177,6 @@ export default function InvoicePay() {
 
         <PoweredBy className="mt-8" />
       </div>
-    </div>
+    </main>
   );
 }
