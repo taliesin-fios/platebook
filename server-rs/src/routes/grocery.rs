@@ -26,7 +26,9 @@ use crate::db::Tenant;
 use crate::error::{AppError, DbResult};
 use crate::models::{GroceryItemRow, Ingredient};
 use crate::pdf::{self, Template, docs};
-use crate::quantity::{ascii_fractions, display_unit, format_qty, normalize_name, normalize_unit};
+use crate::quantity::{
+    Amount, display_unit, format_qty, normalize_name, normalize_unit, parse_amount,
+};
 use crate::routes::{JsonBody, parse_id};
 use crate::state::AppState;
 
@@ -93,54 +95,18 @@ struct Qty {
 static TO_TASTE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^(to taste|as needed|optional|a few|handful|pinch)$").expect("regex")
 });
-static MIXED: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^(\d+)\s+(\d+)/(\d+)\s*(.*)").expect("regex"));
-static FRAC: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(\d+)/(\d+)\s*(.*)").expect("regex"));
-static NUM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(\d+\.?\d*)\s*(.*)").expect("regex"));
-/// "2-3 cloves", "1.5–2 cups": a range of plain numbers.
-static RANGE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(\d+(?:\.\d+)?)\s*[-–]\s*(\d+(?:\.\d+)?)\s*(.*)$").expect("regex")
-});
 
-/// DI12/DI13: "1 1/2 cups" → (1.5, "cups"). `None` for non-numeric amounts.
+/// DI12/DI13: "1 1/2 cups" → (1.5, "cups"). `None` for non-numeric amounts
+/// and for ranges (see [`scaled_qty`]).
 fn parse_qty_simple(s: Option<&str>) -> Option<(Qty, String)> {
-    let s = s?;
-    if s.is_empty() || s == "—" {
+    let s = s?.trim();
+    if s.is_empty() || s == "—" || TO_TASTE.is_match(s) {
         return None;
     }
-    let s = ascii_fractions(s.trim());
-    let s = s.trim();
-    if TO_TASTE.is_match(s) {
-        return None;
+    match parse_amount(s)? {
+        Amount::Single(value, unit) => Some((Qty { value }, unit.to_lowercase())),
+        Amount::Range(..) => None,
     }
-    let unit = |u: &str| u.trim().to_lowercase();
-    if let Some(c) = MIXED.captures(s) {
-        let denom: f64 = c[3].parse().ok()?;
-        if denom == 0.0 {
-            return None;
-        }
-        let whole: f64 = c[1].parse().ok()?;
-        let num: f64 = c[2].parse().ok()?;
-        return Some((
-            Qty {
-                value: whole + num / denom,
-            },
-            unit(&c[4]),
-        ));
-    }
-    if let Some(c) = FRAC.captures(s) {
-        let denom: f64 = c[2].parse().ok()?;
-        if denom == 0.0 {
-            return None;
-        }
-        let num: f64 = c[1].parse().ok()?;
-        return Some((Qty { value: num / denom }, unit(&c[3])));
-    }
-    if let Some(c) = NUM.captures(s) {
-        let value = crate::js::parse_float_str(&c[1])?;
-        return Some((Qty { value }, unit(&c[2])));
-    }
-    None
 }
 
 struct Acc {
@@ -204,14 +170,15 @@ pub fn scaled_qty(
     let unscaled = (factor - 1.0).abs() < 1e-9;
     // A range scales at both ends ("2-3 cloves" for half → "1-1 1/2 cloves").
     // It isn't summed with other amounts, so it carries no parsed value.
-    if let Some(c) = RANGE.captures(qty.trim()) {
-        let shown = match (c[1].parse::<f64>(), c[2].parse::<f64>()) {
-            (Ok(lo), Ok(hi)) if !unscaled => format!(
+    if let Some(Amount::Range(lo, hi, unit)) = parse_amount(qty) {
+        let shown = if unscaled {
+            qty.to_string()
+        } else {
+            format!(
                 "{}-{}",
                 format_qty(lo * factor, ""),
-                shown_total(hi * factor, c[3].trim())
-            ),
-            _ => qty.to_string(),
+                shown_total(hi * factor, &unit)
+            )
         };
         return Some(ScaledQty {
             source: shown.clone(),
@@ -585,6 +552,25 @@ mod tests {
         assert_eq!(p("¾ tsp"), Some((0.75, "tsp".into())));
         let scaled = scaled_qty(Some("½ cup"), None, 4, 8).unwrap();
         assert_eq!(scaled.total, "1 cup");
+        assert_eq!(p("1/2/3 cup"), None);
+        assert_eq!(p("2-3 cloves"), None); // a range: scaled_qty's job
+    }
+
+    #[test]
+    fn ranges_with_fractions_scale_at_both_ends() {
+        let total = |q, n| scaled_qty(Some(q), None, 4, n).unwrap().total;
+        assert_eq!(total("½-1 cup", 8), "1-2 cups");
+        assert_eq!(total("1½-2 cups", 8), "3-4 cups");
+        assert_eq!(total("1-1½ cups", 8), "2-3 cups");
+        assert_eq!(total("1 1/2 – 2 cups", 2), "3/4-1 cup");
+        // Unscaled: exactly as written.
+        assert_eq!(total("½-1 cup", 4), "½-1 cup");
+        // Not cleanly an amount: as written, marked, never half-parsed.
+        assert_eq!(total("½ - cup", 8), "½ - cup (as written for 4)");
+        assert_eq!(total("1/0 cup", 8), "1/0 cup (as written for 4)");
+        assert_eq!(total("2 - - 3 cups", 8), "2 - - 3 cups (as written for 4)");
+        let r = scaled_qty(Some("½-1 cup"), None, 4, 8).unwrap();
+        assert_eq!(r.parsed, None);
     }
 
     #[test]
