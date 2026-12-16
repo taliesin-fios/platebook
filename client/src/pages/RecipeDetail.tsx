@@ -198,7 +198,9 @@ export default function RecipeDetail({ edit: editMode }: { edit?: boolean }) {
         try {
           await apiCall(`/api/recipes/${removed.id}/restore`, 'POST');
           show(`${removed.name} restored`, 'success');
-          navigate(`/recipes/${removed.id}`);
+          // Only take the chef back to the recipe if they are still on the
+          // list this delete sent them to; don't pull them off another page.
+          if (window.location.pathname === '/recipes') navigate(`/recipes/${removed.id}`);
         } catch {
           show('Could not restore recipe', 'error');
         }
