@@ -467,6 +467,111 @@ async fn templates_dedupe_own_recipes_and_reject_duplicates(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
+async fn template_with_a_deleted_recipe_still_starts_a_session(pool: PgPool) {
+    let c = chef(&pool, "Template Delete Kitchen").await;
+    let (client, kept, _) = basics(&c).await;
+    let gone = c
+        .post("/api/recipes", json!({ "name": "Retired Soup" }))
+        .await
+        .body["id"]
+        .as_i64()
+        .unwrap();
+    let t = c
+        .post(
+            "/api/templates",
+            json!({ "name": "Usual", "recipe_ids": [gone, kept] }),
+        )
+        .await;
+    assert_eq!(t.status, StatusCode::CREATED);
+    let template = t.body["id"].as_i64().unwrap();
+    assert_eq!(
+        c.delete(&format!("/api/recipes/{gone}")).await.status,
+        StatusCode::OK
+    );
+
+    let from = c
+        .post(
+            &format!("/api/sessions/from-template/{template}"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(from.status, StatusCode::OK);
+    assert_eq!(from.body["recipe_ids"], json!([kept]));
+    // What the New Session page does with the answer.
+    let session = c
+        .post(
+            "/api/sessions",
+            json!({ "client_id": client, "recipe_ids": from.body["recipe_ids"] }),
+        )
+        .await;
+    assert_eq!(session.status, StatusCode::CREATED, "{}", session.body);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn grocery_list_keeps_every_amount_when_merging(pool: PgPool) {
+    let c = chef(&pool, "Grocery Merge Kitchen").await;
+    let client = c.post("/api/clients", json!({ "name": "Sam" })).await.body["id"].clone();
+    let recipe = |name: &str, ingredients: Value| {
+        let c = &c;
+        let name = name.to_string();
+        async move {
+            let r = c
+                .post(
+                    "/api/recipes",
+                    json!({ "name": name, "servings_base": 4, "ingredients": ingredients }),
+                )
+                .await;
+            assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+            r.body["id"].clone()
+        }
+    };
+    let a = recipe(
+        "Soup",
+        json!([{ "name": "salt" }, { "name": "limes" }, { "name": "sugar", "qty_4_serving": "½ cup" },
+               { "name": "eggs", "qty_4_serving": "2" }]),
+    )
+    .await;
+    let b = recipe(
+        "Stew",
+        json!([{ "name": "salt", "qty_4_serving": "to taste" }, { "name": "limes", "qty_4_serving": "2" },
+               { "name": "sugar", "qty_4_serving": "1 cup" },
+               { "name": "eggs", "qty_4_serving": "a few" }]),
+    )
+    .await;
+    let d = recipe(
+        "Bake",
+        json!([{ "name": "limes", "qty_4_serving": "1" }, { "name": "eggs", "qty_4_serving": "1" }]),
+    )
+    .await;
+    let session = c
+        .post(
+            "/api/sessions",
+            json!({ "client_id": client, "serving_size": 4, "recipe_ids": [a, b, d] }),
+        )
+        .await;
+    assert_eq!(session.status, StatusCode::CREATED, "{}", session.body);
+    let id = session.body["id"].as_i64().unwrap();
+    let list = c.get(&format!("/api/sessions/{id}/grocery")).await;
+    assert_eq!(list.status, StatusCode::OK);
+    let total = |name: &str| {
+        list.body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|i| i["ingredient_name"] == name)
+            .map(|i| i["total_quantity"].as_str().unwrap().to_string())
+            .collect::<Vec<_>>()
+    };
+    // Soup gave no amount; the other dishes' amounts still count.
+    assert_eq!(total("salt"), vec!["to taste"]);
+    assert_eq!(total("limes"), vec!["3"]);
+    // "½ cup" is half a cup, and sums with Stew's cup.
+    assert_eq!(total("sugar"), vec!["1 1/2 cups"]);
+    // "a few" can't be summed: nothing is dropped.
+    assert_eq!(total("eggs"), vec!["2 + a few + 1"]);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
 async fn sessions_lifecycle(pool: PgPool) {
     let c = chef(&pool, "Session Kitchen").await;
     let (client, recipe, session) = basics(&c).await;
