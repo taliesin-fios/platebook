@@ -524,6 +524,12 @@ async fn verify(
         Ok(false) => return redirect("/login?error=link_already_used"),
         Err(_) => return redirect("/login?error=invalid_token"),
     }
+    // A password reset since the link was sent ends it, like every session.
+    match claims.revoked(&state.pool).await {
+        Ok(false) => {}
+        Ok(true) => return redirect("/login?error=expired"),
+        Err(_) => return redirect("/login?error=invalid_token"),
+    }
 
     let result: AppResult<Option<AccountRow>> = async {
         let mut conn = state.pool.acquire().await?;
@@ -596,6 +602,14 @@ async fn reset_inner(state: &AppState, body: JsonBody) -> AppResult<Response> {
             StatusCode::BAD_REQUEST,
             "TOKEN_USED",
             "That reset link was already used — request a new one.",
+        ));
+    }
+    // An older reset link, mailed before the password was last reset, is spent.
+    if claims.revoked(&state.pool).await? {
+        return Err(AppError::new(
+            StatusCode::BAD_REQUEST,
+            "TOKEN_EXPIRED",
+            "That reset link has expired — request a new one.",
         ));
     }
 
