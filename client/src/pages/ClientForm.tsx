@@ -119,7 +119,7 @@ function ContainerNoticeModal({ onClose }: { onClose: () => void }) {
             <p className="font-semibold text-amber-800 mb-1">💰 Container cost</p>
             <p className="text-amber-700 text-xs">
               If you charge for containers, lids and labels, add it to the session cost when you
-              book, and say so in your booking policy (Settings) so the client knows ahead of time.
+              book, and say so in your Booking Terms (Settings → Booking &amp; Payments) so the client knows ahead of time.
             </p>
           </div>
           <p className="text-xs text-gray-500">

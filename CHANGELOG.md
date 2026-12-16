@@ -23,7 +23,7 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 - **The client form no longer quotes a container fee.** The note shown when the chef supplies containers said every chef charges "$15–$25" for BPA-free glass; Platebook doesn't set prices or policies, so it now just says the chef brings containers and can add any charge to the session cost and booking policy. No migration.
-- **Settings accepts any default session length onboarding does.** Onboarding and the server allow 0.5–24 hours, but the Settings field only took 1–8, so a chef who chose 10 hours saw an invalid field. No migration.
+- **Settings and New Session accept any default session length onboarding does.** Onboarding and the server allow 0.5–24 hours, but the Settings and New Session fields only took 1–8, so a chef who chose 10 hours saw an invalid field. No migration.
 - **Clients can be deleted with a mouse or keyboard.** The client list offered Delete (and Edit) only behind a touch swipe; the client's page now has **Delete client**, with the same Undo. The swipe buttons are out of the tab order until swiped open. No migration.
 - **Deleting a client warns about sessions still booked.** Their sessions are kept, so one today or later stays on the calendar; the confirmation now says so, so it can be cancelled first. No migration.
 - **A household can't be saved with a negative number of people**, and a huge number no longer wraps around when stored (4294967295 became -1): `adults` and `children` must be 0–1000 and `serving_size` 1–1000 (`400` otherwise), the same bounds the booking form already used. No migration.
