@@ -235,7 +235,8 @@ It depends on what it was:
 
 - **A client:** right after you delete one, a message appears with an **Undo** button for a few seconds. Their past sessions and invoices are kept either way. If they still have a session booked, it stays on your calendar, so cancel it first if it's not happening.
 - **An inquiry:** it moves to the **Deleted** filter on the Inquiries page. Open it and tap **Restore**.
-- **A recipe or a session:** there's no Undo. Platebook asks first, so read the question. A session with an unpaid invoice can't be deleted until you void the invoice. A session with a paid invoice can't be deleted.
+- **A recipe:** right after you delete one, a message appears with an **Undo** button for a few seconds. A recipe used in a session can't be deleted; Platebook tells you why.
+- **A session:** there's no Undo. Platebook asks first, so read the question. A session with an unpaid invoice can't be deleted until you void the invoice. A session with a paid invoice can't be deleted.
 - **A paid or void invoice:** these can't be changed, by design. They're your records.
 
 **How do I get my data out?**
