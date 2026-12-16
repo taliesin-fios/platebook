@@ -2,6 +2,7 @@
 // Copyright (c) 2026 taliesin-fios. Platebook: https://github.com/taliesin-fios/platebook
 
 import { useState, useEffect, type ChangeEvent, type ReactNode } from 'react';
+import Modal from '../components/Modal';
 import { useNavigate, useParams } from 'react-router';
 import PageHeader from '../components/PageHeader';
 import { useToast } from '../components/Toast';
@@ -37,10 +38,11 @@ const Section = ({ title, open, onToggle, children }: { title: ReactNode; open: 
     <button
       className="w-full flex items-center justify-between text-left"
       onClick={onToggle}
+      aria-expanded={open}
       style={{ minHeight: 'auto' }}
     >
       <span className="font-display font-semibold text-green-dark">{title}</span>
-      <span className={`text-gray-400 transition-transform ${open ? 'rotate-180' : ''}`}>▾</span>
+      <span aria-hidden="true" className={`text-gray-400 transition-transform ${open ? 'rotate-180' : ''}`}>▾</span>
     </button>
     {open && <div className="mt-4 space-y-4">{children}</div>}
   </div>
@@ -51,20 +53,23 @@ interface ChipGroupProps {
   selected: string[];
   onChange: (next: string[]) => void;
   iconMap?: Record<string, string>;
+  /** Names the group for screen readers (the visible label above it). */
+  label: string;
 }
 
-const ChipGroup = ({ options, selected, onChange, iconMap }: ChipGroupProps) => (
-  <div className="flex flex-wrap gap-2">
+const ChipGroup = ({ options, selected, onChange, iconMap, label }: ChipGroupProps) => (
+  <div role="group" aria-label={label} className="flex flex-wrap gap-2">
     {options.map(o => {
       const active = selected.includes(o);
       return (
         <button
           key={o}
+          aria-pressed={active}
           onClick={() => onChange(active ? selected.filter(x => x !== o) : [...selected, o])}
           className={`chip ${active ? 'chip-active' : 'chip-inactive'}`}
           style={{ minHeight: '36px' }}
         >
-          {iconMap && iconMap[o] && <span className="mr-1">{iconMap[o]}</span>}
+          {iconMap && iconMap[o] && <span className="mr-1" aria-hidden="true">{iconMap[o]}</span>}
           {o}
         </button>
       );
@@ -72,11 +77,12 @@ const ChipGroup = ({ options, selected, onChange, iconMap }: ChipGroupProps) => 
   </div>
 );
 
-const Segmented = ({ options, value, onChange }: { options: string[]; value: string | null; onChange: (value: string) => void }) => (
-  <div className="flex rounded-xl overflow-hidden border border-gray-200">
+const Segmented = ({ options, value, onChange, label }: { options: string[]; value: string | null; onChange: (value: string) => void; label: string }) => (
+  <div role="group" aria-label={label} className="flex rounded-xl overflow-hidden border border-gray-200">
     {options.map(o => (
       <button
         key={o}
+        aria-pressed={value === o}
         onClick={() => onChange(o)}
         className={`flex-1 py-2.5 text-sm font-medium transition-colors ${
           value === o ? 'bg-navy text-white' : 'bg-white text-gray-600'
@@ -98,14 +104,13 @@ const Label = ({ children, required, htmlFor }: { children: ReactNode; required?
 // Container notice modal — shown when chef provides containers
 function ContainerNoticeModal({ onClose }: { onClose: () => void }) {
   return (
-    <div className="overlay" onClick={onClose}>
-      <div className="modal" onClick={e => e.stopPropagation()}>
+    <Modal onClose={onClose} labelledBy="container-notice-title">
         <div className="flex items-start gap-3 mb-4">
-          <span className="text-2xl">📦</span>
+          <span className="text-2xl" aria-hidden="true">📦</span>
           <div>
-            <h3 className="font-display font-bold text-green-dark text-lg leading-tight">
+            <h2 id="container-notice-title" className="font-display font-bold text-green-dark text-lg leading-tight">
               Chef-Provided Containers
-            </h3>
+            </h2>
             <p className="text-xs text-gray-500 mt-0.5">What this means for your session</p>
           </div>
         </div>
@@ -134,8 +139,7 @@ function ContainerNoticeModal({ onClose }: { onClose: () => void }) {
         >
           Got it
         </button>
-      </div>
-    </div>
+    </Modal>
   );
 }
 
@@ -311,7 +315,7 @@ export default function ClientForm() {
           </div>
           <div>
             <Label>Household Type</Label>
-            <Segmented
+            <Segmented label="Household Type"
               options={['Individual', 'Couple', 'Small Family', 'Large Family']}
               value={form.household_type}
               onChange={v => set('household_type', v)}
@@ -357,17 +361,17 @@ export default function ClientForm() {
         <Section title="B — Dietary Profile" open={sections.B} onToggle={() => toggle('B')}>
           <div>
             <Label>Allergens</Label>
-            <ChipGroup options={ALLERGENS_LIST} selected={form.allergens}
+            <ChipGroup label="Allergens" options={ALLERGENS_LIST} selected={form.allergens}
               onChange={v => set('allergens', v)} iconMap={ALLERGEN_ICONS} />
           </div>
           <div>
             <Label>Dietary Style</Label>
-            <ChipGroup options={DIETARY_STYLES} selected={form.dietary_styles}
+            <ChipGroup label="Dietary Style" options={DIETARY_STYLES} selected={form.dietary_styles}
               onChange={v => set('dietary_styles', v)} />
           </div>
           <div>
             <Label>Proteins They Like</Label>
-            <ChipGroup options={PROTEINS} selected={form.liked_proteins}
+            <ChipGroup label="Proteins They Like" options={PROTEINS} selected={form.liked_proteins}
               onChange={v => set('liked_proteins', v)} />
           </div>
           <div>
@@ -378,7 +382,7 @@ export default function ClientForm() {
           </div>
           <div>
             <Label>Spice Tolerance</Label>
-            <Segmented
+            <Segmented label="Spice Tolerance"
               options={['Mild', 'Medium', 'Bold', 'No Preference']}
               value={form.spice_tolerance}
               onChange={v => set('spice_tolerance', v)}
@@ -395,24 +399,24 @@ export default function ClientForm() {
         <Section title="C — Kitchen Info" open={sections.C} onToggle={() => toggle('C')}>
           <div>
             <Label>Oven Available</Label>
-            <Segmented options={['Yes', 'No']}
+            <Segmented label="Oven Available" options={['Yes', 'No']}
               value={form.oven_available == null ? null : form.oven_available ? 'Yes' : 'No'}
               onChange={v => set('oven_available', v === 'Yes' ? 1 : 0)} />
           </div>
           <div>
             <Label>Stovetop Type</Label>
-            <Segmented options={['Gas', 'Electric', 'Induction']}
+            <Segmented label="Stovetop Type" options={['Gas', 'Electric', 'Induction']}
               value={form.stovetop_type}
               onChange={v => set('stovetop_type', v)} />
           </div>
           <div>
             <Label>Equipment Available</Label>
-            <ChipGroup options={EQUIPMENT_OPTIONS} selected={form.equipment}
+            <ChipGroup label="Equipment Available" options={EQUIPMENT_OPTIONS} selected={form.equipment}
               onChange={v => set('equipment', v)} />
           </div>
           <div>
             <Label>Client Provides Containers</Label>
-            <Segmented
+            <Segmented label="Client Provides Containers"
               options={['Yes', 'No']}
               value={form.client_containers == null ? null : form.client_containers ? 'Yes' : 'No'}
               onChange={handleContainerChange}
@@ -453,7 +457,7 @@ export default function ClientForm() {
           </div>
           <div>
             <Label>Grocery Purchasing</Label>
-            <Segmented
+            <Segmented label="Grocery Purchasing"
               options={['Chef shops', 'Client shops', 'Split']}
               value={form.grocery_handling}
               onChange={v => set('grocery_handling', v)}

@@ -112,6 +112,7 @@ export default function Recipes() {
           {CATEGORY_TABS.map(t => (
             <button
               key={t}
+              aria-pressed={catTab === t}
               onClick={() => setCatTab(t)}
               className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${
                 catTab === t ? 'bg-navy text-white border-navy' : 'bg-white text-gray-600 border-gray-200'
@@ -125,6 +126,7 @@ export default function Recipes() {
           {SESSION_FIT_TABS.slice(1).map(t => (
             <button
               key={t}
+              aria-pressed={fitTab === t}
               onClick={() => setFitTab(prev => prev === t ? 'All' : t)}
               className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${
                 fitTab === t

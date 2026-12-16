@@ -2,6 +2,7 @@
 // Copyright (c) 2026 taliesin-fios. Platebook: https://github.com/taliesin-fios/platebook
 
 import { useState, useEffect, useCallback } from 'react';
+import Modal from '../components/Modal';
 import { useNavigate } from 'react-router';
 import PageHeader from '../components/PageHeader';
 import ConfirmModal from '../components/ConfirmModal';
@@ -79,15 +80,11 @@ function TemplateEditModal({ template, onSave, onClose }: TemplateEditModalProps
   }, {});
 
   return (
-    <div className="overlay" onClick={onClose}>
-      <div
-        className="modal"
-        style={{ maxHeight: '88dvh', display: 'flex', flexDirection: 'column' }}
-        onClick={e => e.stopPropagation()}
-      >
+    <Modal onClose={onClose} labelledBy="template-editor-title"
+      style={{ maxHeight: '88dvh', display: 'flex', flexDirection: 'column' }}>
         {/* Header */}
         <div className="flex items-center justify-between mb-4 shrink-0">
-          <h3 className="font-display font-bold text-green-dark text-lg">Edit Template</h3>
+          <h2 id="template-editor-title" className="font-display font-bold text-green-dark text-lg">Edit Template</h2>
           <button aria-label="Close"
             onClick={onClose}
             className="text-gray-400 hover:text-gray-600 text-xl leading-none"
@@ -199,8 +196,7 @@ function TemplateEditModal({ template, onSave, onClose }: TemplateEditModalProps
             {saving ? 'Saving…' : 'Save'}
           </button>
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }
 

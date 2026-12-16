@@ -144,14 +144,15 @@ export default function Planner() {
         back="/"
         action={
           <div className="flex items-center gap-1.5">
-            <span className="text-white text-xs opacity-80">Serves</span>
+            <span className="text-white text-xs">Serves</span>
             <button aria-label="Fewer servings"
               onClick={() => { const v = Math.max(1, servingSize - 1); setServingSize(v); setServingInput(String(v)); }}
-              className="w-6 h-6 rounded-full bg-white/20 text-white text-sm font-bold flex items-center justify-center"
+              className="w-6 h-6 rounded-full bg-black/20 text-white text-sm font-bold flex items-center justify-center"
               style={{ minHeight: 'auto' }}
             >−</button>
             <input
               type="number"
+              aria-label="Servings"
               min="1" max="200"
               value={servingInput}
               onChange={e => {
@@ -170,7 +171,7 @@ export default function Planner() {
             />
             <button aria-label="More servings"
               onClick={() => { const v = servingSize + 1; setServingSize(v); setServingInput(String(v)); }}
-              className="w-6 h-6 rounded-full bg-white/20 text-white text-sm font-bold flex items-center justify-center"
+              className="w-6 h-6 rounded-full bg-black/20 text-white text-sm font-bold flex items-center justify-center"
               style={{ minHeight: 'auto' }}
             >+</button>
           </div>
@@ -207,6 +208,7 @@ export default function Planner() {
           <div className="px-4 pt-3 pb-2 bg-white border-b border-gray-100 sticky top-[49px] z-10">
             <input
               type="text"
+              aria-label="Search recipes"
               placeholder="Search recipes..."
               value={search}
               onChange={e => setSearch(e.target.value)}
@@ -216,6 +218,7 @@ export default function Planner() {
               {CATEGORIES.map(c => (
                 <button
                   key={c}
+                  aria-pressed={category === c}
                   onClick={() => setCategory(c)}
                   className={`shrink-0 px-3 py-1 rounded-full text-xs font-medium border transition-colors ${
                     category === c
@@ -299,11 +302,11 @@ export default function Planner() {
                         <div className="font-semibold text-navy text-sm leading-snug">{r.name}</div>
                         <div className="flex flex-wrap items-center gap-1.5 mt-1">
                           <span className="text-xs text-gray-500">{r.category}</span>
-                          <span className="text-gray-300 text-xs">·</span>
+                          <span className="text-gray-300 text-xs" aria-hidden="true">·</span>
                           <span className={`text-xs font-medium ${r.session_fit === 'Session-Friendly' ? 'text-green-dark' : 'text-amber-600'}`}>
                             {r.session_fit === 'Session-Friendly' ? '✓ Session-Friendly' : '⏱ Long-Cook'}
                           </span>
-                          <span className="text-gray-300 text-xs">·</span>
+                          <span className="text-gray-300 text-xs" aria-hidden="true">·</span>
                           <span className="text-xs text-gray-500">{(r.prep_time_min || 0) + (r.cook_time_min || 0)} min</span>
                         </div>
                       </div>

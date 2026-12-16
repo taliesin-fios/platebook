@@ -128,14 +128,14 @@ export default function ClientDetail() {
           <div className="flex items-center gap-2">
             <button
               onClick={() => navigate(`/sessions/new?client_id=${id}`)}
-              className="text-white text-sm font-medium bg-white/20 px-3 py-1 rounded-lg"
+              className="text-white text-sm font-medium bg-black/20 px-3 py-1 rounded-lg"
               style={{ minHeight: 'auto' }}
             >
               + Session
             </button>
             <button
               onClick={() => navigate(`/invoices/new?client_id=${id}`)}
-              className="text-white text-sm font-medium bg-white/20 px-3 py-1 rounded-lg"
+              className="text-white text-sm font-medium bg-black/20 px-3 py-1 rounded-lg"
               style={{ minHeight: 'auto' }}
             >
               🧾 Invoice

@@ -6,6 +6,7 @@
  * Route: /intake  (chef/admin only — inside the main app)
  */
 import { useState, useEffect, type ReactNode } from 'react';
+import Modal from '../components/Modal';
 import { useNavigate } from 'react-router';
 import { fmtUtcTimestamp } from '../utils/dateUtils';
 import { mailtoHref, telHref } from '../utils/contactLinks';
@@ -88,7 +89,7 @@ function IntakeCard({ intake, onSelect }: { intake: Intake; onSelect: (intake: I
           <span className="text-gray-400">🗑 Deleted {fmtUtcTimestamp(intake.deleted_at, 'MMM d', intake.deleted_at)}</span>
         )}
       </div>
-      <p className="text-xs text-gray-300 mt-2">
+      <p className="text-xs text-gray-400 mt-2">
         {fmtUtcTimestamp(intake.created_at, 'MMM d, yyyy', intake.created_at)}
       </p>
     </div>
@@ -286,11 +287,10 @@ export function IntakeDetail({ intake: initialIntake, onClose, onStatusChange, o
   ) : null;
 
   return (
-    <div className="overlay" onClick={onClose}>
-      <div className="modal" onClick={e => e.stopPropagation()}>
+    <Modal onClose={onClose} labelledBy="intake-detail-title">
         <div className="flex items-start justify-between mb-4">
           <div>
-            <h2 className="font-display font-bold text-green-dark text-lg">{intake.name}</h2>
+            <h2 id="intake-detail-title" className="font-display font-bold text-green-dark text-lg">{intake.name}</h2>
             <p className="text-xs text-gray-400">
               {mailtoHref(intake.email)
                 ? <a href={mailtoHref(intake.email) ?? undefined} className="underline text-navy">{intake.email}</a>
@@ -601,8 +601,7 @@ export function IntakeDetail({ intake: initialIntake, onClose, onStatusChange, o
           </div>
           )}
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }
 
@@ -659,7 +658,7 @@ export default function IntakeAdmin() {
       <PageHeader
         title="Inquiries"
         action={
-          <span className="text-xs text-white opacity-70">
+          <span className="text-xs text-white">
             {intakes.length} total
           </span>
         }
@@ -683,6 +682,7 @@ export default function IntakeAdmin() {
           {[{ value: '', label: 'All' }, ...ALL_STATUSES.map(s => ({ value: s, label: STATUS_LABELS[s].label })), { value: 'deleted', label: 'Deleted' }].map(f => (
             <button
               key={f.value}
+              aria-pressed={filterStatus === f.value}
               onClick={() => setFilter(f.value)}
               className={`chip shrink-0 ${filterStatus === f.value ? 'chip-active' : 'chip-inactive'}`}
               style={{ minHeight: '36px' }}

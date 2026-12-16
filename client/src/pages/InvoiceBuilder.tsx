@@ -620,6 +620,7 @@ export default function InvoiceBuilder() {
             {form.line_items.map((li, idx) => (
               <div key={li._key} className="grid gap-x-2 gap-y-1 mb-3 items-start grid-cols-[52px_minmax(0,1fr)_minmax(0,1fr)_32px] @md:grid-cols-[minmax(0,1fr)_52px_80px_80px_32px]">
                 <textarea
+                  aria-label={`Line ${idx + 1} description`}
                   value={li.description}
                   onChange={e => updateLine(li._key, 'description', e.target.value)}
                   rows={2}
@@ -628,6 +629,7 @@ export default function InvoiceBuilder() {
                 />
                 <input
                   type="number"
+                  aria-label={`Line ${idx + 1} quantity`}
                   value={li.quantity}
                   min="0"
                   step="0.5"
@@ -636,6 +638,7 @@ export default function InvoiceBuilder() {
                 />
                 <input
                   type="number"
+                  aria-label={`Line ${idx + 1} price`}
                   value={li.unit_price}
                   min="0"
                   step="0.01"
@@ -645,9 +648,9 @@ export default function InvoiceBuilder() {
                 <div className="input-field text-sm text-right px-2 flex items-center justify-end text-navy font-medium bg-warm-white">
                   {fmt$(li.amount)}
                 </div>
-                <button aria-label="Remove line"
+                <button aria-label={`Remove line ${idx + 1}`}
                   onClick={() => removeLine(li._key)}
-                  className="text-gray-300 hover:text-red-400 transition-colors text-lg leading-none mt-2"
+                  className="text-gray-400 hover:text-red-400 transition-colors text-lg leading-none mt-2"
                   title="Remove line"
                 >
                   ×
@@ -701,6 +704,7 @@ export default function InvoiceBuilder() {
                   <span>Tax</span>
                   <input
                     type="number"
+                    aria-label="Tax rate (%)"
                     value={form.tax_rate}
                     min="0"
                     max="100"
