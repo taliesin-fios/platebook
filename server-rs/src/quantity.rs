@@ -217,6 +217,12 @@ fn number_value(s: &str) -> Option<f64> {
     (den != 0.0).then(|| whole + num / den)
 }
 
+/// A value a chef could have meant: finite (a 400-digit amount is text,
+/// not `inf` or `NaN`).
+fn finite(v: Option<f64>) -> Option<f64> {
+    v.filter(|v| v.is_finite())
+}
+
 /// "1½ cups" → `Single(1.5, "cups")`, "2-3 cloves" → `Range(2, 3, "cloves")`.
 /// `None` for anything that isn't cleanly a number and a unit: text
 /// ("a handful"), a zero denominator ("1/0 cup"), or a "unit" that starts
@@ -230,14 +236,13 @@ pub fn parse_amount(raw: &str) -> Option<Amount> {
         (!unit.starts_with(['-', '–', '—', '/'])).then(|| unit.to_string())
     };
     if let Some(c) = RANGE.captures(s) {
-        return Some(Amount::Range(
-            number_value(&c[1])?,
-            number_value(&c[2])?,
-            clean(&c[3])?,
-        ));
+        // A range must run upwards from above zero ("0-1 tsp" or "1-½ cup"
+        // would scale to nonsense); anything else is shown as written.
+        let (lo, hi) = (finite(number_value(&c[1]))?, finite(number_value(&c[2]))?);
+        return (lo > 0.0 && lo <= hi).then(|| clean(&c[3]).map(|u| Amount::Range(lo, hi, u)))?;
     }
     let c = SINGLE.captures(s)?;
-    Some(Amount::Single(number_value(&c[1])?, clean(&c[2])?))
+    Some(Amount::Single(finite(number_value(&c[1]))?, clean(&c[2])?))
 }
 
 pub(crate) fn js_round(x: f64) -> f64 {
@@ -369,6 +374,13 @@ mod tests {
     fn parses_amounts_and_ranges() {
         use Amount::*;
         let p = parse_amount;
+        // Not a sensible amount: shown as written.
+        let huge = "9".repeat(400);
+        assert_eq!(p(&format!("{huge} cup")), None);
+        assert_eq!(p(&format!("{huge}/{huge} cup")), None);
+        assert_eq!(p("0-1 tsp"), None);
+        assert_eq!(p("1-½ cup"), None);
+        assert_eq!(p("2-2 cups"), Some(Range(2.0, 2.0, "cups".into())));
         assert_eq!(p("1 1/2 cups"), Some(Single(1.5, "cups".into())));
         assert_eq!(p("½ cup"), Some(Single(0.5, "cup".into())));
         assert_eq!(p("¹\u{2044}₂ cup"), Some(Single(0.5, "cup".into())));
