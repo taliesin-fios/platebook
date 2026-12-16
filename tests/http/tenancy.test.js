@@ -86,6 +86,12 @@ describe('account B cannot modify account A records', () => {
     assert.equal((await b.post(`/api/clients/${removed.body.id}/restore`)).status, 404);
     assert.equal((await a.get(`/api/clients/${removed.body.id}`)).status, 404, 'still removed for A');
   });
+  test('restore a removed recipe', async () => {
+    const removed = await a.post('/api/recipes').send({ name: 'Alpha Removed Recipe' });
+    assert.equal((await a.delete(`/api/recipes/${removed.body.id}`)).status, 200);
+    assert.equal((await b.post(`/api/recipes/${removed.body.id}/restore`)).status, 404);
+    assert.equal((await a.post(`/api/recipes/${removed.body.id}/restore`)).status, 200, 'A can restore it');
+  });
   test('update recipe', async () => {
     assert.equal((await b.put(`/api/recipes/${ids.recipe}`).send({ name: 'Hacked' })).status, 404);
   });

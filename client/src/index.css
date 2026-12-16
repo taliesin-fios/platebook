@@ -6,10 +6,12 @@
 /* Theme tokens (formerly tailwind.config.js) */
 @theme {
   /* Fresh Harvest palette, mapped to existing class names for zero disruption */
-  --color-navy:        #5E7F57; /* Herb Green   (primary header / main buttons) */
-  --color-navy-mid:    #C56A4A; /* Terracotta   (secondary actions) */
+  /* Herb Green and Terracotta are a shade deeper than the original palette so
+     white text on them, and they as text on ivory or sage, reach WCAG AA (4.5:1). */
+  --color-navy:        #557550; /* Herb Green   (primary header / main buttons) */
+  --color-navy-mid:    #A9563A; /* Terracotta   (secondary actions) */
   --color-green-dark:  #3A5C32; /* Deep Herb    (section headers / active links) */
-  --color-green-mid:   #5E7F57; /* Herb Green   (active states) */
+  --color-green-mid:   #557550; /* Herb Green   (active states) */
   --color-green-light: #EEF3EA; /* Pale Sage    (light background chips) */
   --color-blue-light:  #EEF3EA; /* Pale Sage    (light highlight areas) */
   --color-warm-white:  #FBF8F1; /* Ivory        (page background) */
@@ -19,13 +21,23 @@
   --color-amber:       #D8A13C; /* Golden Honey (warnings / accent) */
   --color-danger:      #A94442; /* Berry Red    (errors / destructive) */
   /* Additive aliases (usable in new code) */
-  --color-herb:        #5E7F57;
-  --color-terracotta:  #C56A4A;
+  --color-herb:        #557550;
+  --color-terracotta:  #A9563A;
   --color-honey:       #D8A13C;
   --color-ivory:       #FBF8F1;
   --color-sage:        #EEF3EA;
   --color-olive:       #28302A;
   --color-berry:       #A94442;
+
+  /* Secondary text. Tailwind's gray-400 and gray-500 fall below WCAG AA (4.5:1)
+     as small text on white, ivory, gray-100 and sage; these keep their order
+     (400 lighter than 500, both lighter than gray-600) and pass on all four:
+     400 is 4.6:1 or more, 500 is 6:1 or more. */
+  --color-gray-400:    #656D7A;
+  --color-gray-500:    #545C6A;
+  /* Placeholder text: lighter than typed text so an empty field doesn't look
+     filled, still 4.5:1 or more on white and ivory (fields are white). */
+  --color-placeholder: #6B7280;
 
   --font-display: "Playfair Display", Georgia, serif;
   --font-sans:    "DM Sans", system-ui, sans-serif;
@@ -51,7 +63,7 @@
 
   input::placeholder,
   textarea::placeholder {
-    color: var(--color-gray-400);
+    color: var(--color-placeholder);
   }
 
   button:not(:disabled),
@@ -62,10 +74,10 @@
 
 :root {
   /* Fresh Harvest palette */
-  --navy:        #5E7F57; /* Herb Green   — primary header/buttons  */
-  --navy-mid:    #C56A4A; /* Terracotta   — secondary actions        */
+  --navy:        #557550; /* Herb Green   — primary header/buttons  */
+  --navy-mid:    #A9563A; /* Terracotta   — secondary actions        */
   --green-dark:  #3A5C32; /* Deep Herb    — section headers          */
-  --green-mid:   #5E7F57; /* Herb Green   — active states            */
+  --green-mid:   #557550; /* Herb Green   — active states            */
   --green-light: #EEF3EA; /* Pale Sage    — chip/tag backgrounds     */
   --blue-light:  #EEF3EA; /* Pale Sage    — highlight areas          */
   --warm-white:  #FBF8F1; /* Ivory        — page background          */
@@ -142,7 +154,7 @@
   display: flex;
   justify-content: center;
   padding: 8px;
-  color: #6b7280;
+  color: var(--color-gray-500);
   font-size: 13px;
 }
 
@@ -323,12 +335,12 @@
 }
 
 .bottom-nav-item.active {
-  color: var(--green-mid);
-  border-top: 2px solid var(--green-mid);
+  color: var(--green-dark);
+  border-top: 2px solid var(--green-dark);
 }
 
 .bottom-nav-item.inactive {
-  color: #9CA3AF;
+  color: var(--color-gray-400);
 }
 
 /* Page layout */
@@ -456,7 +468,7 @@
 
   .side-nav-brand-sub {
     font-size: 11px;
-    color: #9CA3AF;
+    color: var(--color-gray-500);
     font-weight: 500;
     letter-spacing: 0.03em;
   }
@@ -496,7 +508,7 @@
   }
 
   .side-nav-item-inactive {
-    color: #6B7280;
+    color: var(--color-gray-500);
   }
 
   .side-nav-item-inactive:hover {
@@ -655,3 +667,16 @@
   color: white;
 }
 
+/*
+  iOS Safari zooms into any field whose text is under 16px when it gets focus.
+  Zoom is allowed (WCAG 1.4.4), so on phones and touch screens every text
+  field is 16px. Unlayered and !important: it must beat text-xs / text-sm on
+  the fields themselves.
+*/
+@media (max-width: 639px), (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}

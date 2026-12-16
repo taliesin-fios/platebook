@@ -284,6 +284,27 @@ async fn b_gets_404_for_every_id_of_a(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
+async fn b_cannot_restore_a_removed_recipe_of_a(pool: PgPool) {
+    let (a, b, i) = two_chefs(&pool).await;
+    let spare = a
+        .post("/api/recipes", json!({ "name": "Alpha Spare" }))
+        .await;
+    let recipe = format!("/api/recipes/{}", spare.body["id"]);
+    assert_eq!(a.delete(&recipe).await.status, StatusCode::OK);
+    let res = b.post(&format!("{recipe}/restore"), json!({})).await;
+    assert_eq!(res.status, StatusCode::NOT_FOUND, "{}", res.body);
+    // B's own restore path never reaches A's live recipe either.
+    let live = b
+        .post(&format!("/api/recipes/{}/restore", i.recipe), json!({}))
+        .await;
+    assert_eq!(live.status, StatusCode::NOT_FOUND, "{}", live.body);
+    // Still removed for A, and A can restore it.
+    let own = a.post(&format!("{recipe}/restore"), json!({})).await;
+    assert_eq!(own.status, StatusCode::OK, "{}", own.body);
+    assert_eq!(a.get(&recipe).await.status, StatusCode::OK);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
 async fn b_cannot_restore_a_removed_client_of_a(pool: PgPool) {
     let (a, b, i) = two_chefs(&pool).await;
     let client = format!("/api/clients/{}", i.client);

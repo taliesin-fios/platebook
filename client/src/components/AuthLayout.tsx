@@ -18,7 +18,7 @@ interface AuthLayoutProps {
 
 export default function AuthLayout({ title, subtitle, children, footer }: AuthLayoutProps) {
   return (
-    <div className="min-h-dvh bg-ivory flex items-center justify-center px-4 py-8 font-sans">
+    <main className="min-h-dvh bg-ivory flex items-center justify-center px-4 py-8 font-sans">
       <div className="w-full max-w-md">
         <Link to="/welcome" className="block text-center mb-8 no-underline">
           <div className="font-display text-3xl font-bold text-green-dark leading-tight">🍳 {APP_NAME}</div>
@@ -33,7 +33,7 @@ export default function AuthLayout({ title, subtitle, children, footer }: AuthLa
 
         {footer && <div className="text-center text-sm text-gray-500 mt-5">{footer}</div>}
       </div>
-    </div>
+    </main>
   );
 }
 

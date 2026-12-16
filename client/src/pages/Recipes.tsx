@@ -7,7 +7,7 @@ import PageHeader from '../components/PageHeader';
 import ConfirmModal from '../components/ConfirmModal';
 import { SkeletonList } from '../components/Skeleton';
 import { useToast } from '../components/Toast';
-import { apiCall } from '../hooks/useApi';
+import { apiCall, errorMessage } from '../hooks/useApi';
 import { StarDisplay as SD } from '../components/StarRating';
 import type { Recipe } from '../types';
 import { pressable } from '../utils/keyboardActivate';
@@ -65,12 +65,22 @@ export default function Recipes() {
 
   const handleDelete = async () => {
     if (!deleteTarget) return;
+    const removed = deleteTarget;
     try {
-      await apiCall(`/api/recipes/${deleteTarget.id}`, 'DELETE');
-      setRecipes(prev => prev.filter(r => r.id !== deleteTarget.id));
-      show('Recipe removed', 'info');
-    } catch {
-      show('Could not delete recipe', 'error');
+      await apiCall(`/api/recipes/${removed.id}`, 'DELETE');
+      setRecipes(prev => prev.filter(r => r.id !== removed.id));
+      show(`${removed.name} deleted`, 'info', 6000, async () => {
+        try {
+          await apiCall(`/api/recipes/${removed.id}/restore`, 'POST');
+          load();
+          show(`${removed.name} restored`, 'success');
+        } catch {
+          show('Could not restore recipe', 'error');
+        }
+      });
+    } catch (err) {
+      // e.g. "This recipe is used in 2 sessions and cannot be deleted…"
+      show(errorMessage(err) || 'Could not delete recipe', 'error', 6000);
     }
     setDeleteTarget(null);
     setSwipedId(null);
@@ -102,6 +112,7 @@ export default function Recipes() {
           {CATEGORY_TABS.map(t => (
             <button
               key={t}
+              aria-pressed={catTab === t}
               onClick={() => setCatTab(t)}
               className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${
                 catTab === t ? 'bg-navy text-white border-navy' : 'bg-white text-gray-600 border-gray-200'
@@ -115,6 +126,7 @@ export default function Recipes() {
           {SESSION_FIT_TABS.slice(1).map(t => (
             <button
               key={t}
+              aria-pressed={fitTab === t}
               onClick={() => setFitTab(prev => prev === t ? 'All' : t)}
               className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${
                 fitTab === t
@@ -142,8 +154,11 @@ export default function Recipes() {
             onTouchStart={e => handleSwipeStart(r.id, e)}
             onTouchEnd={e => handleSwipeEnd(r.id, e)}
           >
-            <div className="absolute right-0 top-0 bottom-0 flex items-center gap-2 pr-2 bg-gray-50">
+            {/* Out of the tab order until swiped open: keyboard users use the recipe page. */}
+            <div className="absolute right-0 top-0 bottom-0 flex items-center gap-2 pr-2 bg-gray-50"
+              aria-hidden={swipedId !== r.id}>
               <button
+                tabIndex={swipedId === r.id ? 0 : -1}
                 onClick={() => { navigate(`/recipes/${r.id}/edit`); setSwipedId(null); }}
                 className="px-3 py-2 bg-navy-mid text-white rounded-lg text-sm font-medium"
                 style={{ minHeight: '44px' }}
@@ -151,6 +166,7 @@ export default function Recipes() {
                 Edit
               </button>
               <button
+                tabIndex={swipedId === r.id ? 0 : -1}
                 onClick={() => setDeleteTarget(r)}
                 className="px-3 py-2 bg-danger text-white rounded-lg text-sm font-medium"
                 style={{ minHeight: '44px' }}

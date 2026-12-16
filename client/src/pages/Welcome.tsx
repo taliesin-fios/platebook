@@ -39,6 +39,7 @@ export default function Welcome() {
         <Link to="/login" className="text-sm font-semibold text-green-dark hover:underline">Sign in</Link>
       </header>
 
+      <main>
       {/* Hero */}
       <section className="max-w-3xl mx-auto px-4 pt-8 pb-12 text-center">
         <h1 className="font-display text-3xl sm:text-5xl font-bold leading-tight text-olive">
@@ -118,6 +119,7 @@ export default function Welcome() {
           </div>
         </div>
       </section>
+      </main>
 
       <footer className="text-center text-xs text-gray-400 py-6 px-4">
         <div className="flex flex-wrap justify-center gap-x-5 gap-y-2 mb-3">

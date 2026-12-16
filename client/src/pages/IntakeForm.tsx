@@ -66,6 +66,11 @@ const Label = ({ children, required, htmlFor }: { children: ReactNode; required?
   </label>
 );
 
+// Names a group of toggle buttons (the buttons are the controls, so no <label>).
+const GroupLabel = ({ children, id }: { children: ReactNode; id: string }) => (
+  <div id={id} className="block text-sm font-medium mb-1" style={{ color: '#28302A' }}>{children}</div>
+);
+
 const Input = ({ error, ...props }: InputHTMLAttributes<HTMLInputElement> & { error?: string }) => (
   <input
     {...props}
@@ -93,7 +98,7 @@ const ChipGroup = ({ options, selected, onChange }: { options: string[]; selecte
               ? 'border-transparent text-white'
               : 'border-gray-200 bg-white text-gray-600 hover:border-gray-400'
           }`}
-          style={active ? { background: '#5E7F57', borderColor: '#5E7F57' } : {}}
+          style={active ? { background: 'var(--color-navy)', borderColor: 'var(--color-navy)' } : {}}
         >
           {o}
         </button>
@@ -106,7 +111,7 @@ const Section = ({ number, title, children }: { number: ReactNode; title: ReactN
   <div className="mb-8">
     <div className="flex items-center gap-3 mb-4">
       <div className="w-7 h-7 rounded-full flex items-center justify-center text-white text-xs font-bold shrink-0"
-        style={{ background: '#5E7F57' }}>
+        style={{ background: 'var(--color-navy)' }}>
         {number}
       </div>
       <h2 className="font-semibold text-lg" style={{ color: '#28302A' }}>{title}</h2>
@@ -133,7 +138,7 @@ const DepositPanel = ({ amount, status, online, methods, notice, paying, error, 
 }) => {
   const settled = status === 'paid' || status === 'paid_offline';
   return (
-    <div className="rounded-2xl p-5 mb-6 border" style={{ background: '#EEF3EA', borderColor: '#5E7F57' }}>
+    <div className="rounded-2xl p-5 mb-6 border" style={{ background: '#EEF3EA', borderColor: 'var(--color-navy)' }}>
       <h2 className="font-semibold mb-1" style={{ color: '#3A5C32' }}>Booking Deposit</h2>
       {settled ? (
         <p className="text-sm" style={{ color: '#3A5C32' }}>✓ Your ${amount} deposit is paid. Thank you!</p>
@@ -149,7 +154,7 @@ const DepositPanel = ({ amount, status, online, methods, notice, paying, error, 
           {online && !notice?.hidePay && (
             <button type="button" onClick={onPay} disabled={paying}
               className="mt-3 w-full py-3 rounded-xl text-white font-semibold text-sm disabled:opacity-60"
-              style={{ background: '#5E7F57' }}>
+              style={{ background: 'var(--color-navy)' }}>
               {paying ? 'Opening secure checkout…' : `Pay $${amount} deposit →`}
             </button>
           )}
@@ -384,16 +389,16 @@ export default function IntakeForm() {
   // ── Loading state (edit mode) ────────────────────────────────────────────────
   if (step === 'loading') {
     return (
-      <div className="min-h-screen flex items-center justify-center" style={{ background: '#FBF8F1' }}>
-        <p style={{ color: '#9CA3AF', fontSize: '14px' }}>Loading your booking request…</p>
-      </div>
+      <main className="min-h-screen flex items-center justify-center" style={{ background: '#FBF8F1' }}>
+        <p style={{ color: 'var(--color-gray-500)', fontSize: '14px' }}>Loading your booking request…</p>
+      </main>
     );
   }
 
   // ── Error state (bad/expired edit link) ────────────────────────────────────
   if (step === 'error') {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center px-6 py-12"
+      <main className="min-h-screen flex flex-col items-center justify-center px-6 py-12"
         style={{ background: '#FBF8F1' }}>
         <div className="max-w-md w-full text-center">
           <div className="text-5xl mb-4">🔒</div>
@@ -403,17 +408,17 @@ export default function IntakeForm() {
           <p className="text-gray-600 text-sm mb-6">{errors._global || 'This link may be invalid or expired.'}</p>
           {isEditMode && profile?.slug && (
             <a href={`/book/${profile.slug}`} className="inline-block px-6 py-3 rounded-xl text-white font-semibold text-sm"
-              style={{ background: '#5E7F57' }}>Submit a New Request →</a>
+              style={{ background: 'var(--color-navy)' }}>Submit a New Request →</a>
           )}
         </div>
-      </div>
+      </main>
     );
   }
 
   // ── Success screen ──────────────────────────────────────────────────────────
   if (step === 'success' && result) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center px-6 py-12"
+      <main className="min-h-screen flex flex-col items-center justify-center px-6 py-12"
         style={{ background: '#FBF8F1' }}>
         <div className="max-w-md w-full">
           <div className="text-center mb-8">
@@ -444,13 +449,13 @@ export default function IntakeForm() {
           </p>
           <PoweredBy className="mt-8" />
         </div>
-      </div>
+      </main>
     );
   }
 
   // ── Form ─────────────────────────────────────────────────────────────────────
   return (
-    <div className="min-h-screen px-4 py-8" style={{ background: '#FBF8F1', color: '#28302A' }}>
+    <main className="min-h-screen px-4 py-8" style={{ background: '#FBF8F1', color: '#28302A' }}>
       <div className="max-w-lg mx-auto">
 
         {/* Header */}
@@ -516,8 +521,8 @@ export default function IntakeForm() {
 
           {/* 2 — Household */}
           <Section number="2" title="Household">
-            <div>
-              <Label>Household Type</Label>
+            <div role="group" aria-labelledby="intake-group-household-type">
+              <GroupLabel id="intake-group-household-type">Household Type</GroupLabel>
               <div className="flex gap-2 flex-wrap">
                 {['Individual','Couple','Small Family','Large Family'].map(t => (
                   <button key={t} type="button"
@@ -525,7 +530,7 @@ export default function IntakeForm() {
                     onClick={() => set('household_type', form.household_type === t ? '' : t)}
                     className="px-3 py-2 rounded-xl text-sm font-medium border transition-colors"
                     style={form.household_type === t
-                      ? { background: '#5E7F57', color: 'white', borderColor: '#5E7F57' }
+                      ? { background: 'var(--color-navy)', color: 'white', borderColor: 'var(--color-navy)' }
                       : { background: 'white', borderColor: '#D1D5DB', color: '#374151' }}
                   >{t}</button>
                 ))}
@@ -544,8 +549,8 @@ export default function IntakeForm() {
               </div>
             </div>
             <div>
-              <Label>Preferred Serving Size</Label>
-              <select value={form.preferred_serving_size}
+              <Label htmlFor="intake-preferred-serving-size">Preferred Serving Size</Label>
+              <select id="intake-preferred-serving-size" value={form.preferred_serving_size}
                 onChange={e => set('preferred_serving_size', countOrBlank(e.target.value))}
                 className="w-full px-4 py-3 rounded-xl border border-gray-200 text-sm bg-white focus:outline-hidden focus:ring-2 focus:ring-green-500"
               >
@@ -565,18 +570,18 @@ export default function IntakeForm() {
 
           {/* 3 — Dietary */}
           <Section number="3" title="Dietary Profile">
-            <div>
-              <Label>Allergens (select all that apply)</Label>
+            <div role="group" aria-labelledby="intake-group-allergens">
+              <GroupLabel id="intake-group-allergens">Allergens (select all that apply)</GroupLabel>
               <ChipGroup options={ALLERGENS_LIST} selected={form.allergens}
                 onChange={v => set('allergens', v)} />
             </div>
-            <div>
-              <Label>Dietary Style</Label>
+            <div role="group" aria-labelledby="intake-group-dietary-style">
+              <GroupLabel id="intake-group-dietary-style">Dietary Style</GroupLabel>
               <ChipGroup options={DIETARY_STYLES} selected={form.dietary_styles}
                 onChange={v => set('dietary_styles', v)} />
             </div>
-            <div>
-              <Label>Proteins You Enjoy</Label>
+            <div role="group" aria-labelledby="intake-group-proteins-you-enjoy">
+              <GroupLabel id="intake-group-proteins-you-enjoy">Proteins You Enjoy</GroupLabel>
               <ChipGroup options={PROTEINS} selected={form.liked_proteins}
                 onChange={v => set('liked_proteins', v)} />
             </div>
@@ -586,8 +591,8 @@ export default function IntakeForm() {
                 onChange={e => set('disliked_foods', e.target.value)}
                 placeholder="e.g., mushrooms, cilantro, olives..." />
             </div>
-            <div>
-              <Label>Spice Tolerance</Label>
+            <div role="group" aria-labelledby="intake-group-spice-tolerance">
+              <GroupLabel id="intake-group-spice-tolerance">Spice Tolerance</GroupLabel>
               <div className="flex gap-2 flex-wrap">
                 {SPICE.map(s => (
                   <button key={s} type="button"
@@ -595,7 +600,7 @@ export default function IntakeForm() {
                     onClick={() => set('spice_tolerance', form.spice_tolerance === s ? '' : s)}
                     className="px-3 py-2 rounded-xl text-sm border"
                     style={form.spice_tolerance === s
-                      ? { background: '#5E7F57', color: 'white', borderColor: '#5E7F57' }
+                      ? { background: 'var(--color-navy)', color: 'white', borderColor: 'var(--color-navy)' }
                       : { background: 'white', borderColor: '#D1D5DB', color: '#374151' }}
                   >{s}</button>
                 ))}
@@ -612,18 +617,18 @@ export default function IntakeForm() {
           {/* 4 — Scheduling */}
           <Section number="4" title="Scheduling Preferences">
             <div>
-              <Label>Preferred Day</Label>
-              <select value={form.preferred_day} onChange={e => set('preferred_day', e.target.value)}
-                className="w-full px-4 py-3 rounded-xl border border-gray-200 text-sm bg-white focus:outline-hidden">
+              <Label htmlFor="intake-preferred-day">Preferred Day</Label>
+              <select id="intake-preferred-day" value={form.preferred_day} onChange={e => set('preferred_day', e.target.value)}
+                className="w-full px-4 py-3 rounded-xl border border-gray-200 text-sm bg-white focus:outline-hidden focus:ring-2 focus:ring-green-500">
                 <option value="">No preference</option>
                 {DAYS.map(d => <option key={d} value={d}>{d}</option>)}
               </select>
             </div>
             <div>
-              <Label>Preferred Time</Label>
-              <input type="time" value={form.preferred_time}
+              <Label htmlFor="intake-preferred-time">Preferred Time</Label>
+              <input id="intake-preferred-time" type="time" value={form.preferred_time}
                 onChange={e => set('preferred_time', e.target.value)}
-                className="w-full px-4 py-3 rounded-xl border border-gray-200 text-sm bg-white focus:outline-hidden" />
+                className="w-full px-4 py-3 rounded-xl border border-gray-200 text-sm bg-white focus:outline-hidden focus:ring-2 focus:ring-green-500" />
             </div>
             <div>
               <Label htmlFor="intake-scheduling-notes">Scheduling Notes</Label>
@@ -635,8 +640,8 @@ export default function IntakeForm() {
 
           {/* 5 — Kitchen & Service */}
           <Section number="5" title="Kitchen & Service">
-            <div>
-              <Label>Will you provide food storage containers?</Label>
+            <div role="group" aria-labelledby="intake-group-will-you-provide-food-storage-containers">
+              <GroupLabel id="intake-group-will-you-provide-food-storage-containers">Will you provide food storage containers?</GroupLabel>
               <div className="flex gap-3">
                 {[true, false].map(v => (
                   <button key={String(v)} type="button"
@@ -644,7 +649,7 @@ export default function IntakeForm() {
                     onClick={() => set('client_containers', form.client_containers === v ? null : v)}
                     className="flex-1 py-2.5 rounded-xl text-sm font-medium border transition-colors"
                     style={form.client_containers === v
-                      ? { background: '#5E7F57', color: 'white', borderColor: '#5E7F57' }
+                      ? { background: 'var(--color-navy)', color: 'white', borderColor: 'var(--color-navy)' }
                       : { background: 'white', borderColor: '#D1D5DB', color: '#374151' }}
                   >{v ? 'Yes, I will' : 'No, chef provides'}</button>
                 ))}
@@ -655,8 +660,8 @@ export default function IntakeForm() {
                 </p>
               )}
             </div>
-            <div>
-              <Label>Grocery Purchasing</Label>
+            <div role="group" aria-labelledby="intake-group-grocery-purchasing">
+              <GroupLabel id="intake-group-grocery-purchasing">Grocery Purchasing</GroupLabel>
               <div className="flex gap-2 flex-wrap">
                 {['Chef shops','Client shops','Split'].map(o => (
                   <button key={o} type="button"
@@ -664,7 +669,7 @@ export default function IntakeForm() {
                     onClick={() => set('grocery_handling', form.grocery_handling === o ? '' : o)}
                     className="px-3 py-2 rounded-xl text-sm border"
                     style={form.grocery_handling === o
-                      ? { background: '#5E7F57', color: 'white', borderColor: '#5E7F57' }
+                      ? { background: 'var(--color-navy)', color: 'white', borderColor: 'var(--color-navy)' }
                       : { background: 'white', borderColor: '#D1D5DB', color: '#374151' }}
                   >{o}{o === 'Chef shops' ? ' (+ fee)' : ''}</button>
                 ))}
@@ -689,7 +694,7 @@ export default function IntakeForm() {
           </Section>
 
           {/* Terms — only shown on new submissions (already accepted in edit mode) */}
-          {!isEditMode && <div className="mb-6 p-4 rounded-2xl border" style={{ background: '#EEF3EA', borderColor: '#5E7F57' }}>
+          {!isEditMode && <div className="mb-6 p-4 rounded-2xl border" style={{ background: '#EEF3EA', borderColor: 'var(--color-navy)' }}>
             <h3 className="font-semibold mb-2 text-sm" style={{ color: '#3A5C32' }}>Booking Terms</h3>
             <p className="text-xs text-gray-600 mb-3 whitespace-pre-line">
               {profile?.booking_terms || (depositCents > 0
@@ -716,7 +721,7 @@ export default function IntakeForm() {
             type="submit"
             disabled={submitting}
             className="w-full py-4 rounded-2xl font-bold text-white text-base transition-opacity disabled:opacity-60"
-            style={{ background: '#5E7F57' }}
+            style={{ background: 'var(--color-navy)' }}
           >
             {submitting ? (isEditMode ? 'Saving…' : 'Submitting…') : (isEditMode ? 'Update My Preferences →' : 'Send Booking Request →')}
           </button>
@@ -727,6 +732,6 @@ export default function IntakeForm() {
           <PoweredBy className="mt-6" />
         </form>
       </div>
-    </div>
+    </main>
   );
 }

@@ -95,3 +95,35 @@ test('a chef deletes their own account with email and password, and it is gone',
   const profile = await chef.api('GET', `/api/public/${chef.slug}/settings`);
   expect(profile.status).toBe(404);
 });
+
+test('a chef deletes a recipe from its page and can undo; one used in a session says why it stays', async ({ page, chef }) => {
+  const errors = watchErrors(page);
+  const spare = await chef.api('POST', '/api/recipes', { name: 'Charred Leek Gratin', category: 'Mains' });
+  expect(spare.status, JSON.stringify(spare.body)).toBe(201);
+
+  await page.goto(`/recipes/${spare.body.id}`);
+  await page.getByRole('button', { name: 'Delete recipe' }).click();
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.waitForURL(/\/recipes$/);
+  await expect(page.getByText('Charred Leek Gratin deleted')).toBeVisible();
+  expect((await chef.api('GET', '/api/recipes')).body.some(r => r.id === spare.body.id)).toBe(false);
+
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.waitForURL(new RegExp(`/recipes/${spare.body.id}$`));
+  await expect.poll(async () =>
+    (await chef.api('GET', '/api/recipes')).body.some(r => r.id === spare.body.id)).toBe(true);
+
+  // A recipe on a session can't be deleted; the chef is told why, not "could not".
+  const client = await chef.api('POST', '/api/clients', { name: 'Lindqvist Household' });
+  const used = await chef.api('POST', '/api/recipes', { name: 'Saffron Rice', category: 'Sides' });
+  const session = await chef.api('POST', '/api/sessions', {
+    client_id: client.body.id, session_date: '2027-01-15', recipe_ids: [used.body.id],
+  });
+  expect(session.status, JSON.stringify(session.body)).toBe(201);
+  await page.goto(`/recipes/${used.body.id}`);
+  await page.getByRole('button', { name: 'Delete recipe' }).click();
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page.getByText(/used in 1 session/)).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/recipes/${used.body.id}$`));
+  expect(errors.filter(e => !/409/.test(e))).toEqual([]);
+});

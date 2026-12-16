@@ -4,9 +4,10 @@
 import { useState, useEffect, type ChangeEvent, type FocusEvent, type KeyboardEvent } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import PageHeader from '../components/PageHeader';
+import ConfirmModal from '../components/ConfirmModal';
 import StarRating, { StarDisplay } from '../components/StarRating';
 import { useToast } from '../components/Toast';
-import { apiCall } from '../hooks/useApi';
+import { apiCall, errorMessage } from '../hooks/useApi';
 import { STORE_SECTIONS, detectAllergens } from '../constants';
 import { scaleQty } from '../utils/quantityScale';
 import type { NumInput } from '../utils/numbers';
@@ -70,6 +71,7 @@ export default function RecipeDetail({ edit: editMode }: { edit?: boolean }) {
   const [showInstructions, setShowInstructions] = useState(false);
   const [saving, setSaving] = useState(false);
   const [recipe, setRecipe] = useState<RecipeDetailData | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [notFound, setNotFound] = useState(false);
   // '' while the servings input is cleared mid-edit
   const [viewServings, setViewServings] = useState<number | ''>(4);
@@ -183,6 +185,32 @@ export default function RecipeDetail({ edit: editMode }: { edit?: boolean }) {
   // Arithmetic below treats a cleared input ('') as 0, exactly as the JS did
   const viewN = viewServings as number;
 
+  // The recipe list only offers Delete on a touch swipe; this is the way to it
+  // with a mouse or keyboard, with the same Undo. A recipe used in a session
+  // can't be deleted: the server says so, and that message is shown as is.
+  const handleDelete = async () => {
+    if (!recipe) return;
+    const removed = recipe;
+    setConfirmDelete(false);
+    try {
+      await apiCall(`/api/recipes/${removed.id}`, 'DELETE');
+      show(`${removed.name} deleted`, 'info', 6000, async () => {
+        try {
+          await apiCall(`/api/recipes/${removed.id}/restore`, 'POST');
+          show(`${removed.name} restored`, 'success');
+          // Only take the chef back to the recipe if they are still on the
+          // list this delete sent them to; don't pull them off another page.
+          if (window.location.pathname === '/recipes') navigate(`/recipes/${removed.id}`);
+        } catch {
+          show('Could not restore recipe', 'error');
+        }
+      });
+      navigate('/recipes');
+    } catch (err) {
+      show(errorMessage(err) || 'Could not delete recipe', 'error', 6000);
+    }
+  };
+
   if (!isNew && !recipe && !editing && notFound) {
     return (
       <div className="page">
@@ -229,7 +257,7 @@ export default function RecipeDetail({ edit: editMode }: { edit?: boolean }) {
               <CategoryBadge cat={displayData.category} />
               <FitBadge fit={displayData.session_fit} />
             </div>
-            <h1 className="font-display text-2xl font-bold text-navy mb-3">{displayData.name}</h1>
+            <h2 className="font-display text-2xl font-bold text-navy mb-3">{displayData.name}</h2>
             <div className="card mb-3">
               <div className="grid grid-cols-4 text-center gap-2">
                 {[
@@ -344,7 +372,7 @@ export default function RecipeDetail({ edit: editMode }: { edit?: boolean }) {
                   </span>
                 ))}
               </div>
-              <input placeholder="Type ingredient + Enter to add…" onKeyDown={addOverlap} />
+              <input aria-label="Add a key overlap ingredient" placeholder="Type ingredient + Enter to add…" onKeyDown={addOverlap} />
             </div>
           ) : (
             <div className="flex flex-wrap gap-1.5">
@@ -386,6 +414,7 @@ export default function RecipeDetail({ edit: editMode }: { edit?: boolean }) {
                 >−</button>
                 <input
                   type="number"
+                  aria-label="Servings"
                   min="1" max="200"
                   value={viewServings}
                   onChange={handleViewServingsInput}
@@ -470,59 +499,52 @@ export default function RecipeDetail({ edit: editMode }: { edit?: boolean }) {
           {editing && (
             <div className="overflow-x-auto -mx-4 px-4">
               {form.ingredients.length > 0 && (
-                <table className="w-full text-xs mb-3">
-                  <thead>
-                    <tr className="border-b border-gray-200">
-                      <th className="text-left py-2 text-gray-500 font-medium">Ingredient</th>
-                      <th className="text-center py-2 text-gray-500 font-medium">
-                        Qty for {form.servings_base || 4}
-                      </th>
-                      <th className="text-left py-2 text-gray-500 font-medium">Section</th>
-                      <th className="w-6" />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {form.ingredients.map((ing, i) => (
-                      <tr key={i} className="border-b border-gray-100 last:border-0 align-top">
-                        <td className="py-1.5 pr-1">
-                          <input
-                            value={ing.name}
-                            onChange={e => updateIngredient(i, 'name', e.target.value)}
-                            placeholder="Name…"
-                            className="text-xs p-1 w-full"
-                            style={{ minHeight: '32px' }}
-                          />
-                        </td>
-                        <td className="py-1.5 px-1">
-                          <input
-                            value={ing.qty_4_serving || ''}
-                            onChange={e => updateIngredient(i, 'qty_4_serving', e.target.value)}
-                            placeholder="e.g. 2 cups"
-                            className="text-xs p-1 text-center w-20"
-                            style={{ minHeight: '32px' }}
-                          />
-                        </td>
-                        <td className="py-1.5 px-1">
-                          <select
-                            value={ing.store_section || 'Produce'}
-                            onChange={e => updateIngredient(i, 'store_section', e.target.value)}
-                            style={{ minHeight: '32px', padding: '2px 4px', fontSize: '11px' }}
-                          >
-                            {STORE_SECTIONS.map(s => <option key={s}>{s}</option>)}
-                          </select>
-                        </td>
-                        <td className="py-1.5 text-center">
-                          <button aria-label={`Remove ${ing.name || 'ingredient'}`}
-                            onClick={() => removeIngredient(i)}
-                            className="text-danger text-base leading-none"
-                            style={{ minHeight: 'auto' }}
-                            title="Remove ingredient"
-                          >×</button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                // A grid, not a table: on a phone the section picker gets its own
+                // row under name and amount, so every section name fits at 16px
+                // (fields are 16px there so iOS doesn't zoom). DOM order is the
+                // same in both layouts: name, amount, section, remove.
+                <div className="text-xs mb-3">
+                  <div className="grid gap-x-2 border-b border-gray-200 py-2 text-gray-500 font-medium grid-cols-[minmax(0,1fr)_6rem] sm:grid-cols-[minmax(0,1fr)_6rem_12rem_1.5rem]" aria-hidden="true">
+                    <span>Ingredient</span>
+                    <span className="text-center">Qty for {form.servings_base || 4}</span>
+                    <span className="hidden sm:block">Section</span>
+                  </div>
+                  {form.ingredients.map((ing, i) => (
+                    <div key={i} className="grid gap-x-2 gap-y-1.5 py-1.5 border-b border-gray-100 last:border-0 items-center grid-cols-[minmax(0,1fr)_6rem] sm:grid-cols-[minmax(0,1fr)_6rem_12rem_1.5rem]">
+                      <input
+                        aria-label={`Ingredient ${i + 1} name`}
+                        value={ing.name}
+                        onChange={e => updateIngredient(i, 'name', e.target.value)}
+                        placeholder="Name…"
+                        className="text-xs p-1 w-full"
+                        style={{ minHeight: '32px' }}
+                      />
+                      <input
+                        aria-label={`Ingredient ${i + 1} quantity`}
+                        value={ing.qty_4_serving || ''}
+                        onChange={e => updateIngredient(i, 'qty_4_serving', e.target.value)}
+                        placeholder="e.g. 2 cups"
+                        className="text-xs p-1 text-center w-full"
+                        style={{ minHeight: '32px' }}
+                      />
+                      <select
+                        aria-label={`Ingredient ${i + 1} store section`}
+                        value={ing.store_section || 'Produce'}
+                        onChange={e => updateIngredient(i, 'store_section', e.target.value)}
+                        className="w-full"
+                        style={{ minHeight: '32px', padding: '2px 4px', fontSize: '11px' }}
+                      >
+                        {STORE_SECTIONS.map(s => <option key={s}>{s}</option>)}
+                      </select>
+                      <button aria-label={`Remove ${ing.name || 'ingredient'}`}
+                        onClick={() => removeIngredient(i)}
+                        className="text-danger text-base leading-none justify-self-end sm:justify-self-center px-2"
+                        style={{ minHeight: '32px' }}
+                        title="Remove ingredient"
+                      >×</button>
+                    </div>
+                  ))}
+                </div>
               )}
 
               {/* ── Empty state with inline first-ingredient form ────── */}
@@ -574,6 +596,7 @@ export default function RecipeDetail({ edit: editMode }: { edit?: boolean }) {
             {showInstructions && (
               editing ? (
                 <textarea
+                  aria-label="Instructions"
                   rows={6}
                   value={form.raw_instructions || ''}
                   onChange={e => set('raw_instructions', e.target.value)}
@@ -586,7 +609,25 @@ export default function RecipeDetail({ edit: editMode }: { edit?: boolean }) {
             )}
           </div>
         )}
+
+        {!isNew && !editing && recipe && (
+          <button
+            onClick={() => setConfirmDelete(true)}
+            className="w-full py-3 mb-3 border border-danger text-danger rounded-xl text-sm font-medium"
+          >
+            Delete recipe
+          </button>
+        )}
       </div>
+
+      <ConfirmModal
+        open={confirmDelete}
+        title="Delete Recipe"
+        message={recipe ? `Delete "${recipe.name}" from your recipe library?` : ''}
+        confirmLabel="Delete"
+        onConfirm={handleDelete}
+        onCancel={() => setConfirmDelete(false)}
+      />
     </div>
   );
 }

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 taliesin-fios. Platebook: https://github.com/taliesin-fios/platebook
 
 import { useState, useEffect, useCallback } from 'react';
+import Modal from '../components/Modal';
 import { useParams, useNavigate } from 'react-router';
 import { format, addDays } from 'date-fns';
 import { fmtSessionDate, fmtSessionTime, fmtUtcTimestamp, localTodayStr } from '../utils/dateUtils';
@@ -908,10 +909,9 @@ export default function SessionDetail() {
 
       {/* Email prompt — shown after marking complete when client has an email */}
       {showEmailPrompt && (
-        <div className="overlay" onClick={() => { setShowEmailPrompt(false); show('Session marked complete', 'success'); }}>
-          <div className="modal" onClick={e => e.stopPropagation()}>
-            <div className="text-2xl mb-2 text-center">✅</div>
-            <div className="font-display font-semibold text-navy text-lg mb-1 text-center">Session Complete!</div>
+        <Modal onClose={() => { setShowEmailPrompt(false); show('Session marked complete', 'success'); }} labelledBy="session-complete-title">
+            <div className="text-2xl mb-2 text-center" aria-hidden="true">✅</div>
+            <h2 id="session-complete-title" className="font-display font-semibold text-navy text-lg mb-1 text-center">Session Complete!</h2>
             <p className="text-sm text-gray-500 mb-5 text-center">
               Send the meal plan PDF to{' '}
               <span className="font-medium text-navy">{session.client_name}</span>?
@@ -933,15 +933,13 @@ export default function SessionDetail() {
             >
               Skip for now
             </button>
-          </div>
-        </div>
+        </Modal>
       )}
 
       {/* Repeat Session modal */}
       {repeatOpen && (
-        <div className="overlay" onClick={() => setRepeatOpen(false)}>
-          <div className="modal" onClick={e => e.stopPropagation()}>
-            <div className="font-display font-semibold text-navy text-lg mb-1">🔁 Repeat Session</div>
+        <Modal onClose={() => setRepeatOpen(false)} labelledBy="repeat-session-title" locked={cloning}>
+            <h2 id="repeat-session-title" className="font-display font-semibold text-navy text-lg mb-1"><span aria-hidden="true">🔁 </span>Repeat Session</h2>
             <p className="text-sm text-gray-500 mb-5">
               Clone this session with the same client, menu, and costs — shifted forward by:
             </p>
@@ -969,8 +967,7 @@ export default function SessionDetail() {
             >
               Cancel
             </button>
-          </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

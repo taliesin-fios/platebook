@@ -417,7 +417,7 @@ export default function SessionNew() {
               </div>
               <div>
                 <label htmlFor="sessionnew-session-window-hours" className="block text-sm font-medium text-gray-700 mb-1.5">Session Window (hours)</label>
-                <input id="sessionnew-session-window-hours" type="number" step="0.5" min="1" max="8" value={session.session_window_hours}
+                <input id="sessionnew-session-window-hours" type="number" step="0.5" min="0.5" max="24" value={session.session_window_hours}
                   onChange={e => setSession(prev => ({ ...prev, session_window_hours: parseFloat(e.target.value) }))} />
               </div>
               <div>
