@@ -180,16 +180,25 @@ enum SessionError {
     Db(sqlx::Error),
 }
 
+/// The account's `sessions_valid_after` (set by a password reset): `None`
+/// when the account doesn't exist, `Some(None)` when it was never reset.
+async fn sessions_valid_after(
+    pool: &PgPool,
+    account_id: i64,
+) -> Result<Option<Option<chrono::DateTime<Utc>>>, sqlx::Error> {
+    sqlx::query_scalar("SELECT sessions_valid_after FROM accounts WHERE id = $1")
+        .bind(account_id)
+        .fetch_optional(pool)
+        .await
+}
+
 /// Verifies the cookie, then checks it against the account row (the one
 /// pre-tenant lookup every authenticated request makes).
 async fn check_session(pool: &PgPool, token: &str, secret: &str) -> Result<Account, SessionError> {
     let (account, iat) = verify_session_issued(token, secret).map_err(SessionError::Token)?;
-    let row: Option<Option<chrono::DateTime<Utc>>> =
-        sqlx::query_scalar("SELECT sessions_valid_after FROM accounts WHERE id = $1")
-            .bind(account.id)
-            .fetch_optional(pool)
-            .await
-            .map_err(SessionError::Db)?;
+    let row = sessions_valid_after(pool, account.id)
+        .await
+        .map_err(SessionError::Db)?;
     match row {
         None => Err(SessionError::NoAccount),
         Some(Some(cutoff)) if iat < cutoff.timestamp() => Err(SessionError::Revoked),
@@ -230,6 +239,19 @@ pub fn verify_one_time(
         return Err(TokenError::Invalid);
     }
     Ok(claims)
+}
+
+impl OneTimeClaims {
+    /// True if the link was issued before the account's last password reset
+    /// (`accounts.sessions_valid_after`). A reset ends every sign-in, so it
+    /// also ends the magic and reset links mailed before it. Like session
+    /// cookies, a link from the same second as the reset still works.
+    pub async fn revoked(&self, pool: &PgPool) -> Result<bool, sqlx::Error> {
+        let cutoff = sessions_valid_after(pool, self.account_id.unwrap_or_default())
+            .await?
+            .flatten();
+        Ok(cutoff.is_some_and(|c| self.iat < c.timestamp()))
+    }
 }
 
 /// Marks a one-time token's `jti` as used. True the first time (the caller
