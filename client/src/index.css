@@ -31,9 +31,13 @@
 
   /* Secondary text. Tailwind's gray-400 and gray-500 fall below WCAG AA (4.5:1)
      as small text on white, ivory, gray-100 and sage; these keep their order
-     (400 lighter than 500) and pass on all four. */
+     (400 lighter than 500, both lighter than gray-600) and pass on all four:
+     400 is 4.6:1 or more, 500 is 6:1 or more. */
   --color-gray-400:    #656D7A;
-  --color-gray-500:    #5A6270;
+  --color-gray-500:    #545C6A;
+  /* Placeholder text: lighter than typed text so an empty field doesn't look
+     filled, still 4.5:1 or more on white and ivory (fields are white). */
+  --color-placeholder: #6B7280;
 
   --font-display: "Playfair Display", Georgia, serif;
   --font-sans:    "DM Sans", system-ui, sans-serif;
@@ -59,7 +63,7 @@
 
   input::placeholder,
   textarea::placeholder {
-    color: var(--color-gray-400);
+    color: var(--color-placeholder);
   }
 
   button:not(:disabled),
@@ -231,7 +235,7 @@
     border: 1.5px solid #D1D5DB;
     border-radius: 8px;
     font-family: 'DM Sans', sans-serif;
-    font-size: 16px; /* 16px: iOS zooms into smaller fields on focus */
+    font-size: 15px;
     background: white;
     transition: border-color 0.15s ease;
     outline: none;
@@ -244,7 +248,7 @@
     border: 1.5px solid #D1D5DB;
     border-radius: 8px;
     font-family: 'DM Sans', sans-serif;
-    font-size: 16px; /* 16px: iOS zooms into smaller fields on focus */
+    font-size: 15px;
     background: white;
     transition: border-color 0.15s ease;
     outline: none;
@@ -331,12 +335,12 @@
 }
 
 .bottom-nav-item.active {
-  color: var(--green-mid);
-  border-top: 2px solid var(--green-mid);
+  color: var(--green-dark);
+  border-top: 2px solid var(--green-dark);
 }
 
 .bottom-nav-item.inactive {
-  color: var(--color-gray-500);
+  color: var(--color-gray-400);
 }
 
 /* Page layout */
@@ -663,3 +667,16 @@
   color: white;
 }
 
+/*
+  iOS Safari zooms into any field whose text is under 16px when it gets focus.
+  Zoom is allowed (WCAG 1.4.4), so on phones and touch screens every text
+  field is 16px. Unlayered and !important: it must beat text-xs / text-sm on
+  the fields themselves.
+*/
+@media (max-width: 639px), (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}

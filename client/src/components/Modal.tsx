@@ -42,13 +42,17 @@ export default function Modal({ onClose, labelledBy, describedBy, label, locked 
 
   useEffect(() => {
     const card = cardRef.current;
-    if (initialFocus?.current) initialFocus.current.focus();
-    else if (card && !card.contains(document.activeElement)) card.focus();
+    // Idempotent: in StrictMode this effect runs twice, and the second run
+    // must not take focus away from a field that has it (autoFocus).
+    if (card && !card.contains(document.activeElement)) {
+      (initialFocus?.current ?? card).focus();
+    }
 
     const handler = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (lockedRef.current) return;
-        e.stopPropagation();
+        // Escape that ends an IME composition, or that a field inside already
+        // handled, isn't meant for the dialog.
+        if (e.isComposing || e.defaultPrevented || lockedRef.current) return;
         closeRef.current();
         return;
       }
@@ -73,7 +77,18 @@ export default function Modal({ onClose, labelledBy, describedBy, label, locked 
     document.addEventListener('keydown', handler);
     return () => {
       document.removeEventListener('keydown', handler);
-      if (before && before.isConnected) before.focus();
+      // Still in the page: StrictMode's rehearsal unmount, not a real close.
+      if (card?.isConnected) return;
+      // After this render settles (closing can also change page), focus goes
+      // back to what opened the dialog; if that's gone, to the page's heading
+      // rather than nowhere.
+      setTimeout(() => {
+        if (before?.isConnected) { before.focus(); return; }
+        const heading = document.querySelector<HTMLElement>('main h1') ?? document.querySelector<HTMLElement>('main');
+        if (!heading) return;
+        if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
+        heading.focus();
+      }, 0);
     };
     // Runs once per opening: the dialog is mounted only while open.
     // eslint-disable-next-line react-hooks/exhaustive-deps

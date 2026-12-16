@@ -270,3 +270,31 @@ test('every dialog closes on Escape and gives focus back to its button', async (
     });
   }
 });
+
+/** Font sizes (px) of the visible text fields that are under 16px. */
+const smallFields = (page) => page.evaluate(() => Array.from(
+  document.querySelectorAll('input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=file]), select, textarea'),
+).filter((el) => el.offsetParent !== null)
+  .map((el) => ({ field: el.id || el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.tagName, px: parseFloat(getComputedStyle(el).fontSize) }))
+  .filter((f) => f.px < 16));
+
+// Zoom is allowed, so iOS would zoom into any field under 16px when it's tapped.
+test('text fields are at least 16px at phone width, so focusing one doesn\'t zoom the page', async ({ page, chef, browser }) => {
+  const { recipe, invoice } = await seed(chef);
+  const visitor = await browser.newContext({ viewport: { width: 375, height: 812 } });
+  const vp = await visitor.newPage();
+  await vp.route('**/api/**', (r) => r.continue({ headers: { ...r.request().headers(), 'x-forwarded-for': '10.89.0.2' } }));
+  await vp.goto(`/book/${chef.slug}`);
+  await expect(vp.getByLabel(/Full Name/)).toBeVisible();
+  expect(await smallFields(vp), 'booking form').toEqual([]);
+  await visitor.close();
+
+  for (const path of [`/invoices/${invoice.id}`, `/recipes/${recipe.id}/edit`, '/planner', '/sessions', `/clients/new`]) {
+    await test.step(path, async () => {
+      await page.goto(path);
+      await expect(page.locator('main').first()).toBeVisible();
+      await page.waitForLoadState('networkidle');
+      expect(await smallFields(page), path).toEqual([]);
+    });
+  }
+});

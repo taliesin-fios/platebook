@@ -127,6 +127,7 @@ export default function Sessions() {
         <div className="flex items-start justify-between mb-2 gap-2">
           <div className="flex-1 min-w-0">
             <Link to={`/sessions/${s.id}`} onClick={e => e.stopPropagation()}
+              aria-label={`${s.client_name || 'Unknown Client'}, ${formatDate(s.session_date)}`}
               className="block font-display font-semibold text-navy truncate" style={{ minHeight: 'auto' }}>
               {s.client_name || 'Unknown Client'}
             </Link>

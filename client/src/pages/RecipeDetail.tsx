@@ -501,7 +501,7 @@ export default function RecipeDetail({ edit: editMode }: { edit?: boolean }) {
                             value={ing.qty_4_serving || ''}
                             onChange={e => updateIngredient(i, 'qty_4_serving', e.target.value)}
                             placeholder="e.g. 2 cups"
-                            className="text-xs p-1 text-center w-20"
+                            className="text-xs p-1 text-center w-24"
                             style={{ minHeight: '32px' }}
                           />
                         </td>
