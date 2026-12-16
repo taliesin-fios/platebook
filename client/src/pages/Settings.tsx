@@ -278,7 +278,7 @@ export default function Settings() {
           <div className="space-y-3">
             <div>
               <Label htmlFor="settings-default-session-window">Default Session Window (hours)</Label>
-              <input id="settings-default-session-window" type="number" step="0.5" min="1" max="8"
+              <input id="settings-default-session-window" type="number" step="0.5" min="0.5" max="24"
                 value={settings.default_session_window || 3.0}
                 onChange={e => set('default_session_window', parseFloat(e.target.value))} />
             </div>

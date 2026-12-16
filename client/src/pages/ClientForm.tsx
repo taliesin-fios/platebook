@@ -117,20 +117,19 @@ function ContainerNoticeModal({ onClose }: { onClose: () => void }) {
 
         <div className="space-y-3 text-sm text-gray-700">
           <p>
-            When the client does <strong>not</strong> provide their own containers, the chef will
-            supply food-safe, BPA-free glass or reusable containers for all prepared dishes.
+            This client does <strong>not</strong> provide their own containers, so you'll bring
+            containers for the prepared dishes.
           </p>
           <div className="bg-amber-50 border border-amber-200 rounded-xl p-3">
-            <p className="font-semibold text-amber-800 mb-1">💰 Additional Cost</p>
+            <p className="font-semibold text-amber-800 mb-1">💰 Container cost</p>
             <p className="text-amber-700 text-xs">
-              A container fee of <strong>$15–$25</strong> is added to the session cost depending
-              on the number of dishes. This covers containers, lids, and labels. The exact amount
-              will be confirmed when booking.
+              If you charge for containers, lids and labels, add it to the session cost when you
+              book, and say so in your Booking Terms (Settings → Booking &amp; Payments) so the client knows ahead of time.
             </p>
           </div>
           <p className="text-xs text-gray-500">
-            To avoid this fee, the client can provide their own oven-safe, dishwasher-safe
-            containers with lids before the session begins.
+            If the client would rather use their own, they can have containers with lids ready
+            before the session.
           </p>
         </div>
 

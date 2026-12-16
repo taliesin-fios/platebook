@@ -25,7 +25,9 @@ use crate::db::Tenant;
 use crate::error::{AppError, DbResult};
 use crate::js;
 use crate::pdf::{self, Template, docs};
-use crate::quantity::{display_unit, format_qty, normalize_name, normalize_unit};
+use crate::quantity::{
+    Amount, display_unit, format_qty, normalize_name, normalize_unit, parse_amount,
+};
 use crate::routes::grocery::STORE_SECTION_ORDER;
 use crate::routes::{JsonBody, id_list};
 use crate::state::AppState;
@@ -47,24 +49,15 @@ struct Parsed {
 static TO_TASTE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^(to taste|as needed|optional|handful|a few|some)$").expect("regex")
 });
-static MIXED: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^(\d+)\s+(\d+)/(\d+)\s*(.*)$").expect("regex"));
-static FRAC: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^(\d+)/(\d+)\s*(.*)$").expect("regex"));
-static NUM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(\d+\.?\d*)\s*(.*)$").expect("regex"));
 
 fn parse_qty_string(s: &str) -> Parsed {
-    let num_unit = |value: f64, raw: &str| {
-        let raw_unit = raw.trim().to_string();
-        Parsed {
-            value,
-            norm_unit: normalize_unit(&raw_unit),
-            raw_unit,
-            unparseable: false,
-        }
-    };
     if s.is_empty() {
-        return num_unit(0.0, "");
+        return Parsed {
+            value: 0.0,
+            raw_unit: String::new(),
+            norm_unit: String::new(),
+            unparseable: false,
+        };
     }
     let s = s.trim();
     if TO_TASTE.is_match(s) {
@@ -75,17 +68,16 @@ fn parse_qty_string(s: &str) -> Parsed {
             unparseable: true,
         };
     }
-    let int = |v: &str| v.parse::<f64>().unwrap_or(f64::NAN);
-    if let Some(c) = MIXED.captures(s) {
-        return num_unit(int(&c[1]) + int(&c[2]) / int(&c[3]), &c[4]);
+    if let Some(Amount::Single(value, raw_unit)) = parse_amount(s) {
+        return Parsed {
+            value,
+            norm_unit: normalize_unit(&raw_unit),
+            raw_unit,
+            unparseable: false,
+        };
     }
-    if let Some(c) = FRAC.captures(s) {
-        return num_unit(int(&c[1]) / int(&c[2]), &c[3]);
-    }
-    if let Some(c) = NUM.captures(s) {
-        return num_unit(js::parse_float_str(&c[1]).unwrap_or(f64::NAN), &c[2]);
-    }
-    // Cannot parse at all: treat as 1 of the full string
+    // Anything else (text, a range, "1/0 cup"): 1 of the full string,
+    // shown exactly as the recipe wrote it.
     Parsed {
         value: 1.0,
         raw_unit: s.to_string(),
@@ -359,5 +351,28 @@ mod tests {
         let odd = parse_qty_string("a splash");
         assert!(odd.unparseable);
         assert_eq!(odd.value, 1.0);
+    }
+
+    #[test]
+    fn reads_unicode_fractions_and_refuses_zero_denominators() {
+        let p = parse_qty_string("1½ cups");
+        assert_eq!((p.value, p.norm_unit.as_str()), (1.5, "cup"));
+        assert!(!p.unparseable);
+        assert_eq!(parse_qty_string("¾ tsp").value, 0.75);
+        // Not cleanly one amount: kept exactly as the chef wrote it (not the
+        // ASCII form), never half-parsed into a unit like "-1 cup".
+        for s in [
+            "1/0 cup",
+            "1 1/0 cup",
+            "½-1 cup",
+            "1½-2 cups",
+            "2-3 cloves",
+            "½ - cup",
+        ] {
+            let p = parse_qty_string(s);
+            assert!(p.unparseable, "{s}");
+            assert_eq!(p.raw_unit, s);
+            assert!(p.value.is_finite(), "{s}");
+        }
     }
 }

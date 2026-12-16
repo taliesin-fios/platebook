@@ -11,6 +11,7 @@ import ConfirmModal from '../components/ConfirmModal';
 import { useToast } from '../components/Toast';
 import { downloadServerPdf, pdfFilename } from '../utils/serverPdf';
 import { parseNum, type NumInput } from '../utils/numbers';
+import { fmtCents, invoiceTotals, toCents } from '../utils/money';
 import { FINAL_STATUSES, needsFinalConfirm } from '../utils/invoiceStatus';
 import { emailSentMessage, isRecordedEmailFailure } from '../utils/emailResult';
 import { useSingleFlight } from '../hooks/useSingleFlight';
@@ -76,7 +77,8 @@ const STATUS_CONFIG: Record<string, { label: string; bg: string; text: string }>
   void:  { label: 'Void',   bg: 'bg-red-100',    text: 'text-red-600' },
 };
 
-const fmt$ = (v: unknown) => `$${(parseNum(v) || 0).toFixed(2)}`;
+// Rounded to cents the way the server stores it (utils/money.ts).
+const fmt$ = (v: unknown) => fmtCents(toCents(v));
 const fmtDate = (str: string) => {
   try { return format(parseLocalDate(str), 'MMMM d, yyyy'); } catch { return str || ''; }
 };
@@ -237,9 +239,11 @@ export default function InvoiceBuilder() {
   }, [id]);
 
   // ── Derived totals ───────────────────────────────────────────────────────────
-  const subtotal  = form.line_items.reduce((s, li) => s + (parseNum(li.amount) || 0), 0);
-  const taxAmount = subtotal * (parseNum(form.tax_rate) / 100 || 0);
-  const total     = subtotal + taxAmount;
+  // In whole cents, as the server will store them, so the preview matches the saved invoice and PDF.
+  const totals    = invoiceTotals(form.line_items.map(li => li.amount), form.tax_rate);
+  const subtotal  = totals.subtotalCents / 100;
+  const taxAmount = totals.taxCents / 100;
+  const total     = totals.totalCents / 100;
 
   // ── Field helpers ────────────────────────────────────────────────────────────
   const setField = <K extends keyof InvoiceForm>(key: K, val: InvoiceForm[K]) => setForm(f => ({ ...f, [key]: val }));
@@ -834,8 +838,6 @@ interface InvoicePreviewProps {
 }
 
 function InvoicePreview({ form, subtotal, taxAmount, total, logoBase64 }: InvoicePreviewProps) {
-  const fmt$ = (v: unknown) => `$${(parseNum(v) || 0).toFixed(2)}`;
-
   return (
     <div className="invoice-preview-card bg-white rounded-2xl shadow-lg overflow-hidden border border-gray-100">
       {/* Header band */}

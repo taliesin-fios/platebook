@@ -42,7 +42,7 @@ use crate::error::{AppError, BareResult, DbResult};
 use crate::js;
 use crate::models::{RecipeRow, SUCCESS, SessionRow, Success};
 use crate::money;
-use crate::ownership::{Scoped, owned, owned_ids};
+use crate::ownership::{Scoped, owned};
 use crate::pdf::{self, Template, docs};
 use crate::routes::costs::{MARGIN_PCT_SQL, pct};
 use crate::routes::{JsonBody, body_id, parse_id};
@@ -841,7 +841,17 @@ async fn from_template(
     .fetch_optional(&mut *t.tx)
     .await?
     .ok_or_else(not_found)?;
-    let recipe_ids = owned_ids(&mut t.tx, Scoped::Recipes, &template.ids(), t.account.id).await?;
+    // Only recipes a session can still take: a template keeps the ids of
+    // recipes deleted since, and a new session refuses those.
+    let ids = template.ids();
+    let active: Vec<i64> = sqlx::query_scalar(
+        "SELECT id FROM recipes WHERE account_id = $1 AND id = ANY($2) AND is_active",
+    )
+    .bind(t.account.id)
+    .bind(&ids)
+    .fetch_all(&mut *t.tx)
+    .await?;
+    let recipe_ids: Vec<i64> = ids.into_iter().filter(|id| active.contains(id)).collect();
     t.tx.commit().await?;
     Ok(Json(FromTemplateResponse {
         recipe_ids,
