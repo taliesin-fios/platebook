@@ -83,6 +83,8 @@ export default function Modal({ onClose, labelledBy, describedBy, label, locked 
       // back to what opened the dialog; if that's gone, to the page's heading
       // rather than nowhere.
       setTimeout(() => {
+        // The close action already put focus somewhere on purpose: leave it.
+        if (document.activeElement && document.activeElement !== document.body) return;
         if (before?.isConnected) { before.focus(); return; }
         const heading = document.querySelector<HTMLElement>('main h1') ?? document.querySelector<HTMLElement>('main');
         if (!heading) return;

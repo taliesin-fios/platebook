@@ -8,7 +8,7 @@
  * goes back to the button that opened it).
  */
 import AxeBuilder from '@axe-core/playwright';
-import { test, expect, watchErrors } from './fixtures.mjs';
+import { test, expect, expectNoSidewaysScroll, watchErrors } from './fixtures.mjs';
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice'];
 
@@ -227,7 +227,7 @@ test('a chef signs in, opens a client and cancels a delete with the keyboard onl
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
   await expect(dialog).toHaveAccessibleName(/Delete/);
-  expect((await focused(page))?.inDialog).toBe(true);
+  await expect.poll(async () => (await focused(page))?.inDialog, { message: 'focus moves into the dialog' }).toBe(true);
   for (let i = 0; i < 5; i++) {
     await page.keyboard.press('Tab');
     expect((await focused(page))?.inDialog, `Tab ${i + 1} stays in the dialog`).toBe(true);
@@ -255,15 +255,21 @@ test('every dialog closes on Escape and gives focus back to its button', async (
       if (!opener) {
         // The container notice opens from the "No" answer; its link reopens it.
         await page.getByRole('button', { name: /Kitchen Info/ }).click();
-        await page.getByRole('group', { name: 'Client Provides Containers' }).getByRole('button', { name: 'No' }).click();
+        const no = page.getByRole('group', { name: 'Client Provides Containers' }).getByRole('button', { name: 'No' });
+        await no.click();
         await expect(page.getByRole('dialog')).toBeVisible();
         await page.keyboard.press('Escape');
+        // Let this dialog finish closing (focus back on "No") before opening
+        // the next, or both key presses land in one render.
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        await expect(no).toBeFocused();
         opener = page.getByRole('button', { name: /see details/ });
       }
       await opener.focus();
       await page.keyboard.press('Enter');
       await expect(page.getByRole('dialog')).toBeVisible();
-      expect((await focused(page))?.inDialog, 'focus moves into the dialog').toBe(true);
+      // The dialog paints before its focus effect runs: wait for focus, don't sample it.
+      await expect.poll(async () => (await focused(page))?.inDialog, { message: 'focus moves into the dialog' }).toBe(true);
       await page.keyboard.press('Escape');
       await expect(page.getByRole('dialog')).toHaveCount(0);
       await expect(opener).toBeFocused();
@@ -297,4 +303,19 @@ test('text fields are at least 16px at phone width, so focusing one doesn\'t zoo
       expect(await smallFields(page), path).toEqual([]);
     });
   }
+
+  // At 16px the recipe editor's section picker has its own row, wide enough
+  // for the longest section name.
+  await page.goto(`/recipes/${recipe.id}/edit`);
+  const section = page.getByLabel('Ingredient 1 store section');
+  await section.selectOption('Pantry & Dry Goods');
+  const room = await section.evaluate((s) => {
+    const ctx = document.createElement('canvas').getContext('2d');
+    const cs = getComputedStyle(s);
+    ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    // clientWidth includes the padding and the native arrow (about 24px).
+    return s.clientWidth - 32 - ctx.measureText(s.value).width;
+  });
+  expect(room, 'the longest section name fits its picker').toBeGreaterThanOrEqual(0);
+  await expectNoSidewaysScroll(page);
 });
