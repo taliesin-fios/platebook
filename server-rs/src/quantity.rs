@@ -98,6 +98,153 @@ pub fn normalize_unit(raw: &str) -> String {
         .unwrap_or(lower)
 }
 
+/// Unicode vulgar fractions, as recipe sites write them ("1½ cups").
+const VULGAR_FRACTIONS: &[(char, &str)] = &[
+    ('½', "1/2"),
+    ('⅓', "1/3"),
+    ('⅔', "2/3"),
+    ('¼', "1/4"),
+    ('¾', "3/4"),
+    ('⅕', "1/5"),
+    ('⅖', "2/5"),
+    ('⅗', "3/5"),
+    ('⅘', "4/5"),
+    ('⅙', "1/6"),
+    ('⅚', "5/6"),
+    ('⅐', "1/7"),
+    ('⅛', "1/8"),
+    ('⅜', "3/8"),
+    ('⅝', "5/8"),
+    ('⅞', "7/8"),
+    ('⅑', "1/9"),
+    ('⅒', "1/10"),
+];
+
+const FRACTION_SLASH: char = '\u{2044}';
+const SUPERSCRIPT_DIGITS: [char; 10] = ['⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹'];
+const SUBSCRIPT_DIGITS: [char; 10] = ['₀', '₁', '₂', '₃', '₄', '₅', '₆', '₇', '₈', '₉'];
+
+fn digit_in(set: &[char; 10], c: char) -> Option<char> {
+    set.iter()
+        .position(|d| *d == c)
+        .and_then(|i| char::from_digit(i as u32, 10))
+}
+
+/// "1½ cups" → "1 1/2 cups", "¾ tsp" → "3/4 tsp", "1⁄2" and "¹⁄₂" → "1/2":
+/// an amount copied from a recipe site in the plain form [`parse_amount`]
+/// reads. Superscript and subscript digits are converted only as the two
+/// halves of a fraction ("¹⁄₂"); anything else ("m²") is left as it is.
+pub fn ascii_fractions(s: &str) -> String {
+    let chars: Vec<char> = s.chars().collect();
+    let mut out = String::with_capacity(s.len() + 4);
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if let Some((_, frac)) = VULGAR_FRACTIONS.iter().find(|(v, _)| *v == c) {
+            if out.ends_with(|p: char| p.is_ascii_digit()) {
+                out.push(' ');
+            }
+            out.push_str(frac);
+            i += 1;
+            continue;
+        }
+        if c == FRACTION_SLASH {
+            out.push('/');
+            i += 1;
+            continue;
+        }
+        // A run of superscript digits, a slash, then a run of subscript digits.
+        if digit_in(&SUPERSCRIPT_DIGITS, c).is_some() {
+            let num_end = (i..chars.len())
+                .find(|&j| digit_in(&SUPERSCRIPT_DIGITS, chars[j]).is_none())
+                .unwrap_or(chars.len());
+            let has_slash = matches!(chars.get(num_end), Some(&FRACTION_SLASH | &'/'));
+            let den_end = (num_end + 1..chars.len())
+                .find(|&j| digit_in(&SUBSCRIPT_DIGITS, chars[j]).is_none())
+                .unwrap_or(chars.len());
+            if has_slash && den_end > num_end + 1 {
+                if out.ends_with(|p: char| p.is_ascii_digit()) {
+                    out.push(' ');
+                }
+                out.extend(
+                    chars[i..num_end]
+                        .iter()
+                        .filter_map(|&d| digit_in(&SUPERSCRIPT_DIGITS, d)),
+                );
+                out.push('/');
+                out.extend(
+                    chars[num_end + 1..den_end]
+                        .iter()
+                        .filter_map(|&d| digit_in(&SUBSCRIPT_DIGITS, d)),
+                );
+                i = den_end;
+                continue;
+            }
+        }
+        out.push(c);
+        i += 1;
+    }
+    out
+}
+
+/// A number as written in a recipe: "2", "1.5", "1/2", "1 1/2".
+const NUMBER: &str = r"\d+\s+\d+/\d+|\d+/\d+|\d+(?:\.\d*)?";
+
+static SINGLE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(&format!(r"^({NUMBER})\s*(.*)$")).expect("regex"));
+/// "2-3 cloves", "1/2–1 cup", "1 1/2 - 2 cups".
+static RANGE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(r"^({NUMBER})\s*[-–—]\s*({NUMBER})\s*(.*)$")).expect("regex")
+});
+
+/// A parsed amount: the unit is the rest of the text, trimmed, as written.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Amount {
+    Single(f64, String),
+    Range(f64, f64, String),
+}
+
+fn number_value(s: &str) -> Option<f64> {
+    let mut parts = s.split_whitespace();
+    let (whole, frac) = match (parts.next(), parts.next()) {
+        (Some(w), Some(f)) => (w.parse::<f64>().ok()?, f),
+        (Some(f), None) if f.contains('/') => (0.0, f),
+        (Some(n), None) => return crate::js::parse_float_str(n),
+        _ => return None,
+    };
+    let (num, den) = frac.split_once('/')?;
+    let (num, den) = (num.parse::<f64>().ok()?, den.parse::<f64>().ok()?);
+    (den != 0.0).then(|| whole + num / den)
+}
+
+/// A value a chef could have meant: finite (a 400-digit amount is text,
+/// not `inf` or `NaN`).
+fn finite(v: Option<f64>) -> Option<f64> {
+    v.filter(|v| v.is_finite())
+}
+
+/// "1½ cups" → `Single(1.5, "cups")`, "2-3 cloves" → `Range(2, 3, "cloves")`.
+/// `None` for anything that isn't cleanly a number and a unit: text
+/// ("a handful"), a zero denominator ("1/0 cup"), or a "unit" that starts
+/// with another number or a dash ("1/2/3", "½ - cup"). Callers show those
+/// exactly as written.
+pub fn parse_amount(raw: &str) -> Option<Amount> {
+    let s = ascii_fractions(raw.trim());
+    let s = s.trim();
+    let clean = |unit: &str| {
+        let unit = unit.trim();
+        (!unit.starts_with(['-', '–', '—', '/'])).then(|| unit.to_string())
+    };
+    if let Some(c) = RANGE.captures(s) {
+        // A range must run upwards from above zero ("0-1 tsp" or "1-½ cup"
+        // would scale to nonsense); anything else is shown as written.
+        let (lo, hi) = (finite(number_value(&c[1]))?, finite(number_value(&c[2]))?);
+        return (lo > 0.0 && lo <= hi).then(|| clean(&c[3]).map(|u| Amount::Range(lo, hi, u)))?;
+    }
+    let c = SINGLE.captures(s)?;
+    Some(Amount::Single(finite(number_value(&c[1]))?, clean(&c[2])?))
+}
+
 pub(crate) fn js_round(x: f64) -> f64 {
     (x + 0.5).floor()
 }
@@ -205,6 +352,60 @@ mod tests {
         assert_eq!(format_qty(0.333, "cup"), "3/8 cup");
         assert_eq!(format_qty(0.25, "tsp"), "1/4 tsp");
         assert_eq!(format_qty(0.99, ""), "1");
+    }
+
+    #[test]
+    fn unicode_fractions_become_ascii() {
+        assert_eq!(ascii_fractions("1½ cups"), "1 1/2 cups");
+        assert_eq!(ascii_fractions("1 ½ cups"), "1 1/2 cups");
+        assert_eq!(ascii_fractions("¾ tsp"), "3/4 tsp");
+        assert_eq!(ascii_fractions("⅐ cup ⅑ ⅒"), "1/7 cup 1/9 1/10");
+        assert_eq!(ascii_fractions("1\u{2044}3 cup"), "1/3 cup");
+        assert_eq!(ascii_fractions("¹\u{2044}₂ cup"), "1/2 cup");
+        assert_eq!(ascii_fractions("1¹\u{2044}₂ cups"), "1 1/2 cups");
+        assert_eq!(ascii_fractions("¹¹\u{2044}₁₂ cup"), "11/12 cup");
+        // Not a fraction: left as written.
+        assert_eq!(ascii_fractions("2 m²"), "2 m²");
+        assert_eq!(ascii_fractions("x²\u{2044}"), "x²/");
+        assert_eq!(ascii_fractions("2 cups"), "2 cups");
+    }
+
+    #[test]
+    fn parses_amounts_and_ranges() {
+        use Amount::*;
+        let p = parse_amount;
+        // Not a sensible amount: shown as written.
+        let huge = "9".repeat(400);
+        assert_eq!(p(&format!("{huge} cup")), None);
+        assert_eq!(p(&format!("{huge}/{huge} cup")), None);
+        assert_eq!(p("0-1 tsp"), None);
+        assert_eq!(p("1-½ cup"), None);
+        assert_eq!(p("2-2 cups"), Some(Range(2.0, 2.0, "cups".into())));
+        assert_eq!(p("1 1/2 cups"), Some(Single(1.5, "cups".into())));
+        assert_eq!(p("½ cup"), Some(Single(0.5, "cup".into())));
+        assert_eq!(p("¹\u{2044}₂ cup"), Some(Single(0.5, "cup".into())));
+        assert_eq!(p("3"), Some(Single(3.0, String::new())));
+        assert_eq!(p("2 12-oz cans"), Some(Single(2.0, "12-oz cans".into())));
+        assert_eq!(p("2-3 cloves"), Some(Range(2.0, 3.0, "cloves".into())));
+        assert_eq!(p("½-1 cup"), Some(Range(0.5, 1.0, "cup".into())));
+        assert_eq!(p("1½-2 cups"), Some(Range(1.5, 2.0, "cups".into())));
+        assert_eq!(p("1-1½ cups"), Some(Range(1.0, 1.5, "cups".into())));
+        assert_eq!(p("1 1/2 – 2 cups"), Some(Range(1.5, 2.0, "cups".into())));
+        assert_eq!(p("2—3"), Some(Range(2.0, 3.0, String::new())));
+        assert_eq!(p("1 -2 cups"), Some(Range(1.0, 2.0, "cups".into())));
+        // Not cleanly an amount: the callers keep it as written.
+        for s in [
+            "a handful",
+            "1/0 cup",
+            "1 1/0 cup",
+            "½ - cup",
+            "1/2/3 cup",
+            "2 1/2-inch",
+            "2 - - 3 cups",
+            "",
+        ] {
+            assert_eq!(p(s), None, "{s}");
+        }
     }
 
     #[test]

@@ -95,3 +95,23 @@ test('the client\'s invoice link shows the invoice without signing in', async ({
   await visitor.close();
   expect(page).toBeTruthy();
 });
+
+test('the invoice screen shows the same cents the saved invoice has', async ({ page, chef }) => {
+  // $2.00 at 7.25% is 14.5¢ of tax: the server rounds it up to 15¢. The screen
+  // used to add floats and show $0.14 tax (and $1.00 + $0.10 = $1.09 elsewhere).
+  const created = await chef.api('POST', '/api/invoices', {
+    client_name: 'Adeyemi Household',
+    tax_rate: 7.25,
+    line_items: [{ description: 'Dinner for two', quantity: 1, unit_price: 2, amount: 2 }],
+  });
+  expect(created.status, JSON.stringify(created.body)).toBe(201);
+  const saved = (await chef.api('GET', `/api/invoices/${created.body.id}`)).body;
+  expect(Number(saved.tax_amount)).toBe(0.15);
+  expect(Number(saved.total)).toBe(2.15);
+
+  await page.goto(`/invoices/${created.body.id}`);
+  await expect(page.getByLabel('Client Name')).toHaveValue('Adeyemi Household');
+  await expect(page.getByText('$0.15', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('$2.15', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('$0.14', { exact: true })).toHaveCount(0);
+});

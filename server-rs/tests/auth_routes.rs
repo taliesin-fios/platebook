@@ -626,6 +626,68 @@ async fn password_reset_ends_other_sessions(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
+async fn password_reset_ends_links_mailed_before_it(pool: PgPool) {
+    let app = app(pool.clone());
+    let (id, _) = make_account(&pool, "Leaked Kitchen").await;
+    let acct = Account {
+        id,
+        email: "leaked.kitchen@example.com".into(),
+    };
+    // Mailed before the reset: a sign-in link and a second reset link.
+    let magic = sign_one_time(&acct, "magic-login", Duration::from_secs(900), JWT_SECRET);
+    let older_reset = sign_one_time(
+        &acct,
+        "password-reset",
+        Duration::from_secs(1800),
+        JWT_SECRET,
+    );
+    // Token `iat`s are whole seconds; same-second links are still accepted.
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    let reset = sign_one_time(
+        &acct,
+        "password-reset",
+        Duration::from_secs(1800),
+        JWT_SECRET,
+    );
+    let res = post(
+        "/api/auth/reset-password",
+        json!({ "token": reset, "password": "brand-new-password" }),
+    )
+    .send(&app)
+    .await;
+    assert_eq!(res.status, StatusCode::OK);
+
+    let res = get(format!("/api/auth/verify?token={magic}"))
+        .send(&app)
+        .await;
+    assert_eq!(res.headers[header::LOCATION], "/login?error=expired");
+    assert!(res.auth_cookie().is_none());
+
+    let res = post(
+        "/api/auth/reset-password",
+        json!({ "token": older_reset, "password": "attacker-password" }),
+    )
+    .send(&app)
+    .await;
+    assert_eq!(res.status, StatusCode::BAD_REQUEST);
+    assert_eq!(res.body["code"], "TOKEN_EXPIRED");
+    let login = post(
+        "/api/auth/login",
+        json!({ "email": acct.email, "password": "brand-new-password" }),
+    )
+    .send(&app)
+    .await;
+    assert_eq!(login.status, StatusCode::OK);
+
+    // A link mailed after the reset works.
+    let fresh = sign_one_time(&acct, "magic-login", Duration::from_secs(900), JWT_SECRET);
+    let res = get(format!("/api/auth/verify?token={fresh}"))
+        .send(&app)
+        .await;
+    assert_eq!(res.headers[header::LOCATION], "/");
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
 async fn magic_link_verify_sets_cookie_and_is_single_use(pool: PgPool) {
     let app = app(pool.clone());
     let (id, _) = make_account(&pool, "Magic Kitchen").await;

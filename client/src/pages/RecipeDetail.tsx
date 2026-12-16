@@ -4,9 +4,10 @@
 import { useState, useEffect, type ChangeEvent, type FocusEvent, type KeyboardEvent } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import PageHeader from '../components/PageHeader';
+import ConfirmModal from '../components/ConfirmModal';
 import StarRating, { StarDisplay } from '../components/StarRating';
 import { useToast } from '../components/Toast';
-import { apiCall } from '../hooks/useApi';
+import { apiCall, errorMessage } from '../hooks/useApi';
 import { STORE_SECTIONS, detectAllergens } from '../constants';
 import { scaleQty } from '../utils/quantityScale';
 import type { NumInput } from '../utils/numbers';
@@ -70,6 +71,7 @@ export default function RecipeDetail({ edit: editMode }: { edit?: boolean }) {
   const [showInstructions, setShowInstructions] = useState(false);
   const [saving, setSaving] = useState(false);
   const [recipe, setRecipe] = useState<RecipeDetailData | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [notFound, setNotFound] = useState(false);
   // '' while the servings input is cleared mid-edit
   const [viewServings, setViewServings] = useState<number | ''>(4);
@@ -182,6 +184,32 @@ export default function RecipeDetail({ edit: editMode }: { edit?: boolean }) {
   const baseServings = parseInt(String(displayData.servings_base)) || 4;
   // Arithmetic below treats a cleared input ('') as 0, exactly as the JS did
   const viewN = viewServings as number;
+
+  // The recipe list only offers Delete on a touch swipe; this is the way to it
+  // with a mouse or keyboard, with the same Undo. A recipe used in a session
+  // can't be deleted: the server says so, and that message is shown as is.
+  const handleDelete = async () => {
+    if (!recipe) return;
+    const removed = recipe;
+    setConfirmDelete(false);
+    try {
+      await apiCall(`/api/recipes/${removed.id}`, 'DELETE');
+      show(`${removed.name} deleted`, 'info', 6000, async () => {
+        try {
+          await apiCall(`/api/recipes/${removed.id}/restore`, 'POST');
+          show(`${removed.name} restored`, 'success');
+          // Only take the chef back to the recipe if they are still on the
+          // list this delete sent them to; don't pull them off another page.
+          if (window.location.pathname === '/recipes') navigate(`/recipes/${removed.id}`);
+        } catch {
+          show('Could not restore recipe', 'error');
+        }
+      });
+      navigate('/recipes');
+    } catch (err) {
+      show(errorMessage(err) || 'Could not delete recipe', 'error', 6000);
+    }
+  };
 
   if (!isNew && !recipe && !editing && notFound) {
     return (
@@ -586,7 +614,25 @@ export default function RecipeDetail({ edit: editMode }: { edit?: boolean }) {
             )}
           </div>
         )}
+
+        {!isNew && !editing && recipe && (
+          <button
+            onClick={() => setConfirmDelete(true)}
+            className="w-full py-3 mb-3 border border-danger text-danger rounded-xl text-sm font-medium"
+          >
+            Delete recipe
+          </button>
+        )}
       </div>
+
+      <ConfirmModal
+        open={confirmDelete}
+        title="Delete Recipe"
+        message={recipe ? `Delete "${recipe.name}" from your recipe library?` : ''}
+        confirmLabel="Delete"
+        onConfirm={handleDelete}
+        onCancel={() => setConfirmDelete(false)}
+      />
     </div>
   );
 }

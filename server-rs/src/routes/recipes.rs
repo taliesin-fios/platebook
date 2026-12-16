@@ -8,6 +8,7 @@
 //! POST   /api/recipes              — create (+ ingredients)
 //! PUT    /api/recipes/:id          — update (COALESCE semantics, + replace ingredients)
 //! DELETE /api/recipes/:id          — soft delete, blocked while used by a session
+//! POST   /api/recipes/:id/restore  — undo a soft delete (is_active = true)
 //! POST   /api/recipes/import/url   — schema.org JSON-LD import (20 / 15 min per account)
 //! POST   /api/recipes/import/text  — Claude-parsed import (same limit)
 
@@ -40,6 +41,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(list).post(create))
         .route("/{id}", get(detail).put(update).delete(remove))
+        .route("/{id}/restore", post(restore))
         .route("/import/url", post(import_url))
         .route("/import/text", post(import_text))
 }
@@ -335,6 +337,27 @@ async fn remove(mut t: Tenant, Path(raw_id): Path<String>) -> DbResult<Json<Succ
         .bind(recipe.id)
         .execute(&mut *t.tx)
         .await?;
+    t.tx.commit().await?;
+    Ok(Json(SUCCESS))
+}
+
+/// Brings back a recipe removed with `DELETE` (the Undo on the "Recipe deleted" toast).
+/// Only a removed recipe of this account matches; anything else is a 404.
+async fn restore(mut t: Tenant, Path(raw_id): Path<String>) -> DbResult<Json<Success>> {
+    let Some(id) = parse_id(&raw_id) else {
+        return Err(not_found().into());
+    };
+    let res = sqlx::query(
+        "UPDATE recipes SET is_active = true \
+         WHERE id = $1 AND account_id = $2 AND is_active = false",
+    )
+    .bind(id)
+    .bind(t.account.id)
+    .execute(&mut *t.tx)
+    .await?;
+    if res.rows_affected() == 0 {
+        return Err(not_found().into());
+    }
     t.tx.commit().await?;
     Ok(Json(SUCCESS))
 }
