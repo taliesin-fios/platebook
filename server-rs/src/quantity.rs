@@ -197,6 +197,9 @@ static RANGE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(r"^({NUMBER})\s*[-–—]\s*({NUMBER})\s*(.*)$")).expect("regex")
 });
 
+static LEADING_FRACTION: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\d+/\d+").expect("regex"));
+
 /// A parsed amount: the unit is the rest of the text, trimmed, as written.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Amount {
@@ -231,9 +234,13 @@ fn finite(v: Option<f64>) -> Option<f64> {
 pub fn parse_amount(raw: &str) -> Option<Amount> {
     let s = ascii_fractions(raw.trim());
     let s = s.trim();
+    // A "unit" that starts with a dash, a slash or another fraction ("½½ cup"
+    // reads as "1/2 1/2 cup") means the amount wasn't one clean number. A
+    // whole number is fine there: "2 12-oz cans".
     let clean = |unit: &str| {
         let unit = unit.trim();
-        (!unit.starts_with(['-', '–', '—', '/'])).then(|| unit.to_string())
+        (!unit.starts_with(['-', '–', '—', '/']) && !LEADING_FRACTION.is_match(unit))
+            .then(|| unit.to_string())
     };
     if let Some(c) = RANGE.captures(s) {
         // A range must run upwards from above zero ("0-1 tsp" or "1-½ cup"
@@ -402,6 +409,8 @@ mod tests {
             "1/2/3 cup",
             "2 1/2-inch",
             "2 - - 3 cups",
+            "½½ cup",
+            "1/2 1/2 cup",
             "",
         ] {
             assert_eq!(p(s), None, "{s}");
