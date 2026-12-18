@@ -368,7 +368,8 @@ test('a toast is announced, and waits while the pointer or focus is on it', asyn
   await page.mouse.move(5, 5);
   await page.waitForTimeout(2500);
   await expect(toast).toBeVisible();
-  // Once neither is on it, it goes.
+  // Once neither is on it, it goes, after the time it had left when the
+  // pointer first reached it (nearly all of its 6 seconds here).
   await page.getByRole('button', { name: 'Add recipe' }).focus();
-  await expect(toast).toHaveCount(0, { timeout: 5000 });
+  await expect(toast).toHaveCount(0, { timeout: 9000 });
 });
