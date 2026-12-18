@@ -35,12 +35,18 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   // toast can wait while the pointer or keyboard focus is on it (WCAG 2.2.1).
   const endsAt = useRef<Record<number, number>>({});
   const remaining = useRef<Record<number, number>>({});
+  // Whether the pointer or focus is on each toast. Kept from the events
+  // themselves, not from :hover, which can stay on after a tap on touch screens.
+  const hovered = useRef<Record<number, boolean>>({});
+  const focused = useRef<Record<number, boolean>>({});
 
   const dismiss = useCallback((id: number) => {
     clearTimeout(timers.current[id]);
     delete timers.current[id];
     delete endsAt.current[id];
     delete remaining.current[id];
+    delete hovered.current[id];
+    delete focused.current[id];
     setToasts(prev => prev.filter(t => t.id !== id));
   }, []);
 
@@ -94,11 +100,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           <div
             key={t.id}
             data-testid="toast"
-            onMouseEnter={() => pause(t.id)}
-            onMouseLeave={e => { if (!e.currentTarget.contains(document.activeElement)) resume(t.id); }}
-            onFocus={() => pause(t.id)}
+            onMouseEnter={() => { hovered.current[t.id] = true; pause(t.id); }}
+            onMouseLeave={() => { hovered.current[t.id] = false; if (!focused.current[t.id]) resume(t.id); }}
+            onFocus={() => { focused.current[t.id] = true; pause(t.id); }}
             onBlur={e => {
-              if (!e.currentTarget.contains(e.relatedTarget as Node | null) && !e.currentTarget.matches(':hover')) resume(t.id);
+              if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+              focused.current[t.id] = false;
+              if (!hovered.current[t.id]) resume(t.id);
             }}
             className={`toast-enter pointer-events-auto flex items-center justify-between gap-3 px-4 py-3 rounded-xl shadow-lg ${typeStyles[t.type] || typeStyles.success}`}
           >
