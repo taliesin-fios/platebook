@@ -319,3 +319,56 @@ test('text fields are at least 16px at phone width, so focusing one doesn\'t zoo
   expect(room, 'the longest section name fits its picker').toBeGreaterThanOrEqual(0);
   await expectNoSidewaysScroll(page);
 });
+
+test('the bottom bar is links, and the current page is marked', async ({ page, chef }) => {
+  await page.goto('/recipes');
+  const nav = page.getByRole('navigation', { name: 'Main' }).first();
+  await expect(nav.getByRole('link', { name: 'Recipes' })).toHaveAttribute('aria-current', 'page');
+  await expect(nav.getByRole('link', { name: 'Clients' })).not.toHaveAttribute('aria-current', /.+/);
+  await expect(nav.getByRole('link', { name: 'Clients' })).toHaveAttribute('href', '/clients');
+  await nav.getByRole('link', { name: 'Clients' }).click();
+  await page.waitForURL(/\/clients$/);
+});
+
+test('the Recipes add menu closes on Escape and gives focus back to its button', async ({ page, chef }) => {
+  await page.goto('/recipes');
+  const add = page.getByRole('button', { name: 'Add recipe' });
+  await add.click();
+  await expect(add).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('button', { name: 'Add Manually' })).toBeVisible();
+  // Tab moves from the + button into the menu.
+  await add.focus();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: /Menu Planner/ })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Add Manually' })).toHaveCount(0);
+  await expect(add).toHaveAttribute('aria-expanded', 'false');
+  await expect(add).toBeFocused();
+});
+
+test('a toast is announced, and waits while the pointer or focus is on it', async ({ page, chef }) => {
+  const recipe = await chef.api('POST', '/api/recipes', { name: 'Quince Tart', category: 'Desserts' });
+  expect(recipe.status, JSON.stringify(recipe.body)).toBe(201);
+  await page.goto(`/recipes/${recipe.body.id}`);
+  await page.getByRole('button', { name: 'Delete recipe' }).click();
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.waitForURL(/\/recipes$/);
+
+  const toast = page.getByTestId('toast');
+  await expect(toast).toContainText('Quince Tart deleted');
+  // It sits in a live region, so screen readers read it out.
+  await expect(page.locator('[aria-live="polite"]').filter({ has: toast })).toHaveCount(1);
+
+  // The Undo toast shows for 6 seconds; with the pointer on it, it stays.
+  await toast.hover();
+  await page.waitForTimeout(7500);
+  await expect(toast).toBeVisible();
+  // Keyboard focus on Undo keeps it too, after the pointer leaves.
+  await page.getByRole('button', { name: 'Undo' }).focus();
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(2500);
+  await expect(toast).toBeVisible();
+  // Once neither is on it, it goes.
+  await page.getByRole('button', { name: 'Add recipe' }).focus();
+  await expect(toast).toHaveCount(0, { timeout: 5000 });
+});

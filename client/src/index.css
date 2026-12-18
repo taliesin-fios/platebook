@@ -331,6 +331,7 @@
   border: none;
   background: transparent;
   transition: color 0.15s ease;
+  text-decoration: none;
   min-height: 60px;
 }
 
@@ -497,6 +498,7 @@
     background: transparent;
     cursor: pointer;
     transition: background 0.15s ease, color 0.15s ease;
+    text-decoration: none;
     min-height: 40px;
     text-align: left;
   }

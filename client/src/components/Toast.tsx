@@ -31,19 +31,47 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   // C7: track timer IDs so we can clear them on early dismiss
   const timers = useRef<Record<number, ReturnType<typeof setTimeout>>>({});
+  // When each running timer ends, and how long is left on a paused one, so a
+  // toast can wait while the pointer or keyboard focus is on it (WCAG 2.2.1).
+  const endsAt = useRef<Record<number, number>>({});
+  const remaining = useRef<Record<number, number>>({});
 
   const dismiss = useCallback((id: number) => {
     clearTimeout(timers.current[id]);
     delete timers.current[id];
+    delete endsAt.current[id];
+    delete remaining.current[id];
     setToasts(prev => prev.filter(t => t.id !== id));
   }, []);
+
+  const startTimer = useCallback((id: number, ms: number) => {
+    clearTimeout(timers.current[id]);
+    endsAt.current[id] = Date.now() + ms;
+    delete remaining.current[id];
+    timers.current[id] = setTimeout(() => dismiss(id), ms);
+  }, [dismiss]);
+
+  const pause = useCallback((id: number) => {
+    if (remaining.current[id] !== undefined || endsAt.current[id] === undefined) return;
+    clearTimeout(timers.current[id]);
+    delete timers.current[id];
+    remaining.current[id] = Math.max(endsAt.current[id] - Date.now(), 0);
+  }, []);
+
+  const resume = useCallback((id: number) => {
+    const left = remaining.current[id];
+    if (left === undefined) return;
+    // Give a little time back so the toast doesn't vanish the moment the
+    // pointer or focus leaves it.
+    startTimer(id, Math.max(left, 1500));
+  }, [startTimer]);
 
   const show = useCallback((message: ReactNode, type: ToastType = 'success', duration = 3000, undoFn: (() => void) | null = null) => {
     const id = ++toastId;
     setToasts(prev => [...prev, { id, message, type, undoFn }]);
-    timers.current[id] = setTimeout(() => dismiss(id), duration + 300);
+    startTimer(id, duration + 300);
     return id;
-  }, [dismiss]);
+  }, [startTimer]);
 
   const typeStyles: Record<ToastType, string> = {
     success: 'bg-green-dark text-white',
@@ -55,10 +83,23 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={{ show, dismiss }}>
       {children}
-      <div className="fixed bottom-20 left-4 right-4 z-100 flex flex-col gap-2 pointer-events-none md:left-[220px]">
+      {/* The container is always in the page and is a live region, so screen
+          readers announce each toast (and its Undo) as it appears. */}
+      <div
+        aria-live="polite"
+        aria-relevant="additions text"
+        className="fixed bottom-20 left-4 right-4 z-100 flex flex-col gap-2 pointer-events-none md:left-[220px]"
+      >
         {toasts.map(t => (
           <div
             key={t.id}
+            data-testid="toast"
+            onMouseEnter={() => pause(t.id)}
+            onMouseLeave={e => { if (!e.currentTarget.contains(document.activeElement)) resume(t.id); }}
+            onFocus={() => pause(t.id)}
+            onBlur={e => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null) && !e.currentTarget.matches(':hover')) resume(t.id);
+            }}
             className={`toast-enter pointer-events-auto flex items-center justify-between gap-3 px-4 py-3 rounded-xl shadow-lg ${typeStyles[t.type] || typeStyles.success}`}
           >
             <span className="text-sm font-medium">{t.message}</span>

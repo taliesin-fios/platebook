@@ -2,7 +2,7 @@
 // Copyright (c) 2026 taliesin-fios. Platebook: https://github.com/taliesin-fios/platebook
 
 import { useEffect, useState } from 'react';
-import { useNavigate, useLocation } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { localTodayStr } from '../utils/dateUtils';
 
 interface IconProps {
@@ -68,7 +68,6 @@ const TABS = [
 ];
 
 export default function BottomNav() {
-  const navigate = useNavigate();
   const location = useLocation();
   const [upcomingCount, setUpcomingCount] = useState(0);
 
@@ -89,26 +88,28 @@ export default function BottomNav() {
   };
 
   return (
-    <nav className="bottom-nav">
+    <nav className="bottom-nav" aria-label="Main">
       {TABS.map(({ path, label, Icon }) => {
         const active = isActive(path);
         const showBadge = path === '/sessions' && upcomingCount > 0;
         return (
-          <button
+          <Link
             key={path}
+            to={path}
+            aria-current={active ? 'page' : undefined}
             className={`bottom-nav-item ${active ? 'active' : 'inactive'}`}
-            onClick={() => navigate(path)}
           >
             <div className="relative">
               <Icon filled={active} />
               {showBadge && (
-                <span className="absolute -top-1 -right-2 bg-danger text-white text-[10px] font-bold w-4 h-4 rounded-full flex items-center justify-center">
+                <span aria-hidden="true" className="absolute -top-1 -right-2 bg-danger text-white text-[10px] font-bold w-4 h-4 rounded-full flex items-center justify-center">
                   {upcomingCount > 9 ? '9+' : upcomingCount}
                 </span>
               )}
             </div>
             <span className="text-[11px] font-medium">{label}</span>
-          </button>
+            {showBadge && <span className="sr-only">, {upcomingCount} upcoming</span>}
+          </Link>
         );
       })}
     </nav>
