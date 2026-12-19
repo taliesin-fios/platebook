@@ -1175,6 +1175,58 @@ async fn planner_scales_and_groups(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
+async fn planner_adds_up_and_scales_ranges(pool: PgPool) {
+    let c = chef(&pool, "Range Kitchen").await;
+    let mut ids = Vec::new();
+    for (name, garlic) in [("Soup", "2-3 cloves"), ("Stir Fry", "2-3 cloves")] {
+        let r = c
+            .post(
+                "/api/recipes",
+                json!({
+                    "name": name,
+                    "servings_base": 4,
+                    "ingredients": [{ "name": "Garlic", "qty_4_serving": garlic, "store_section": "Produce" }],
+                }),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+        ids.push(r.body["id"].as_i64().unwrap());
+    }
+    let item = |res: &serde_json::Value| res["sections"][0]["items"][0].clone();
+
+    // The same range from two recipes is added up, not shown once.
+    let res = c
+        .post(
+            "/api/planner/ingredients",
+            json!({ "recipe_ids": ids, "serving_size": 4 }),
+        )
+        .await
+        .body;
+    assert_eq!(res["total_items"], 1, "{res}");
+    assert_eq!(item(&res)["quantity"], "4-6 cloves");
+    assert_eq!(item(&res)["amount"], serde_json::Value::Null);
+    assert_eq!(item(&res)["multi_source"], true);
+
+    // A range scales at both ends with the serving size.
+    let res = c
+        .post(
+            "/api/planner/ingredients",
+            json!({ "recipe_ids": [ids[0]], "serving_size": 8 }),
+        )
+        .await
+        .body;
+    assert_eq!(item(&res)["quantity"], "4-6 cloves");
+    let res = c
+        .post(
+            "/api/planner/ingredients",
+            json!({ "recipe_ids": [ids[0]], "serving_size": 2 }),
+        )
+        .await
+        .body;
+    assert_eq!(item(&res)["quantity"], "1-1 1/2 cloves");
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
 async fn costs_summary_and_csv(pool: PgPool) {
     let c = chef(&pool, "Cost Kitchen").await;
     let client = c
