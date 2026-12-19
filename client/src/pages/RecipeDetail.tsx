@@ -205,9 +205,25 @@ export default function RecipeDetail({ edit: editMode }: { edit?: boolean }) {
           show('Could not restore recipe', 'error');
         }
       });
-      navigate('/recipes');
+      // Replace this page in the history, so Back doesn't land on a recipe
+      // that no longer exists.
+      navigate('/recipes', { replace: true });
     } catch (err) {
       show(errorMessage(err) || 'Could not delete recipe', 'error', 6000);
+    }
+  };
+
+  // A deleted recipe can still be opened (past sessions link to it), so say
+  // it's deleted and offer to bring it back, instead of Edit and Delete.
+  const isDeleted = !!recipe && !recipe.is_active;
+  const handleRestore = async () => {
+    if (!recipe) return;
+    try {
+      await apiCall(`/api/recipes/${recipe.id}/restore`, 'POST');
+      setRecipe({ ...recipe, is_active: 1 });
+      show(`${recipe.name} restored`, 'success');
+    } catch {
+      show('Could not restore recipe', 'error');
     }
   };
 
@@ -238,7 +254,7 @@ export default function RecipeDetail({ edit: editMode }: { edit?: boolean }) {
         title={isNew ? 'New Recipe' : displayData.name || 'Recipe'}
         back={editing && !isNew ? () => setEditing(false) : '/recipes'}
         action={
-          !editing ? (
+          isDeleted ? undefined : !editing ? (
             <button onClick={() => setEditing(true)} className="text-white text-sm font-medium" style={{ minHeight: 'auto' }}>Edit</button>
           ) : (
             <button onClick={handleSave} disabled={saving} className="text-white text-sm font-semibold" style={{ minHeight: 'auto' }}>
@@ -249,6 +265,15 @@ export default function RecipeDetail({ edit: editMode }: { edit?: boolean }) {
       />
 
       <div className="px-4 pt-4 pb-28">
+
+        {isDeleted && !editing && (
+          <div role="status" className="card mb-3 border border-amber-300 bg-amber-50 text-sm text-gray-800">
+            <p className="mb-2">This recipe was deleted. Past sessions still show it, but it isn't in your recipe list.</p>
+            <button onClick={handleRestore} className="text-sm font-semibold text-navy underline" style={{ minHeight: 'auto' }}>
+              Restore recipe
+            </button>
+          </div>
+        )}
 
         {/* ── VIEW MODE HEADER ──────────────────────────────────────────── */}
         {!editing && (
@@ -504,13 +529,13 @@ export default function RecipeDetail({ edit: editMode }: { edit?: boolean }) {
                 // (fields are 16px there so iOS doesn't zoom). DOM order is the
                 // same in both layouts: name, amount, section, remove.
                 <div className="text-xs mb-3">
-                  <div className="grid gap-x-2 border-b border-gray-200 py-2 text-gray-500 font-medium grid-cols-[minmax(0,1fr)_6rem] sm:grid-cols-[minmax(0,1fr)_6rem_12rem_1.5rem]" aria-hidden="true">
+                  <div className="grid gap-x-2 border-b border-gray-200 py-2 text-gray-500 font-medium grid-cols-[minmax(0,1fr)_6rem] sm:grid-cols-[minmax(0,1fr)_6rem_12rem_2rem]" aria-hidden="true">
                     <span>Ingredient</span>
                     <span className="text-center">Qty for {form.servings_base || 4}</span>
                     <span className="hidden sm:block">Section</span>
                   </div>
                   {form.ingredients.map((ing, i) => (
-                    <div key={i} className="grid gap-x-2 gap-y-1.5 py-1.5 border-b border-gray-100 last:border-0 items-center grid-cols-[minmax(0,1fr)_6rem] sm:grid-cols-[minmax(0,1fr)_6rem_12rem_1.5rem]">
+                    <div key={i} className="grid gap-x-2 gap-y-1.5 py-1.5 border-b border-gray-100 last:border-0 items-center grid-cols-[minmax(0,1fr)_6rem] sm:grid-cols-[minmax(0,1fr)_6rem_12rem_2rem]">
                       <input
                         aria-label={`Ingredient ${i + 1} name`}
                         value={ing.name}
@@ -520,7 +545,7 @@ export default function RecipeDetail({ edit: editMode }: { edit?: boolean }) {
                         style={{ minHeight: '32px' }}
                       />
                       <input
-                        aria-label={`Ingredient ${i + 1} quantity`}
+                        aria-label={`Ingredient ${i + 1} amount for ${form.servings_base || 4} servings`}
                         value={ing.qty_4_serving || ''}
                         onChange={e => updateIngredient(i, 'qty_4_serving', e.target.value)}
                         placeholder="e.g. 2 cups"
@@ -538,8 +563,8 @@ export default function RecipeDetail({ edit: editMode }: { edit?: boolean }) {
                       </select>
                       <button aria-label={`Remove ${ing.name || 'ingredient'}`}
                         onClick={() => removeIngredient(i)}
-                        className="text-danger text-base leading-none justify-self-end sm:justify-self-center px-2"
-                        style={{ minHeight: '32px' }}
+                        className="text-danger text-base leading-none justify-self-end sm:justify-self-center"
+                        style={{ minHeight: '32px', minWidth: '32px' }}
                         title="Remove ingredient"
                       >×</button>
                     </div>
@@ -610,7 +635,7 @@ export default function RecipeDetail({ edit: editMode }: { edit?: boolean }) {
           </div>
         )}
 
-        {!isNew && !editing && recipe && (
+        {!isNew && !editing && recipe && !isDeleted && (
           <button
             onClick={() => setConfirmDelete(true)}
             className="w-full py-3 mb-3 border border-danger text-danger rounded-xl text-sm font-medium"

@@ -2,7 +2,7 @@
 // Copyright (c) 2026 taliesin-fios. Platebook: https://github.com/taliesin-fios/platebook
 
 import { useEffect, useState, useContext } from 'react';
-import { useNavigate, useLocation } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { useAuth, SettingsContext } from '../App';
 import { localTodayStr } from '../utils/dateUtils';
 import { APP_NAME } from '../constants';
@@ -86,7 +86,6 @@ const TABS = [
 ];
 
 export default function SideNav() {
-  const navigate    = useNavigate();
   const location    = useLocation();
   const { logout }  = useAuth();
   const appSettings = useContext(SettingsContext);
@@ -128,46 +127,50 @@ export default function SideNav() {
       </div>
 
       {/* Main nav */}
-      <nav className="side-nav-links">
+      <nav className="side-nav-links" aria-label="Main">
         {TABS.map(({ path, label, Icon }) => {
           const active     = isActive(path);
           const showBadge  = path === '/sessions' && upcoming > 0;
           return (
-            <button
+            <Link
               key={path}
+              to={path}
+              aria-current={active ? 'page' : undefined}
               className={`side-nav-item ${active ? 'side-nav-item-active' : 'side-nav-item-inactive'}`}
-              onClick={() => navigate(path)}
             >
               <span className="relative">
                 <Icon filled={active} />
                 {showBadge && (
-                  <span className="absolute -top-1 -right-2 bg-danger text-white text-[9px] font-bold w-3.5 h-3.5 rounded-full flex items-center justify-center">
+                  <span aria-hidden="true" className="absolute -top-1 -right-2 bg-danger text-white text-[9px] font-bold w-3.5 h-3.5 rounded-full flex items-center justify-center">
                     {upcoming > 9 ? '9+' : upcoming}
                   </span>
                 )}
               </span>
               <span className="side-nav-label">{label}</span>
-            </button>
+              {showBadge && <span className="sr-only">, {upcoming} upcoming</span>}
+            </Link>
           );
         })}
       </nav>
 
       {/* Settings + Logout at bottom */}
       <div className="side-nav-footer">
-        <button
+        <Link
+          to="/guide"
+          aria-current={isActive('/guide') ? 'page' : undefined}
           className={`side-nav-item ${isActive('/guide') ? 'side-nav-item-active' : 'side-nav-item-inactive'}`}
-          onClick={() => navigate('/guide')}
         >
           <GuideIcon />
           <span className="side-nav-label">Guide</span>
-        </button>
-        <button
+        </Link>
+        <Link
+          to="/settings"
+          aria-current={isActive('/settings') ? 'page' : undefined}
           className={`side-nav-item ${isActive('/settings') ? 'side-nav-item-active' : 'side-nav-item-inactive'}`}
-          onClick={() => navigate('/settings')}
         >
           <SettingsIcon filled={isActive('/settings')} />
           <span className="side-nav-label">Settings</span>
-        </button>
+        </Link>
         <button
           className="side-nav-item side-nav-item-inactive"
           onClick={logout}

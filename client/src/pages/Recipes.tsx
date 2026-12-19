@@ -43,6 +43,17 @@ export default function Recipes() {
   const [deleteTarget, setDeleteTarget] = useState<Recipe | null>(null);
   const [swipedId, setSwipedId] = useState<number | null>(null);
   const [fabOpen, setFabOpen] = useState(false);
+  const fabRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!fabOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setFabOpen(false);
+      fabRef.current?.focus();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [fabOpen]);
   const touchStart = useRef<Record<number, number>>({});
 
   const load = () => {
@@ -200,10 +211,15 @@ export default function Recipes() {
         ))}
       </div>
 
-      {/* FAB with menu */}
+      {/* FAB with menu. The menu comes after the button so Tab moves into it;
+          Escape closes it and puts focus back on the button. */}
+      <button ref={fabRef} aria-label="Add recipe" aria-expanded={fabOpen} aria-controls="recipes-add-menu" className="fab" onClick={() => setFabOpen(prev => !prev)}>
+        <span style={{ fontSize: '24px', transition: 'transform 0.2s', transform: fabOpen ? 'rotate(45deg)' : 'none' }}>+</span>
+      </button>
+
       {fabOpen && (
         <div className="fixed inset-0 z-30" onClick={() => setFabOpen(false)}>
-          <div className="absolute bottom-[148px] right-5 flex flex-col gap-2 items-end" onClick={e => e.stopPropagation()}>
+          <div id="recipes-add-menu" className="absolute bottom-[148px] right-5 flex flex-col gap-2 items-end" onClick={e => e.stopPropagation()}>
             <button
               onClick={() => { navigate('/planner'); setFabOpen(false); }}
               className="flex items-center gap-2 bg-green-dark text-white px-4 py-2.5 rounded-xl shadow-lg text-sm font-medium"
@@ -225,10 +241,6 @@ export default function Recipes() {
           </div>
         </div>
       )}
-      <button aria-label="Add recipe" aria-expanded={fabOpen} className="fab" onClick={() => setFabOpen(prev => !prev)}>
-        <span style={{ fontSize: '24px', transition: 'transform 0.2s', transform: fabOpen ? 'rotate(45deg)' : 'none' }}>+</span>
-      </button>
-
       <ConfirmModal
         open={!!deleteTarget}
         title="Delete Recipe"

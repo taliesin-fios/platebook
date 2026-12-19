@@ -113,6 +113,26 @@ test('a chef deletes a recipe from its page and can undo; one used in a session 
   await expect.poll(async () =>
     (await chef.api('GET', '/api/recipes')).body.some(r => r.id === spare.body.id)).toBe(true);
 
+  // Back after a delete doesn't land on the deleted recipe as if it were
+  // still there; opened another way, a deleted recipe says so and can be
+  // restored.
+  const gone = await chef.api('POST', '/api/recipes', { name: 'Burnt Fig Jam', category: 'Desserts' });
+  await page.goto('/recipes');
+  await page.goto(`/recipes/${gone.body.id}`);
+  await page.getByRole('button', { name: 'Delete recipe' }).click();
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.waitForURL(/\/recipes$/);
+  await page.goBack();
+  await expect(page).not.toHaveURL(new RegExp(`/recipes/${gone.body.id}$`));
+  await page.goto(`/recipes/${gone.body.id}`);
+  await expect(page.getByText('This recipe was deleted.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Delete recipe' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Edit' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Restore recipe' }).click();
+  await expect(page.getByText('This recipe was deleted.')).toHaveCount(0);
+  await expect.poll(async () =>
+    (await chef.api('GET', '/api/recipes')).body.some(r => r.id === gone.body.id)).toBe(true);
+
   // A recipe on a session can't be deleted; the chef is told why, not "could not".
   const client = await chef.api('POST', '/api/clients', { name: 'Lindqvist Household' });
   const used = await chef.api('POST', '/api/recipes', { name: 'Saffron Rice', category: 'Sides' });
