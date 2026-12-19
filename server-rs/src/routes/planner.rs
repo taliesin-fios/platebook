@@ -41,6 +41,8 @@ pub fn router() -> Router<AppState> {
 #[derive(Debug, Clone, PartialEq)]
 struct Parsed {
     value: f64,
+    /// The top of a range ("2-3 cloves" → 3); the same as `value` otherwise.
+    hi: f64,
     raw_unit: String,
     norm_unit: String,
     unparseable: bool,
@@ -54,6 +56,7 @@ fn parse_qty_string(s: &str) -> Parsed {
     if s.is_empty() {
         return Parsed {
             value: 0.0,
+            hi: 0.0,
             raw_unit: String::new(),
             norm_unit: String::new(),
             unparseable: false,
@@ -63,23 +66,40 @@ fn parse_qty_string(s: &str) -> Parsed {
     if TO_TASTE.is_match(s) {
         return Parsed {
             value: 0.0,
+            hi: 0.0,
             raw_unit: s.to_lowercase(),
             norm_unit: "to taste".into(),
             unparseable: true,
         };
     }
-    if let Some(Amount::Single(value, raw_unit)) = parse_amount(s) {
-        return Parsed {
-            value,
-            norm_unit: normalize_unit(&raw_unit),
-            raw_unit,
-            unparseable: false,
-        };
+    match parse_amount(s) {
+        Some(Amount::Single(value, raw_unit)) => {
+            return Parsed {
+                value,
+                hi: value,
+                norm_unit: normalize_unit(&raw_unit),
+                raw_unit,
+                unparseable: false,
+            };
+        }
+        // A range scales at both ends and adds up with the same ingredient in
+        // the same unit, like a single amount ("2-3 cloves" twice → "4-6").
+        Some(Amount::Range(lo, hi, raw_unit)) => {
+            return Parsed {
+                value: lo,
+                hi,
+                norm_unit: normalize_unit(&raw_unit),
+                raw_unit,
+                unparseable: false,
+            };
+        }
+        None => {}
     }
-    // Anything else (text, a range, "1/0 cup"): 1 of the full string,
-    // shown exactly as the recipe wrote it.
+    // Anything else (text, "1/0 cup"): 1 of the full string, shown exactly
+    // as the recipe wrote it.
     Parsed {
         value: 1.0,
+        hi: 1.0,
         raw_unit: s.to_string(),
         norm_unit: s.to_lowercase(),
         unparseable: true,
@@ -131,6 +151,8 @@ struct Row {
 struct Entry {
     display_name: String,
     value: f64,
+    /// Top of the total when any amount was a range; equal to `value` otherwise.
+    hi: f64,
     raw_unit: String,
     norm_unit: String,
     unparseable: bool,
@@ -209,6 +231,7 @@ pub async fn plan(
         let mut parsed = parse_qty_string(row.qty_4_serving.as_deref().unwrap_or(""));
         if !parsed.unparseable && parsed.value != 0.0 && scale != 1.0 {
             parsed.value *= scale;
+            parsed.hi *= scale;
         }
         let key = format!("{}::{}", normalize_name(&row.name), parsed.norm_unit);
         match merged.get_mut(&key) {
@@ -219,6 +242,7 @@ pub async fn plan(
                     Entry {
                         display_name: row.name.trim().to_string(),
                         value: parsed.value,
+                        hi: parsed.hi,
                         raw_unit: parsed.raw_unit,
                         norm_unit: parsed.norm_unit,
                         unparseable: parsed.unparseable,
@@ -233,6 +257,7 @@ pub async fn plan(
             Some(e) => {
                 if !parsed.unparseable {
                     e.value += parsed.value;
+                    e.hi += parsed.hi;
                 }
                 if !e.source_dishes.contains(&row.recipe_name) {
                     e.source_dishes.push(row.recipe_name);
@@ -245,18 +270,22 @@ pub async fn plan(
         .into_iter()
         .filter_map(|k| merged.remove(&k))
         .map(|e| {
+            let is_range = !e.unparseable && e.hi - e.value > 1e-9;
             let unit = if e.unparseable {
                 e.raw_unit.clone()
             } else {
-                display_unit(&e.norm_unit, &e.raw_unit, e.value)
+                display_unit(&e.norm_unit, &e.raw_unit, e.hi)
             };
             PlannerItem {
                 quantity: if e.unparseable {
                     unit.clone()
+                } else if is_range {
+                    format!("{}-{}", format_qty(e.value, ""), format_qty(e.hi, &unit))
                 } else {
                     format_qty(e.value, &unit)
                 },
-                amount: (!e.unparseable).then_some(e.value),
+                // A range has no one number.
+                amount: (!e.unparseable && !is_range).then_some(e.value),
                 unit,
                 multi_source: e.source_dishes.len() > 1,
                 name: e.display_name,
@@ -361,18 +390,25 @@ mod tests {
         assert_eq!(parse_qty_string("¾ tsp").value, 0.75);
         // Not cleanly one amount: kept exactly as the chef wrote it (not the
         // ASCII form), never half-parsed into a unit like "-1 cup".
-        for s in [
-            "1/0 cup",
-            "1 1/0 cup",
-            "½-1 cup",
-            "1½-2 cups",
-            "2-3 cloves",
-            "½ - cup",
-        ] {
+        for s in ["1/0 cup", "1 1/0 cup", "½ - cup", "1-½ cup"] {
             let p = parse_qty_string(s);
             assert!(p.unparseable, "{s}");
             assert_eq!(p.raw_unit, s);
             assert!(p.value.is_finite(), "{s}");
         }
+    }
+
+    #[test]
+    fn reads_ranges_at_both_ends() {
+        let p = parse_qty_string("2-3 cloves");
+        assert!(!p.unparseable);
+        assert_eq!((p.value, p.hi, p.norm_unit.as_str()), (2.0, 3.0, "cloves"));
+        let p = parse_qty_string("½-1 cup");
+        assert_eq!((p.value, p.hi, p.norm_unit.as_str()), (0.5, 1.0, "cup"));
+        let p = parse_qty_string("1½-2 cups");
+        assert_eq!((p.value, p.hi), (1.5, 2.0));
+        // A single amount is its own top.
+        let p = parse_qty_string("2 cups");
+        assert_eq!((p.value, p.hi), (2.0, 2.0));
     }
 }
