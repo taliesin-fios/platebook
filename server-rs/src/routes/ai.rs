@@ -191,6 +191,7 @@ Allergens to EXCLUDE completely: {}.
 Liked proteins: {}.
 Spice tolerance: {}.
 Foods to avoid: {}.
+Dietary notes: {}.
 Session window: {} hours.
 Suggest {dish_count} dishes from the recipe list below. They must work well together, avoid all flagged allergens, and share ingredients where possible.
 Recipe list:
@@ -211,6 +212,11 @@ Recipe list:
             .clone()
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "none stated".into()),
+        client
+            .dietary_notes
+            .clone()
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "none".into()),
         window.normalize(),
     );
 

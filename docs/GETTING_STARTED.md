@@ -168,7 +168,7 @@ At the bottom of a session's page:
 3. Check everything. Tap **+ Add Line Item** for a blank line or one of the quick presets (Grocery Shopping, Delivery Fee, Gratuity and more). Set **Tax** if you charge it, and write a **Message to Client** if you like. **Internal Notes** are only for you.
 4. Tap **💾 Save**.
 
-Platebook doesn't take a booking deposit off the invoice for you. If your terms say the deposit counts toward the first invoice, adjust the lines before you send it.
+Platebook doesn't take a booking deposit off the invoice for you, and its suggested terms say so. If you change your terms to say the deposit counts toward the first invoice, adjust the lines before you send it.
 
 You can also start an invoice from a client's page (**🧾 Invoice**) or from **Invoices → + New**.
 

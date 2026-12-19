@@ -14,7 +14,7 @@ import type { Client } from '../types';
 /** Editable client fields. Loaded rows can carry nulls in the optional text columns. */
 type ClientFormData = Pick<Client,
   | 'phone' | 'email' | 'address' | 'household_type' | 'disliked_foods' | 'spice_tolerance'
-  | 'stovetop_type' | 'parking_notes' | 'preferred_day' | 'preferred_time' | 'grocery_handling' | 'chef_notes'
+  | 'stovetop_type' | 'parking_notes' | 'preferred_day' | 'preferred_time' | 'grocery_handling' | 'chef_notes' | 'dietary_notes'
   | 'allergens' | 'dietary_styles' | 'liked_proteins' | 'equipment'
 > & {
   name: string;
@@ -166,7 +166,7 @@ export default function ClientForm() {
     oven_available: 1, stovetop_type: 'Gas', equipment: [],
     client_containers: 0, parking_notes: '',
     preferred_day: '', preferred_time: '', grocery_handling: 'Chef shops',
-    chef_notes: '',
+    chef_notes: '', dietary_notes: '',
   });
 
   useEffect(() => {
@@ -390,8 +390,9 @@ export default function ClientForm() {
           </div>
           <div>
             <Label htmlFor="client-additional-dietary-notes">Additional Dietary Notes</Label>
-            <textarea id="client-additional-dietary-notes" rows={2} value={form.chef_notes || ''}
-              onChange={e => set('chef_notes', e.target.value)} />
+            <textarea id="client-additional-dietary-notes" rows={2} value={form.dietary_notes || ''}
+              onChange={e => set('dietary_notes', e.target.value)}
+              placeholder="e.g., low sodium, no pork, cooks for a toddler" />
           </div>
         </Section>
 

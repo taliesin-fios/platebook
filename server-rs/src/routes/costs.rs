@@ -151,10 +151,12 @@ async fn summary(mut t: Tenant) -> DbResult<Json<CostSummary>> {
     .await?;
     let ar = sqlx::query_as::<_, Ar>(
         "SELECT
-           COALESCE(SUM(CASE WHEN status != 'void' THEN total ELSE 0 END), 0)           AS invoiced_total,
+           -- A draft hasn't been sent, so the client owes nothing on it yet:
+           -- like accounts receivable, these totals count sent and paid only.
+           COALESCE(SUM(CASE WHEN status IN ('sent','paid') THEN total ELSE 0 END), 0)  AS invoiced_total,
            COALESCE(SUM(CASE WHEN status = 'paid' THEN total ELSE 0 END), 0)            AS collected_total,
-           COALESCE(SUM(CASE WHEN status IN ('draft','sent') THEN total ELSE 0 END), 0) AS outstanding_total,
-           COUNT(CASE WHEN status IN ('draft','sent') AND due_date < $2 THEN 1 END) AS overdue_count,
+           COALESCE(SUM(CASE WHEN status = 'sent' THEN total ELSE 0 END), 0)            AS outstanding_total,
+           COUNT(CASE WHEN status = 'sent' AND due_date < $2 THEN 1 END)               AS overdue_count,
            COALESCE(SUM(CASE WHEN status = 'paid'
              AND date_trunc('month', paid_at AT TIME ZONE $3) = date_trunc('month', $2::timestamp)
              THEN total ELSE 0 END), 0) AS collected_mtd,
