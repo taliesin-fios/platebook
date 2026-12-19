@@ -21,7 +21,8 @@ const fmtDate = (str: string | null) => {
   try { return format(parseLocalDate(str), 'MMM d, yyyy'); } catch { return str; }
 };
 const isOverdue = (due: string | null, status: string) => {
-  if (!due || status === 'paid' || status === 'void') return false;
+  // Only a sent invoice can be overdue: a draft hasn't reached the client.
+  if (!due || status !== 'sent') return false;
   // Overdue from the day after the due date, on the chef's local calendar.
   return due < localTodayStr();
 };

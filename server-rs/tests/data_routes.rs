@@ -2041,3 +2041,83 @@ async fn recipe_list_flags_allergens_and_save_refuses_the_lasagna(pool: PgPool) 
         .await;
     assert_eq!(ok.status, StatusCode::CREATED, "{}", ok.body);
 }
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_draft_invoice_is_not_owed_or_overdue(pool: PgPool) {
+    // Like accounts receivable: a draft hasn't reached the client, so the
+    // invoiced, outstanding and overdue figures count sent invoices only.
+    let c = chef(&pool, "Draft Kitchen").await;
+    let client = c.post("/api/clients", json!({ "name": "Dana" })).await;
+    let cid = client.body["id"].as_i64().unwrap();
+    let yesterday = today_at(0) - chrono::Duration::days(1);
+    for (status, price) in [("draft", 40), ("sent", 10)] {
+        let inv = c
+            .post(
+                "/api/invoices",
+                json!({ "client_id": cid, "status": status, "due_date": yesterday.to_string(),
+                        "line_items": [{ "quantity": 1, "unit_price": price }] }),
+            )
+            .await;
+        assert_eq!(inv.status, StatusCode::CREATED, "{}", inv.body);
+    }
+    let s = c.get("/api/costs/summary").await.body;
+    assert_eq!(s["outstanding_total"], 10.0, "{s}");
+    assert_eq!(s["invoiced_total"], 10.0, "{s}");
+    assert_eq!(s["overdue_count"], 1, "{s}");
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn planner_takes_serving_sizes_from_1_to_200(pool: PgPool) {
+    let c = chef(&pool, "Serving Kitchen").await;
+    let (_, recipe, _) = basics(&c).await;
+    for bad in [json!(0), json!(-2), json!(201), json!("lots")] {
+        let res = c
+            .post(
+                "/api/planner/ingredients",
+                json!({ "recipe_ids": [recipe], "serving_size": bad }),
+            )
+            .await;
+        assert_eq!(res.status, StatusCode::BAD_REQUEST, "{bad}: {}", res.body);
+    }
+    for ok in [json!(1), json!("8"), json!(200), serde_json::Value::Null] {
+        let res = c
+            .post(
+                "/api/planner/ingredients",
+                json!({ "recipe_ids": [recipe], "serving_size": ok }),
+            )
+            .await;
+        assert_eq!(res.status, StatusCode::OK, "{ok}: {}", res.body);
+    }
+    let pdf = c
+        .get(&format!(
+            "/api/planner/pdf?recipe_ids={recipe}&serving_size=0&date=2026-04-02"
+        ))
+        .await;
+    assert_eq!(pdf.status, StatusCode::BAD_REQUEST);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn dietary_notes_are_their_own_field(pool: PgPool) {
+    // The form's "Additional Dietary Notes" box no longer shares chef_notes.
+    let c = chef(&pool, "Notes Kitchen").await;
+    let made = c
+        .post(
+            "/api/clients",
+            json!({ "name": "Rae", "chef_notes": "Gate code is on file", "dietary_notes": "Low sodium" }),
+        )
+        .await;
+    assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
+    assert_eq!(made.body["dietary_notes"], "Low sodium");
+    assert_eq!(made.body["chef_notes"], "Gate code is on file");
+    let id = made.body["id"].as_i64().unwrap();
+    let edited = c
+        .put(
+            &format!("/api/clients/{id}"),
+            json!({ "dietary_notes": "No pork" }),
+        )
+        .await;
+    assert_eq!(edited.status, StatusCode::OK, "{}", edited.body);
+    let got = c.get(&format!("/api/clients/{id}")).await.body;
+    assert_eq!(got["dietary_notes"], "No pork");
+    assert_eq!(got["chef_notes"], "Gate code is on file");
+}

@@ -470,7 +470,7 @@ async fn seed_demo(conn: &mut PgConnection, id: i64) -> Result<(), sqlx::Error> 
              default_service_fee = 275, logo_base64 = NULL, invoice_prefix = 'INV',
              deposit_cents = 5000, cancellation_hours = 48,
              payment_methods = 'Card, Venmo or Zelle',
-             booking_terms = 'A $50 deposit holds your first session and is credited to your first invoice. Groceries are billed at cost with receipts. Please give 48 hours'' notice to reschedule.',
+             booking_terms = 'A $50 deposit holds your first session. It''s paid separately and isn''t taken off your session invoice. Groceries are billed at cost with receipts. Please give 48 hours'' notice to reschedule.',
              response_time_text = 'within 24 hours',
              service_types = '["Weekly meal prep","Cooking in clients’ homes","Dinner parties & events"]',
              remind_client = false, remind_chef = false, timezone = 'America/Los_Angeles',

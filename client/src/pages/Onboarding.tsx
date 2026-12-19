@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, useCallback, type ChangeEvent, type ReactN
 import { apiCall, errorMessage } from '../hooks/useApi';
 import { useAppSettings } from '../App';
 import {
-  APP_NAME, SERVICE_TYPES, bookingUrl, dollarsToCents, centsToDollars,
+  APP_NAME, SERVICE_TYPES, bookingUrl, dollarsToCents, centsToDollars, TIMEZONE_OPTIONS, browserTimeZone,
 } from '../constants';
 import type { NumInput } from '../utils/numbers';
 import type { OnboardingSeedResponse, Settings } from '../types';
@@ -14,6 +14,8 @@ interface OnboardingForm {
   business_name: string;
   chef_name: string;
   phone: string;
+  email: string;
+  timezone: string;
   location: string;
   website: string;
   logo_base64: string | null;
@@ -34,7 +36,7 @@ const STEPS = ['Your business', 'How you work', 'Booking & payments', 'Head star
 const defaultTerms = (depositDollars: string, hours: NumInput) => {
   const parts: string[] = [];
   if (Number(depositDollars) > 0) {
-    parts.push(`A $${depositDollars} deposit holds your session date and is applied to your first invoice.`);
+    parts.push(`A $${depositDollars} deposit holds your session date. It’s paid separately and isn’t taken off your session invoice.`);
     parts.push(`Cancellations within ${hours} hours of your scheduled session forfeit the deposit.`);
   } else {
     parts.push(`Please give at least ${hours} hours’ notice if you need to cancel or reschedule.`);
@@ -108,11 +110,12 @@ export default function Onboarding() {
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
   const [slug, setSlug] = useState('');
+  const [accountEmail, setAccountEmail] = useState('');
   const [termsTouched, setTermsTouched] = useState(false);
   const [seed, setSeed] = useState<SeedChoice>({ starter_library: true, sample_client: true });
   const [seedResult, setSeedResult] = useState<OnboardingSeedResponse | null>(null);
   const [form, setForm] = useState<OnboardingForm>({
-    business_name: '', chef_name: '', phone: '', location: '', website: '', logo_base64: null,
+    business_name: '', chef_name: '', phone: '', email: '', timezone: browserTimeZone(), location: '', website: '', logo_base64: null,
     service_types: [],
     default_session_window: 3, default_serving_size: 4, default_service_fee: '',
     deposit: '0', cancellation_hours: 48, payment_methods: '', booking_terms: '',
@@ -123,11 +126,15 @@ export default function Onboarding() {
   useEffect(() => {
     apiCall<Settings>('/api/settings').then(s => {
       setSlug(s.slug || '');
+      setAccountEmail(s.account_email || '');
       setForm(prev => ({
         ...prev,
         business_name: s.business_name || '',
         chef_name: s.chef_name || '',
         phone: s.phone || '',
+        email: s.email || '',
+        // Suggest this device's zone until one is saved.
+        timezone: s.timezone || prev.timezone,
         location: s.location || '',
         website: s.website || '',
         logo_base64: s.logo_base64 || null,
@@ -174,6 +181,7 @@ export default function Onboarding() {
     if (!form.business_name.trim()) { setError('Please enter your business name.'); return; }
     const ok = await save({
       business_name: form.business_name, chef_name: form.chef_name, phone: form.phone,
+      email: form.email.trim(), timezone: form.timezone || null,
       location: form.location, website: form.website, logo_base64: form.logo_base64,
     });
     if (ok) next();
@@ -282,6 +290,20 @@ export default function Onboarding() {
                 </label>
                 <label className="block mb-4"><Label>City / service area</Label>
                   <input type="text" value={form.location} onChange={set('location')} placeholder="e.g. Austin, TX" />
+                </label>
+              </div>
+              <div className="grid sm:grid-cols-2 gap-x-4">
+                <label className="block mb-4"><Label hint={`Clients see it and can reply to it. Leave blank to use ${accountEmail || 'your sign-in email'}.`}>Business email</Label>
+                  <input type="email" value={form.email} onChange={set('email')} autoComplete="email" placeholder={accountEmail} />
+                </label>
+                <label className="block mb-4"><Label hint="For “today”, this month’s totals, overdue invoices and reminders.">Your time zone</Label>
+                  <select value={form.timezone} onChange={e => setForm(p => ({ ...p, timezone: e.target.value }))}>
+                    <option value="">Not set (UTC)</option>
+                    {[...new Set([form.timezone, browserTimeZone()].filter(z => !!z))]
+                      .filter(z => !TIMEZONE_OPTIONS.some(([v]) => v === z))
+                      .map(z => <option key={z} value={z}>{z}</option>)}
+                    {TIMEZONE_OPTIONS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+                  </select>
                 </label>
               </div>
               <label className="block mb-4"><Label>Website</Label>

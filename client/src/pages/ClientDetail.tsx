@@ -185,7 +185,7 @@ export default function ClientDetail() {
               const avgMarginPct = totalRevenue > 0
                 ? Math.round(((totalRevenue - totalCosts) / totalRevenue) * 100)
                 : null;
-              const unpaidInvoices = invoices.filter(i => i.status !== 'paid' && i.status !== 'void');
+              const unpaidInvoices = invoices.filter(i => i.status === 'sent'); // drafts aren't owed yet
               const outstanding = unpaidInvoices.reduce((n, i) => n + (i.total || 0), 0);
 
               return (
@@ -233,7 +233,7 @@ export default function ClientDetail() {
               <InfoRow label="Email" value={client.email} />
             </div>
 
-            {(client.allergens?.length > 0 || client.dietary_styles?.length > 0 || client.liked_proteins?.length > 0 || client.disliked_foods) && (
+            {(client.allergens?.length > 0 || client.dietary_styles?.length > 0 || client.liked_proteins?.length > 0 || client.disliked_foods || client.dietary_notes) && (
               <div className="card">
                 <div className="section-header">Dietary Profile</div>
                 {client.allergens?.length > 0 && (
@@ -259,6 +259,7 @@ export default function ClientDetail() {
                   </div>
                 )}
                 {client.disliked_foods && <InfoRow label="Foods to Avoid" value={client.disliked_foods} />}
+                {client.dietary_notes && <InfoRow label="Dietary Notes" value={client.dietary_notes} />}
                 <InfoRow label="Spice Tolerance" value={client.spice_tolerance} />
               </div>
             )}

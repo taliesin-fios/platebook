@@ -162,7 +162,8 @@ export default function Planner() {
               }}
               onBlur={() => {
                 const v = parseInt(servingInput);
-                const safe = !isNaN(v) && v >= 1 ? v : 4;
+                // The planner scales to 1–200 servings (the server refuses others).
+                const safe = isNaN(v) || v < 1 ? 4 : Math.min(v, 200);
                 setServingSize(safe);
                 setServingInput(String(safe));
               }}
@@ -170,7 +171,7 @@ export default function Planner() {
               style={{ width: '42px', padding: '2px 4px', minHeight: 'auto' }}
             />
             <button aria-label="More servings"
-              onClick={() => { const v = servingSize + 1; setServingSize(v); setServingInput(String(v)); }}
+              onClick={() => { const v = Math.min(200, servingSize + 1); setServingSize(v); setServingInput(String(v)); }}
               className="w-6 h-6 rounded-full bg-black/20 text-white text-sm font-bold flex items-center justify-center"
               style={{ minHeight: 'auto' }}
             >+</button>
