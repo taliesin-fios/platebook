@@ -2067,10 +2067,10 @@ async fn a_draft_invoice_is_not_owed_or_overdue(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
-async fn planner_takes_serving_sizes_from_1_to_200(pool: PgPool) {
+async fn planner_takes_serving_sizes_from_1_to_100(pool: PgPool) {
     let c = chef(&pool, "Serving Kitchen").await;
     let (_, recipe, _) = basics(&c).await;
-    for bad in [json!(0), json!(-2), json!(201), json!("lots")] {
+    for bad in [json!(0), json!(-2), json!(101), json!("lots")] {
         let res = c
             .post(
                 "/api/planner/ingredients",
@@ -2079,7 +2079,7 @@ async fn planner_takes_serving_sizes_from_1_to_200(pool: PgPool) {
             .await;
         assert_eq!(res.status, StatusCode::BAD_REQUEST, "{bad}: {}", res.body);
     }
-    for ok in [json!(1), json!("8"), json!(200), serde_json::Value::Null] {
+    for ok in [json!(1), json!("8"), json!(100), serde_json::Value::Null] {
         let res = c
             .post(
                 "/api/planner/ingredients",

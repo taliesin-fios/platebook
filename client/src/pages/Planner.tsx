@@ -153,17 +153,17 @@ export default function Planner() {
             <input
               type="number"
               aria-label="Servings"
-              min="1" max="200"
+              min="1" max="100"
               value={servingInput}
               onChange={e => {
                 setServingInput(e.target.value);
                 const v = parseInt(e.target.value);
-                if (!isNaN(v) && v >= 1 && v <= 200) setServingSize(v);
+                if (!isNaN(v) && v >= 1 && v <= 100) setServingSize(v);
               }}
               onBlur={() => {
                 const v = parseInt(servingInput);
-                // The planner scales to 1–200 servings (the server refuses others).
-                const safe = isNaN(v) || v < 1 ? 4 : Math.min(v, 200);
+                // The planner scales to 1–100 servings, like the recipe editor (the server refuses others).
+                const safe = isNaN(v) || v < 1 ? 4 : Math.min(v, 100);
                 setServingSize(safe);
                 setServingInput(String(safe));
               }}
@@ -171,7 +171,7 @@ export default function Planner() {
               style={{ width: '42px', padding: '2px 4px', minHeight: 'auto' }}
             />
             <button aria-label="More servings"
-              onClick={() => { const v = Math.min(200, servingSize + 1); setServingSize(v); setServingInput(String(v)); }}
+              onClick={() => { const v = Math.min(100, servingSize + 1); setServingSize(v); setServingInput(String(v)); }}
               className="w-6 h-6 rounded-full bg-black/20 text-white text-sm font-bold flex items-center justify-center"
               style={{ minHeight: 'auto' }}
             >+</button>

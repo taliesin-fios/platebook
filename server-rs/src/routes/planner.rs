@@ -160,10 +160,11 @@ struct Entry {
     source_dishes: Vec<String>,
 }
 
-/// Largest serving size the planner scales to (the screen's limit too).
-pub const MAX_SERVINGS: f64 = 200.0;
+/// Largest serving size the planner scales to: the recipe editor's limit,
+/// and the screen's too.
+pub const MAX_SERVINGS: f64 = 100.0;
 
-/// A serving size the planner can scale to: a number from 1 to 200. A missing
+/// A serving size the planner can scale to: a number from 1 to 100. A missing
 /// or empty value means the default, 4.
 fn serving_size_from(v: Option<&serde_json::Value>) -> Result<f64, AppError> {
     let n = match v {
@@ -175,7 +176,7 @@ fn serving_size_from(v: Option<&serde_json::Value>) -> Result<f64, AppError> {
         Ok(n)
     } else {
         Err(AppError::validation(
-            "Serving size must be between 1 and 200",
+            "Serving size must be between 1 and 100",
         ))
     }
 }
