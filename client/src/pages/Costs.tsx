@@ -237,7 +237,8 @@ export default function Costs() {
                       paid:  { label: 'Paid',  cls: 'bg-green-100 text-green-700' },
                     };
                     const today = localTodayStr();
-                    const overdue = s.invoice_status && s.invoice_status !== 'paid' && s.invoice_due_date && s.invoice_due_date < today;
+                    // Only a sent invoice can be overdue: a draft hasn't reached the client.
+                    const overdue = s.invoice_status === 'sent' && s.invoice_due_date && s.invoice_due_date < today;
                     const pill = s.invoice_status ? (INV_PILL[s.invoice_status] || INV_PILL.draft) : null;
 
                     return (

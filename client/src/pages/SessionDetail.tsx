@@ -579,7 +579,8 @@ export default function SessionDetail() {
                 void:  { label: 'Void',   bg: 'bg-red-100',    text: 'text-red-600'   },
               };
               const today = localTodayStr();
-              const overdue = invoice && invoice.status !== 'paid' && invoice.due_date && invoice.due_date < today;
+              // Only a sent invoice can be overdue: not a draft (not sent yet) or a void one.
+              const overdue = invoice && invoice.status === 'sent' && invoice.due_date && invoice.due_date < today;
               const cfg = INV_CFG[invoice?.status ?? ''] || INV_CFG.draft;
 
               return (
