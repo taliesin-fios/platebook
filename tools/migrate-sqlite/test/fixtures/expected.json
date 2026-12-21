@@ -52,6 +52,7 @@
         "remind_client": 0,
         "remind_chef": 0,
         "timezone": null,
+        "cake_pricing": null,
         "service_types": [
           "Meal prep",
           "Dinner party"
@@ -1333,6 +1334,7 @@
           "remind_client": 0,
           "remind_chef": 0,
           "timezone": null,
+          "cake_pricing": null,
           "service_types": "[\"Meal prep\",\"Dinner party\"]",
           "updated_at": "2026-10-16 19:09:37"
         },
@@ -3570,6 +3572,7 @@
         "remind_client": 0,
         "remind_chef": 0,
         "timezone": null,
+        "cake_pricing": null,
         "service_types": [
           "Meal prep",
           "Dinner party"
@@ -3931,6 +3934,7 @@
           "remind_client": 0,
           "remind_chef": 0,
           "timezone": null,
+          "cake_pricing": null,
           "service_types": "[\"Meal prep\",\"Dinner party\"]",
           "updated_at": "2026-10-16 19:09:37"
         },

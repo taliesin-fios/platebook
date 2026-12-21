@@ -51,7 +51,8 @@ export default function Settings() {
     if (!settings) return;
     setSaving(true);
     try {
-      const { slug: _slug, account_email: _email, ai_configured: _ai, ...fields } = settings;
+      // cake_pricing is saved by the cake calculator; sending a stale copy back would undo it.
+      const { slug: _slug, account_email: _email, ai_configured: _ai, cake_pricing: _cake, ...fields } = settings;
       const saved = await apiCall<SettingsData>('/api/settings', 'PUT', { ...fields, deposit_cents: dollarsToCents(deposit) });
       setSettings(saved);
       show('Settings saved', 'success');

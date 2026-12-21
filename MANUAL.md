@@ -388,6 +388,8 @@ Financial tracking and analysis across all sessions.
 
 **Per-client profitability:** see which clients generate the best margins.
 
+**Price a cake:** the button at the top of Costs opens the cake pricing calculator. Choose the tiers and slice size (servings come from a standard chart for 4-inch-tall, two-layer tiers, or type your own count), then enter ingredients, supplies, decorations, your hours by task, your hourly rate and overhead. The suggested price is cost ÷ (1 − profit margin), rounded up; delivery is added on top with no margin. Your time counts as a cost, so the margin is profit on top of paying yourself (a 30% margin is a 42.9% markup on cost). **Start an invoice draft** turns the result into a draft invoice; **Save my rates as defaults** keeps your rate, margin, overhead, slice size and rounding for next time.
+
 ---
 
 ### Settings

@@ -95,7 +95,18 @@ export default function Costs() {
 
   return (
     <div className="page">
-      <PageHeader title="Cost Tracker" />
+      <PageHeader
+        title="Cost Tracker"
+        action={
+          <button
+            onClick={() => navigate('/pricing/cake')}
+            className="text-white text-sm font-medium"
+            style={{ minHeight: 'auto' }}
+          >
+            Price a cake
+          </button>
+        }
+      />
 
       <div className="px-4 pt-4">
         {/* Summary cards */}

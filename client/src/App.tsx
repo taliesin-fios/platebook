@@ -31,6 +31,7 @@ const SessionNew     = lazy(() => import('./pages/SessionNew'));
 const SessionDetail  = lazy(() => import('./pages/SessionDetail'));
 const Templates      = lazy(() => import('./pages/Templates'));
 const Costs          = lazy(() => import('./pages/Costs'));
+const CakePricing    = lazy(() => import('./pages/CakePricing'));
 const Settings       = lazy(() => import('./pages/Settings'));
 const Guide          = lazy(() => import('./pages/Guide'));
 const Planner        = lazy(() => import('./pages/Planner'));
@@ -246,6 +247,7 @@ export default function App() {
                 <Route path="/sessions/:id"       element={<SessionDetail />} />
                 <Route path="/templates"          element={<Templates />} />
                 <Route path="/costs"              element={<Costs />} />
+                <Route path="/pricing/cake"       element={<CakePricing />} />
                 <Route path="/settings"           element={<Settings />} />
                 <Route path="/guide"              element={<Guide />} />
                 <Route path="/planner"            element={<Planner />} />
