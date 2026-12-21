@@ -200,9 +200,9 @@ async fn create(mut t: Tenant, body: JsonBody) -> DbResult<(StatusCode, Json<Cli
            account_id, name, phone, email, address, household_type, adults, children, serving_size,
            allergens, dietary_styles, liked_proteins, disliked_foods, spice_tolerance,
            oven_available, stovetop_type, equipment, client_containers, parking_notes,
-           preferred_day, preferred_time, grocery_handling, chef_notes
+           preferred_day, preferred_time, grocery_handling, chef_notes, dietary_notes
          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
-                   $18, $19, $20, $21, $22, $23)
+                   $18, $19, $20, $21, $22, $23, $24)
          RETURNING *",
     )
     .bind(t.account.id)
@@ -228,6 +228,7 @@ async fn create(mut t: Tenant, body: JsonBody) -> DbResult<(StatusCode, Json<Cli
     .bind(body.opt_text("preferred_time"))
     .bind(body.opt_text("grocery_handling"))
     .bind(body.opt_text("chef_notes"))
+    .bind(body.opt_text("dietary_notes"))
     .fetch_one(&mut *t.tx)
     .await?;
     t.tx.commit().await?;
@@ -248,6 +249,7 @@ const TEXT_FIELDS: &[&str] = &[
     "preferred_time",
     "grocery_handling",
     "chef_notes",
+    "dietary_notes",
 ];
 const INT_FIELDS: &[&str] = &["adults", "children", "serving_size"];
 const FLAG_FIELDS: &[&str] = &["oven_available", "client_containers"];

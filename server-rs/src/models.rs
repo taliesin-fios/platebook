@@ -58,6 +58,7 @@ pub struct Client {
     pub preferred_day: Option<String>,
     pub preferred_time: Option<String>,
     pub grocery_handling: Option<String>,
+    pub dietary_notes: Option<String>,
     pub chef_notes: Option<String>,
     #[serde(serialize_with = "opt_bool_as_int::serialize")]
     #[ts(type = "0 | 1")]

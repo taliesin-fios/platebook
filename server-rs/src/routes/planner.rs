@@ -160,6 +160,27 @@ struct Entry {
     source_dishes: Vec<String>,
 }
 
+/// Largest serving size the planner scales to: the recipe editor's limit,
+/// and the screen's too.
+pub const MAX_SERVINGS: f64 = 100.0;
+
+/// A serving size the planner can scale to: a number from 1 to 100. A missing
+/// or empty value means the default, 4.
+fn serving_size_from(v: Option<&serde_json::Value>) -> Result<f64, AppError> {
+    let n = match v {
+        None | Some(serde_json::Value::Null) => return Ok(4.0),
+        Some(serde_json::Value::String(s)) if s.trim().is_empty() => return Ok(4.0),
+        Some(v) => js::number(v),
+    };
+    if n.is_finite() && (1.0..=MAX_SERVINGS).contains(&n) {
+        Ok(n)
+    } else {
+        Err(AppError::validation(
+            "Serving size must be between 1 and 100",
+        ))
+    }
+}
+
 /// `a.localeCompare(b)` approximation: case-insensitive first, then exact.
 fn locale_cmp(a: &str, b: &str) -> std::cmp::Ordering {
     a.to_lowercase()
@@ -179,10 +200,7 @@ async fn ingredients(mut t: Tenant, body: JsonBody) -> DbResult<Json<PlannerResp
             recipe_names: None,
         }));
     }
-    let serving_size = match body.get("serving_size") {
-        None => 4.0,
-        Some(v) => js::number(v),
-    };
+    let serving_size = serving_size_from(body.get("serving_size"))?;
     let res = plan(&mut t.tx, t.account.id, &ids, serving_size).await?;
     t.tx.commit().await?;
     Ok(Json(res))
@@ -342,11 +360,11 @@ async fn planner_pdf(
     if ids.is_empty() {
         return Err(AppError::validation("recipe_ids is required").into());
     }
-    let serving_size = q
-        .get("serving_size")
-        .and_then(|s| s.trim().parse::<f64>().ok())
-        .filter(|n| n.is_finite() && *n > 0.0)
-        .unwrap_or(4.0);
+    let serving_size = serving_size_from(
+        q.get("serving_size")
+            .map(|s| serde_json::Value::String(s.clone()))
+            .as_ref(),
+    )?;
     let today = match q
         .get("date")
         .and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok())
