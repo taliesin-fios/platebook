@@ -43,7 +43,7 @@ test('a visitor prices a cake with no account, makes a customer quote, and finds
   await page.getByLabel('Box cost').fill('2');
   await page.getByLabel('Baking hours').fill('2');
   await page.getByLabel('Decorating hours').fill('3');
-  await page.getByLabel('Overhead for this cake').fill('20');
+  await page.getByLabel('Overhead for each cake').fill('20');
 
   // Cost $161.26 ÷ 0.7 = $230.38, up to the next $5 (as in the in-app spec).
   await expect(page.getByTestId('cake-price')).toHaveText('$235.00');
@@ -70,6 +70,16 @@ test('a visitor prices a cake with no account, makes a customer quote, and finds
   await expect(quote).toContainText('Total$301.00');
   await expect(quote).toContainText('Balance due$150.50');
   await expect(quote).not.toContainText(/margin|profit|overhead/i);
+
+  // Two cakes from one batch: the quote says how many. No yield: no quote until it's fixed.
+  await page.getByLabel('Cakes in this order').fill('2');
+  await expect(quote).toContainText('2 × Custom cake: 2 tiers (6 and 8 in round), serves 32 each');
+  await page.getByLabel('Cakes per batch').fill('0');
+  await expect(quote).toContainText('No price yet');
+  await expect(page.getByRole('button', { name: 'Copy the quote' })).toBeDisabled();
+  await page.getByLabel('Cakes per batch').fill('1');
+  await page.getByLabel('Cakes in this order').fill('1');
+  await expect(quote).toContainText('Total$301.00');
 
   // Accessible at phone width.
   await page.waitForTimeout(350);

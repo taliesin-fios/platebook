@@ -13,9 +13,11 @@ import type { Invoice } from '../types';
 import {
   type CakePricingDefaults,
   MAX_MARGIN_PCT,
-  MAX_TAX_PCT,
   describeCake,
   invoiceLines,
+  isBadAmount,
+  isBadCakesPerMonth,
+  isBadMargin,
   priceCake,
   readNumber,
   resolveDefaults,
@@ -64,12 +66,19 @@ export default function CakePricing() {
     setState(s => ({ ...s, ...free }));
   }, [settingsLoaded, appSettings.cake_pricing]);
 
-  const result = useMemo(() => priceCake(stateToInput(state)), [state]);
+  const outcome = useMemo(() => priceCake(stateToInput(state)), [state]);
   const { servings } = stateServings(state);
 
   const saveDefaults = async () => {
-    // Within the ranges the server accepts (routes/settings.rs), so a value
-    // the page itself accepts, such as a 95% margin it caps at 90%, still saves.
+    // Only the fields saved here matter: a half-typed ingredient doesn't stop it.
+    const badOverhead = state.overheadMode === 'monthly'
+      ? isBadAmount(state.overheadMonthly) || isBadCakesPerMonth(state.cakesPerMonth, state.overheadMonthly)
+      : isBadAmount(state.overheadPerCake);
+    if (isBadAmount(state.hourlyRate) || isBadMargin(state.marginPct) || badOverhead) {
+      show('Fix your hourly rate, overhead or margin first', 'error');
+      return;
+    }
+    // Within the ranges the server accepts (routes/settings.rs).
     const num = (v: string, max: number) => {
       const n = readNumber(v);
       return Number.isFinite(n) && n >= 0 ? Math.min(n, max) : undefined;
@@ -97,15 +106,16 @@ export default function CakePricing() {
   };
 
   const startInvoice = async () => {
-    const r = result;
+    if (!outcome.ok) return;
+    const r = outcome;
     // An invoice taxes every line, so the rate carries over only when
     // delivery is taxed too (or there is none); otherwise it's left to set there.
-    const taxRate = Math.min(readNumber(state.taxPct), MAX_TAX_PCT);
+    const taxRate = readNumber(state.taxPct);
     const taxAll = r.taxCents > 0 && (state.taxDelivery || r.deliveryCents === 0);
     const notes = [
-      `Priced with the cake calculator: cost ${fmtCents(r.costCents)}`,
+      `Priced with the cake calculator: ${r.quantity > 1 ? `${r.quantity} cakes, ` : ''}cost ${fmtCents(r.costCents)}`,
       `(materials ${fmtCents(r.materialsCents)}, ${r.laborHours} h of your time ${fmtCents(r.laborCents)},`,
-      `overhead ${fmtCents(r.overheadCents)}), profit ${fmtCents(r.profitCents)} at a ${r.marginPct}% margin.`,
+      `overhead ${fmtCents(r.overheadCents)}), profit ${fmtCents(r.profitCents)} at a ${r.marginPct}% margin${r.discountCents > 0 ? ' after the discount' : ''}.`,
       r.taxCents > 0 && !taxAll ? `Sales tax ${taxRate}% on the cake and setup only (${fmtCents(r.taxCents)}): not added here.` : '',
       r.depositCents > 0 ? `Deposit to ask: ${fmtCents(r.depositCents)}.` : '',
     ].filter(Boolean).join(' ');
@@ -113,7 +123,7 @@ export default function CakePricing() {
     try {
       const inv = await apiCall<Invoice>('/api/invoices', 'POST', {
         status: 'draft',
-        line_items: invoiceLines(describeCake(state.tiers, servings), r),
+        line_items: invoiceLines(describeCake(state.tiers, servings, r.quantity), r),
         ...(taxAll ? { tax_rate: taxRate } : {}),
         internal_notes: notes,
       });
@@ -125,18 +135,18 @@ export default function CakePricing() {
   };
 
   return (
-    <div className="page">
+    <div className="page md:overflow-visible!">
       <PageHeader title="Cake pricing" back="/costs" subtitle="What it costs to make, and what to charge" />
 
       <div className="px-4 pt-4 pb-28 md:grid md:grid-cols-[minmax(0,1fr)_320px] md:gap-4 md:items-start">
         <PriceSummary
           state={state}
-          result={result}
+          outcome={outcome}
           actions={<>
             <button
               type="button"
               className="w-full py-3 bg-navy text-white rounded-xl font-semibold disabled:opacity-60"
-              disabled={busy !== null || result.cakePriceCents <= 0}
+              disabled={busy !== null || !outcome.ok || outcome.cakePriceCents <= 0}
               onClick={startInvoice}
             >
               {busy === 'invoice' ? 'Starting…' : 'Start an invoice draft'}
@@ -151,7 +161,8 @@ export default function CakePricing() {
             </button>
           </>}
         />
-        <CakeCalculatorForm state={state} onChange={onChange} result={result} />
+        <CakeCalculatorForm state={state} onChange={onChange} outcome={outcome}
+          marginNote="The Costs page counts only ingredients, so its margin reads higher." />
       </div>
     </div>
   );

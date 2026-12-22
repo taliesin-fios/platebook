@@ -94,8 +94,9 @@ export default function CakePriceCalculator() {
   useEffect(() => { save(STATE_KEY, JSON.stringify(state)); }, [state]);
   useEffect(() => { save(QUOTE_KEY, JSON.stringify(quote)); }, [quote]);
 
-  const result = useMemo(() => priceCake(stateToInput(state)), [state]);
-  const lines = quoteLines(state, result);
+  const outcome = useMemo(() => priceCake(stateToInput(state)), [state]);
+  const lines = outcome.ok ? quoteLines(state, outcome) : [];
+  const noQuote = !outcome.ok || outcome.cakePriceCents <= 0;
   const onChange = (patch: Partial<CakeCalcState>) => setState(s => ({ ...s, ...patch }));
 
   const startOver = () => {
@@ -105,8 +106,9 @@ export default function CakePriceCalculator() {
   };
 
   const copyQuote = async () => {
+    if (!outcome.ok) return;
     try {
-      await navigator.clipboard.writeText(quoteText(state, result, quote));
+      await navigator.clipboard.writeText(quoteText(state, outcome, quote));
       show('Quote copied. Paste it into a message or email.', 'success');
     } catch {
       show('Your browser didn\u2019t let me copy. Select the quote and copy it instead.', 'error');
@@ -122,7 +124,9 @@ export default function CakePriceCalculator() {
       {fmtQuoteDate(quote.eventDate) && <div className="text-sm text-gray-600">Event date: {fmtQuoteDate(quote.eventDate)}</div>}
     </>
   );
-  const quoteTable = (
+  const quoteTable = !outcome.ok ? (
+    <p className="mt-3 text-sm text-gray-600">No price yet: something above needs fixing first.</p>
+  ) : (
     <dl className="mt-3 space-y-1.5">
       {lines.map(([label, amount]) => (
         <div key={label} className={`flex justify-between gap-3 text-sm ${label === 'Total' ? 'font-semibold text-navy border-t border-gray-200 pt-1.5' : 'text-gray-700'}`}>
@@ -156,7 +160,7 @@ export default function CakePriceCalculator() {
           <div className="px-4 pb-6 md:grid md:grid-cols-[minmax(0,1fr)_320px] md:gap-4 md:items-start">
             <PriceSummary
               state={state}
-              result={result}
+              outcome={outcome}
               actions={<>
                 <a href="#quote" className="w-full py-3 bg-navy text-white rounded-xl font-semibold text-center">
                   Make a customer quote
@@ -171,7 +175,7 @@ export default function CakePriceCalculator() {
               </>}
             />
             <div className="space-y-4 md:order-1">
-              <CakeCalculatorForm state={state} onChange={onChange} result={result} />
+              <CakeCalculatorForm state={state} onChange={onChange} outcome={outcome} />
 
               <section id="quote" className="card scroll-mt-4" aria-labelledby="quote-title">
                 <h2 id="quote-title" className="font-display text-base font-semibold text-green-dark mb-1">Customer quote</h2>
@@ -199,11 +203,11 @@ export default function CakePriceCalculator() {
                 </div>
                 <div className="mt-3 flex flex-col sm:flex-row gap-2">
                   <button type="button" className="flex-1 py-2.5 bg-navy text-white rounded-xl font-semibold text-sm disabled:opacity-60"
-                    disabled={result.cakePriceCents <= 0} onClick={() => window.print()}>
+                    disabled={noQuote} onClick={() => window.print()}>
                     Print or save as PDF
                   </button>
                   <button type="button" className="flex-1 py-2.5 bg-warm-white border border-gray-200 text-navy rounded-xl font-semibold text-sm disabled:opacity-60"
-                    disabled={result.cakePriceCents <= 0} onClick={copyQuote}>
+                    disabled={noQuote} onClick={copyQuote}>
                     Copy the quote
                   </button>
                 </div>
@@ -212,9 +216,9 @@ export default function CakePriceCalculator() {
               <section className="card" aria-labelledby="how-title">
                 <h2 id="how-title" className="font-display text-base font-semibold text-green-dark mb-2">How the price is worked out</h2>
                 <ol className="list-decimal pl-5 space-y-1.5 text-sm text-gray-600">
-                  <li><strong>Cost to make</strong> is ingredients, supplies and decorations, plus your hours at your hourly rate, plus a share of your overhead.</li>
+                  <li><strong>Cost to make</strong> is ingredients, supplies and decorations, plus your hours at your hourly rate, plus a share of your overhead. When a batch makes several cakes, its ingredients and time are shared between them. This is your break-even.</li>
                   <li><strong>Price</strong> is that cost divided by (1 &minus; your profit margin), rounded up. A 30% margin means 30% of the price is profit, which is a 42.9% markup on cost.</li>
-                  <li><strong>Delivery and setup</strong> are added on top, then sales tax, then the deposit is worked out from the total.</li>
+                  <li><strong>Discount, delivery and setup</strong> come next, then sales tax, then the deposit is worked out from the total.</li>
                 </ol>
                 <p className="text-xs text-gray-500 mt-3">
                   Your wage is a cost, not your profit: the margin is what the business keeps after paying you. Servings come

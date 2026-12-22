@@ -4,35 +4,66 @@
 import { describe, expect, it } from 'vitest';
 import {
   type CakePricingInput,
+  type CakePricingOutcome,
+  type CakePricingResult,
   cakeServings,
   describeCake,
   FALLBACK_DEFAULTS,
   invoiceLines,
   isUnreadable,
   lineCents,
+  marginAndMarkup,
   marginToMarkup,
   packageCents,
-  priceCake,
+  priceCake as outcomeOf,
   readNumber,
   resolveDefaults,
   tierServings,
 } from './cakePricing';
+import { invoiceTotals } from './money';
+import fixtures from './cakePricing.fixtures.json';
+
+/** The price, for inputs that have one. */
+const priceCake = (input: CakePricingInput): CakePricingResult => {
+  const r = outcomeOf(input);
+  if (!r.ok) throw new Error(`no price: ${r.errors.join(', ')}`);
+  return r;
+};
+const errorsOf = (r: CakePricingOutcome) => (r.ok ? [] : r.errors);
 
 const base = (over: Partial<CakePricingInput> = {}): CakePricingInput => ({
   servings: 20,
+  batchYield: 1,
+  quantity: 1,
   ingredients: [{ name: 'Cake + buttercream', amount: '13.11' }],
   supplies: [{ name: 'Board + box', amount: '3.15' }],
   decorations: [],
-  labor: [{ name: 'Baking', hours: 2 }, { name: 'Decorating', hours: '3' }],
+  batchLabor: [{ name: 'Baking', hours: 2 }],
+  orderLabor: [{ name: 'Decorating', hours: '3' }],
   hourlyRate: 25,
   overheadMode: 'per_cake',
   overheadPerCake: 20,
   overheadMonthly: 0,
   cakesPerMonth: 0,
   marginPct: 0,
+  discount: '',
   deliveryFee: 0,
   roundTo: 0,
   ...over,
+});
+
+describe('shared examples (cakePricing.fixtures.json)', () => {
+  for (const c of fixtures.cases) {
+    it(c.name, () => {
+      const r = outcomeOf({ ...fixtures.base, ...c.input } as CakePricingInput);
+      if (c.expect) expect(r).toMatchObject({ ok: true, ...c.expect });
+      else expect(r).toEqual({ ok: false, errors: c.errors });
+    });
+  }
+
+  it('reads $120 on a $96 cost as a 20% margin and a 25% markup', () => {
+    expect(marginAndMarkup(12000, 9600)).toEqual({ marginPct: 20, markupPct: 25 });
+  });
 });
 
 describe('servings', () => {
@@ -81,7 +112,7 @@ describe('priceCake', () => {
     expect(priceCake(base({ marginPct: 30, roundTo: 5 })).cakePriceCents).toBe(23500);
     expect(priceCake(base({ marginPct: 30, roundTo: 10 })).cakePriceCents).toBe(24000);
     // Already on the step: unchanged.
-    expect(priceCake(base({ ingredients: [], supplies: [], labor: [], overheadPerCake: 100, roundTo: 5 })).cakePriceCents).toBe(10000);
+    expect(priceCake(base({ ingredients: [], supplies: [], batchLabor: [], orderLabor: [], overheadPerCake: 100, roundTo: 5 })).cakePriceCents).toBe(10000);
   });
 
   it('adds delivery after the margin', () => {
@@ -102,27 +133,28 @@ describe('priceCake', () => {
   it('spreads monthly overhead over the cakes made', () => {
     const r = priceCake(base({ overheadMode: 'monthly', overheadMonthly: '400', cakesPerMonth: '12' }));
     expect(r.overheadCents).toBe(3333);
-    const none = priceCake(base({ overheadMode: 'monthly', overheadMonthly: '400', cakesPerMonth: 0 }));
-    expect(none.overheadCents).toBe(0);
-    expect(none.warnings).toContain('no_overhead');
+    // Fewer than one a month is fine; none is not, unless there is nothing to spread.
+    expect(priceCake(base({ overheadMode: 'monthly', overheadMonthly: '400', cakesPerMonth: '0.5' })).overheadCents).toBe(80_000);
+    expect(errorsOf(outcomeOf(base({ overheadMode: 'monthly', overheadMonthly: '400', cakesPerMonth: '' })))).toEqual(['cakes_per_month']);
+    expect(priceCake(base({ overheadMode: 'monthly', overheadMonthly: '', cakesPerMonth: '' })).warnings).toContain('no_overhead');
   });
 
   it('warns when the baker is not being paid', () => {
     expect(priceCake(base({ hourlyRate: 0 })).warnings).toContain('no_labor');
-    expect(priceCake(base({ labor: [] })).warnings).toContain('no_labor');
+    expect(priceCake(base({ batchLabor: [], orderLabor: [] })).warnings).toContain('no_labor');
   });
 
-  it('caps the margin at 90%', () => {
-    const r = priceCake(base({ marginPct: 150 }));
-    expect(r.warnings).toContain('margin_capped');
-    expect(r.cakePriceCents).toBe(161260);
+  it('allows margins up to 90% and refuses more', () => {
+    expect(priceCake(base({ marginPct: 90 })).cakePriceCents).toBe(161260);
+    expect(errorsOf(outcomeOf(base({ marginPct: '90.5' })))).toEqual(['margin']);
   });
 
-  it('treats blank, junk and negative inputs as zero', () => {
+  it('treats blank costs as zero', () => {
     const r = priceCake(base({
-      ingredients: [{ name: '', amount: '' }, { name: 'x', amount: 'abc' }, { name: 'y', amount: -5 }],
+      ingredients: [{ name: '', amount: '' }],
       supplies: [],
-      labor: [{ name: '', hours: '' }, { name: '', hours: -2 }],
+      batchLabor: [{ name: '', hours: '' }],
+      orderLabor: [],
       overheadPerCake: '',
       servings: 0,
     }));
@@ -134,15 +166,26 @@ describe('priceCake', () => {
     expect(r.marginPct).toBe(0);
   });
 
+  it('reports every problem at once', () => {
+    expect(errorsOf(outcomeOf(base({ batchYield: 0, quantity: 'x', marginPct: '', deliveryFee: -1 }))))
+      .toEqual(['bad_number', 'batch_yield', 'quantity', 'margin']);
+  });
+
+  it('warns when a discount takes the price below cost', () => {
+    const r = priceCake(base({ marginPct: 0, discount: 10 }));
+    expect(r.profitCents).toBe(-1000);
+    expect(r.warnings).toContain('below_cost');
+  });
+
   it('keeps fractional hours exact', () => {
-    const r = priceCake(base({ labor: [{ name: 'a', hours: 0.1 }, { name: 'b', hours: 0.2 }], hourlyRate: 30 }));
+    const r = priceCake(base({ batchLabor: [{ name: 'a', hours: 0.1 }], orderLabor: [{ name: 'b', hours: 0.2 }], hourlyRate: 30 }));
     expect(r.laborHours).toBe(0.3);
     expect(r.laborCents).toBe(900);
   });
 
   it('rounds labor half a cent up, in integers', () => {
     // 0.29 h × $14.50 = 420.5¢; float math gives 420.49999….
-    const r = priceCake(base({ labor: [{ name: 'a', hours: '0.29' }], hourlyRate: '14.50' }));
+    const r = priceCake(base({ batchLabor: [{ name: 'a', hours: '0.29' }], orderLabor: [], hourlyRate: '14.50' }));
     expect(r.laborCents).toBe(421);
   });
 });
@@ -163,6 +206,7 @@ describe('helpers', () => {
       { shape: 'round', size: 10 }, { shape: 'square', size: 6 },
     ], 0)).toBe('Custom cake: 2 tiers (6 in square and 10 in round)');
     expect(describeCake([], 12)).toBe('Custom cake, serves 12');
+    expect(describeCake([{ shape: 'round', size: 8 }], 20, 3)).toBe('Custom cake: 8 in round, serves 20 each');
   });
 
   it('builds invoice lines with delivery only when there is some', () => {
@@ -172,6 +216,11 @@ describe('helpers', () => {
       { description: 'Delivery', quantity: 1, unit_price: 20, sort_order: 1 },
     ]);
     expect(invoiceLines('Cake', priceCake(base()))).toHaveLength(1);
+    const many = priceCake(base({ marginPct: 30, roundTo: 5, quantity: 2, discount: '12.50' }));
+    expect(invoiceLines('Cake', many)).toEqual([
+      { description: 'Cake', quantity: 2, unit_price: many.cakePriceCents / 100, sort_order: 0 },
+      { description: 'Discount', quantity: 1, unit_price: -12.5, sort_order: 1 },
+    ]);
   });
 
   it('resolves saved defaults, ignoring anything malformed', () => {
@@ -227,7 +276,8 @@ describe('reading typed numbers', () => {
     const r = priceCake(base({
       ingredients: [{ name: 'Flowers', amount: '1,000' }],
       supplies: [{ name: 'Stand rental', amount: '$40' }],
-      labor: [{ name: 'Baking', hours: '1,5' }],
+      batchLabor: [{ name: 'Baking', hours: '1,5' }],
+      orderLabor: [],
       hourlyRate: '$1,000',
       overheadPerCake: '1,20',
       deliveryFee: '1,200.00',
@@ -238,16 +288,13 @@ describe('reading typed numbers', () => {
     expect(r.laborCents).toBe(150_000);
     expect(r.overheadCents).toBe(120);
     expect(r.deliveryCents).toBe(120_000);
-    expect(r.warnings).not.toContain('unreadable');
   });
 
-  it('counts unreadable text as 0 and warns about it', () => {
-    const r = priceCake(base({ supplies: [{ name: 'Board + box', amount: 'about 3' }] }));
-    expect(r.suppliesCents).toBe(0);
-    expect(r.warnings).toContain('unreadable');
+  it('gives no price for unreadable text', () => {
+    expect(errorsOf(outcomeOf(base({ supplies: [{ name: 'Board + box', amount: 'about 3' }] })))).toEqual(['bad_number']);
     // Only the overhead field in use is checked.
-    expect(priceCake(base({ overheadMode: 'per_cake', overheadMonthly: 'n/a' })).warnings).not.toContain('unreadable');
-    expect(priceCake(base({ overheadMode: 'monthly', overheadMonthly: 'n/a', cakesPerMonth: 4 })).warnings).toContain('unreadable');
+    expect(outcomeOf(base({ overheadMode: 'per_cake', overheadMonthly: 'n/a' })).ok).toBe(true);
+    expect(errorsOf(outcomeOf(base({ overheadMode: 'monthly', overheadMonthly: 'n/a', cakesPerMonth: 4 })))).toEqual(['bad_number']);
   });
 });
 
@@ -260,12 +307,11 @@ describe('package prices', () => {
     expect(lineCents({ name: 'Flour', amount: '99', pkg: { price: '6', size: '80', used: '18' } })).toBe(135);
   });
 
-  it('counts package lines in the ingredient total and flags unreadable package fields', () => {
+  it('counts package lines in the ingredient total and refuses unreadable package fields', () => {
     const r = priceCake(base({ ingredients: [{ name: 'Flour', amount: '', pkg: { price: '6', size: '80', used: '18' } }] }));
     expect(r.ingredientsCents).toBe(135);
-    expect(r.warnings).not.toContain('unreadable');
-    const bad = priceCake(base({ ingredients: [{ name: 'Flour', amount: '', pkg: { price: '6', size: 'a bag', used: '18' } }] }));
-    expect(bad.warnings).toContain('unreadable');
+    const bad = outcomeOf(base({ ingredients: [{ name: 'Flour', amount: '', pkg: { price: '6', size: 'a bag', used: '18' } }] }));
+    expect(errorsOf(bad)).toEqual(['bad_number']);
   });
 });
 
@@ -278,7 +324,6 @@ describe('delivery, setup, tax and deposit', () => {
     expect(r.grandTotalCents).toBe(r.totalCents);
     expect(r.depositCents).toBe(0);
     expect(r.balanceCents).toBe(r.grandTotalCents);
-    expect(r.warnings).not.toContain('unreadable');
   });
 
   it('charges delivery by the mile, both ways when asked', () => {
@@ -300,19 +345,21 @@ describe('delivery, setup, tax and deposit', () => {
 
   it('keeps tax rates to four decimals, like the invoice (8.875%)', () => {
     // $260 taxable × 8.875% = $23.075 → $23.08 (8.88% would be $23.09).
-    const r = priceCake(base({ ingredients: [{ name: 'Cake', amount: '260' }], supplies: [], labor: [], overheadPerCake: 0, taxPct: '8.875' }));
+    const r = priceCake(base({ ingredients: [{ name: 'Cake', amount: '260' }], supplies: [], batchLabor: [], orderLabor: [], overheadPerCake: 0, taxPct: '8.875' }));
     expect(r.cakePriceCents).toBe(26000);
     expect(r.taxCents).toBe(2308);
   });
 
-  it('caps the tax rate and works the deposit out from the total with tax', () => {
-    const r = priceCake(base({ taxPct: 50 }));
-    expect(r.warnings).toContain('tax_capped');
-    expect(r.taxCents).toBe(Math.round(16126 * 0.3));
+  it('works the deposit out from the total with tax', () => {
     const d = priceCake(base({ depositPct: '50', roundTo: 0 }));
     expect(d.depositCents).toBe(8063);
     expect(d.balanceCents).toBe(16126 - 8063);
-    expect(priceCake(base({ depositPct: 150 })).depositCents).toBe(16126);
+  });
+
+  it('agrees with the invoice when every line is taxed', () => {
+    const r = priceCake(base({ marginPct: 30, quantity: 3, discount: '7.35', deliveryFee: 20, setupFee: 30, taxPct: '8.875', taxDelivery: true }));
+    const inv = invoiceTotals(invoiceLines('Cake', r).map(l => l.quantity * l.unit_price), '8.875');
+    expect([inv.subtotalCents, inv.taxCents, inv.totalCents]).toEqual([r.totalCents, r.taxCents, r.grandTotalCents]);
   });
 
   it('adds a setup line to the invoice', () => {

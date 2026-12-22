@@ -12,11 +12,11 @@ import {
   type ServingStyle,
   type Tier,
   FALLBACK_DEFAULTS,
-  MAX_TAX_PCT,
   ROUND_TO_OPTIONS,
   TIER_SIZES,
   cakeServings,
   describeCake,
+  isBadServings,
   readNumber,
 } from './cakePricing';
 import { fmtCents } from './money';
@@ -31,10 +31,15 @@ export interface CakeCalcState {
   servingStyle: ServingStyle;
   /** Blank = use the serving chart. */
   servingsOverride: string;
+  /** Cakes one batch makes. */
+  batchYield: string;
+  /** Cakes in this order. */
+  quantity: string;
   ingredients: CostLine[];
   supplies: CostLine[];
   decorations: CostLine[];
-  labor: LaborLine[];
+  batchLabor: LaborLine[];
+  orderLabor: LaborLine[];
   hourlyRate: string;
   overheadMode: OverheadMode;
   overheadPerCake: string;
@@ -42,6 +47,7 @@ export interface CakeCalcState {
   cakesPerMonth: string;
   marginPct: string;
   roundTo: RoundTo;
+  discount: string;
   deliveryMode: DeliveryMode;
   deliveryFee: string;
   deliveryMiles: string;
@@ -57,6 +63,8 @@ export const STARTING_STATE: CakeCalcState = {
   tiers: [{ shape: 'round', size: 8 }],
   servingStyle: FALLBACK_DEFAULTS.serving_style,
   servingsOverride: '',
+  batchYield: '1',
+  quantity: '1',
   ingredients: [
     { name: 'Cake batter', amount: '' },
     { name: 'Frosting and filling', amount: '' },
@@ -66,13 +74,15 @@ export const STARTING_STATE: CakeCalcState = {
     { name: 'Box', amount: '' },
   ],
   decorations: [],
-  labor: [
-    { name: 'Planning and client messages', hours: '' },
+  batchLabor: [
     { name: 'Shopping', hours: '' },
     { name: 'Baking', hours: '' },
+    { name: 'Cleanup and packing', hours: '' },
+  ],
+  orderLabor: [
+    { name: 'Planning and client messages', hours: '' },
     { name: 'Filling, stacking and frosting', hours: '' },
     { name: 'Decorating', hours: '' },
-    { name: 'Cleanup and packing', hours: '' },
   ],
   hourlyRate: String(FALLBACK_DEFAULTS.hourly_rate),
   overheadMode: FALLBACK_DEFAULTS.overhead_mode,
@@ -81,6 +91,7 @@ export const STARTING_STATE: CakeCalcState = {
   cakesPerMonth: '',
   marginPct: String(FALLBACK_DEFAULTS.margin_pct),
   roundTo: FALLBACK_DEFAULTS.round_to,
+  discount: '',
   deliveryMode: 'flat',
   deliveryFee: '',
   deliveryMiles: '',
@@ -95,23 +106,28 @@ export const STARTING_STATE: CakeCalcState = {
 /** Servings from the chart, or the baker's own count when they typed one. */
 export function stateServings(s: CakeCalcState): { servings: number; chartServings: number } {
   const chartServings = cakeServings(s.tiers, s.servingStyle);
-  const n = Math.floor(readNumber(s.servingsOverride));
-  return { servings: Number.isFinite(n) && n > 0 ? n : chartServings, chartServings };
+  const typed = s.servingsOverride.trim() !== '' && !isBadServings(s.servingsOverride);
+  return { servings: typed ? readNumber(s.servingsOverride) : chartServings, chartServings };
 }
 
 export function stateToInput(s: CakeCalcState): CakePricingInput {
   return {
-    servings: stateServings(s).servings,
+    // The typed count as it is, so one that can't be used is reported, not replaced by the chart.
+    servings: s.servingsOverride.trim() === '' ? stateServings(s).chartServings : s.servingsOverride,
+    batchYield: s.batchYield,
+    quantity: s.quantity,
     ingredients: s.ingredients,
     supplies: s.supplies,
     decorations: s.decorations,
-    labor: s.labor,
+    batchLabor: s.batchLabor,
+    orderLabor: s.orderLabor,
     hourlyRate: s.hourlyRate,
     overheadMode: s.overheadMode,
     overheadPerCake: s.overheadPerCake,
     overheadMonthly: s.overheadMonthly,
     cakesPerMonth: s.cakesPerMonth,
     marginPct: s.marginPct,
+    discount: s.discount,
     deliveryFee: s.deliveryFee,
     roundTo: s.roundTo,
     deliveryMode: s.deliveryMode,
@@ -186,10 +202,14 @@ export function parseSavedState(json: string | null): CakeCalcState {
     tiers: tiers(r.tiers) ?? s.tiers,
     servingStyle: r.servingStyle === 'party' || r.servingStyle === 'wedding' ? r.servingStyle : s.servingStyle,
     servingsOverride: text('servingsOverride'),
+    batchYield: text('batchYield'),
+    quantity: text('quantity'),
     ingredients: costLines(r.ingredients) ?? s.ingredients,
     supplies: costLines(r.supplies) ?? s.supplies,
     decorations: costLines(r.decorations) ?? s.decorations,
-    labor: laborLines(r.labor) ?? s.labor,
+    // A copy saved before batches had one `labor` list, for the whole cake: keep its hours as order time.
+    batchLabor: laborLines(r.batchLabor) ?? (Array.isArray(r.labor) ? [] : s.batchLabor),
+    orderLabor: laborLines(r.orderLabor) ?? laborLines(r.labor) ?? s.orderLabor,
     hourlyRate: text('hourlyRate'),
     overheadMode: r.overheadMode === 'per_cake' || r.overheadMode === 'monthly' ? r.overheadMode : s.overheadMode,
     overheadPerCake: text('overheadPerCake'),
@@ -199,6 +219,7 @@ export function parseSavedState(json: string | null): CakeCalcState {
     roundTo: typeof r.roundTo === 'number' && (ROUND_TO_OPTIONS as readonly number[]).includes(r.roundTo)
       ? (r.roundTo as RoundTo)
       : s.roundTo,
+    discount: text('discount'),
     deliveryMode: r.deliveryMode === 'flat' || r.deliveryMode === 'miles' ? r.deliveryMode : s.deliveryMode,
     deliveryFee: text('deliveryFee'),
     deliveryMiles: text('deliveryMiles'),
@@ -221,19 +242,20 @@ export interface QuoteDetails {
 }
 
 /**
- * What the customer sees: the cake, what it costs them, the deposit. Never
+ * What the customer sees: the cakes, what they cost them, the deposit. Never
  * the baker's costs, wage or margin.
  */
 export function quoteLines(s: CakeCalcState, r: CakePricingResult): [string, string][] {
   const { servings } = stateServings(s);
-  const lines: [string, string][] = [[describeCake(s.tiers, servings), fmtCents(r.cakePriceCents)]];
+  const cake = describeCake(s.tiers, servings, r.quantity);
+  const lines: [string, string][] = [[r.quantity > 1 ? `${r.quantity} × ${cake}` : cake, fmtCents(r.cakesCents)]];
+  if (r.discountCents > 0) lines.push(['Discount', fmtCents(-r.discountCents)]);
   if (r.deliveryCents > 0) lines.push(['Delivery', fmtCents(r.deliveryCents)]);
   if (r.setupCents > 0) lines.push(['Setup', fmtCents(r.setupCents)]);
-  // The rates actually used (capped), not what was typed.
-  if (r.taxCents > 0) lines.push([`Sales tax (${Math.min(readNumber(s.taxPct), MAX_TAX_PCT)}%)`, fmtCents(r.taxCents)]);
+  if (r.taxCents > 0) lines.push([`Sales tax (${readNumber(s.taxPct)}%)`, fmtCents(r.taxCents)]);
   lines.push(['Total', fmtCents(r.grandTotalCents)]);
   if (r.depositCents > 0) {
-    lines.push([`Deposit to book (${Math.min(readNumber(s.depositPct), 100)}%)`, fmtCents(r.depositCents)]);
+    lines.push([`Deposit to book (${readNumber(s.depositPct)}%)`, fmtCents(r.depositCents)]);
     lines.push(['Balance due', fmtCents(r.balanceCents)]);
   }
   return lines;
