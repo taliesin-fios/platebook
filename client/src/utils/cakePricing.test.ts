@@ -8,8 +8,10 @@ import {
   describeCake,
   FALLBACK_DEFAULTS,
   invoiceLines,
+  isUnreadable,
   marginToMarkup,
   priceCake,
+  readNumber,
   resolveDefaults,
   tierServings,
 } from './cakePricing';
@@ -184,5 +186,65 @@ describe('helpers', () => {
     expect(r.overhead_mode).toBe('monthly');
     expect(r.overhead_monthly).toBe(300);
     expect(r.cakes_per_month).toBe(10);
+  });
+});
+
+describe('reading typed numbers', () => {
+  it('reads thousands separators, a dollar sign, spaces and a decimal comma the way a baker means them', () => {
+    expect(readNumber('1,000')).toBe(1000);
+    expect(readNumber('12,500.50')).toBe(12500.5);
+    expect(readNumber('1,234,567')).toBe(1234567);
+    expect(readNumber('$40')).toBe(40);
+    expect(readNumber(' $ 1,250 ')).toBe(1250);
+    expect(readNumber('1 250')).toBe(1250);
+    expect(readNumber('0,5')).toBe(0.5);
+    expect(readNumber('1,5')).toBe(1.5);
+    expect(readNumber('12,50')).toBe(12.5);
+    expect(readNumber('30%')).toBe(30);
+    expect(readNumber('.5')).toBe(0.5);
+    expect(readNumber('8.')).toBe(8);
+    expect(readNumber(14.5)).toBe(14.5);
+  });
+
+  it("won't guess at text it can't read with confidence", () => {
+    for (const v of ['', '   ', 'abc', '12abc', '1.250,50', '1,2345', '1,,000', '10,00,000', '0,500', '00,500', '1 5', '12 50', '1 000,000', '1e3', '$', '-', null, undefined]) {
+      expect(readNumber(v)).toBeNaN();
+    }
+  });
+
+  it('flags unreadable text but not blanks', () => {
+    expect(isUnreadable('')).toBe(false);
+    expect(isUnreadable('  ')).toBe(false);
+    expect(isUnreadable('1,000')).toBe(false);
+    expect(isUnreadable(0)).toBe(false);
+    expect(isUnreadable('ten')).toBe(true);
+    expect(isUnreadable('1.250,50')).toBe(true);
+  });
+
+  it('prices "1,000", "$40" and "1,5" as $1,000, $40 and 1.5 hours, not $1, $0 and 1 hour', () => {
+    const r = priceCake(base({
+      ingredients: [{ name: 'Flowers', amount: '1,000' }],
+      supplies: [{ name: 'Stand rental', amount: '$40' }],
+      labor: [{ name: 'Baking', hours: '1,5' }],
+      hourlyRate: '$1,000',
+      overheadPerCake: '1,20',
+      deliveryFee: '1,200.00',
+    }));
+    expect(r.ingredientsCents).toBe(100_000);
+    expect(r.suppliesCents).toBe(4_000);
+    expect(r.laborHours).toBe(1.5);
+    expect(r.laborCents).toBe(150_000);
+    expect(r.overheadCents).toBe(120);
+    expect(r.deliveryCents).toBe(120_000);
+    expect(r.warnings).not.toContain('unreadable');
+  });
+
+  it('counts unreadable text as 0 and warns about it', () => {
+    const r = priceCake(base({ supplies: [{ name: 'Board + box', amount: 'about 3' }] }));
+    expect(r.suppliesCents).toBe(0);
+    expect(r.warnings).toContain('unreadable');
+    // Only the overhead field in use is checked.
+    expect(priceCake(base({ overheadMode: 'per_cake', overheadMonthly: 'n/a' })).warnings).not.toContain('unreadable');
+    expect(priceCake(base({ overheadMode: 'monthly', overheadMonthly: 'n/a', cakesPerMonth: 4 })).warnings).toContain('unreadable');
   });
 });

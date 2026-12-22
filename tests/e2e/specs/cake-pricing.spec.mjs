@@ -61,3 +61,26 @@ test('a cake is priced from costs, time and margin, its rates are saved, and it 
   await expect(page.getByLabel('Hourly rate')).toHaveValue('28');
   expect(errors).toEqual([]);
 });
+
+test('typed amounts with commas or a dollar sign are read as the baker means them, and unreadable ones are marked', async ({ page, chef }) => {
+  void chef; // signed in and onboarded
+  const errors = watchErrors(page);
+  await page.goto('/pricing/cake');
+  await expect(page.getByLabel('Hourly rate')).toHaveValue('25');
+
+  // "1,000" counts as $1,000 and "$40" as $40: cost $1,040 ÷ 0.7 = $1,485.72,
+  // up to the next $5. (Read as $1 and $0 before, it would be $5.00.)
+  await page.getByLabel('Cake batter cost').fill('1,000');
+  await page.getByLabel('Box cost').fill('$40');
+  await expect(page.getByTestId('cake-price')).toHaveText('$1490.00');
+
+  // Text it can't read is marked and explained, not quietly read as part of a number.
+  const board = page.getByLabel('Cake board cost');
+  await board.fill('about 3');
+  await expect(board).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByText('isn\u2019t a number I can read')).toBeVisible();
+  await board.fill('3');
+  await expect(board).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByText('isn\u2019t a number I can read')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

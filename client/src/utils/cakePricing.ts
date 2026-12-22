@@ -22,6 +22,9 @@ import { toCents } from './money';
  *
  * All money is integer cents; dollar inputs go through `toCents` so they round
  * the way the server will store them on an invoice.
+ *
+ * Typed values are read with `readNumber`, so "1,250", "$40" and "1,5" mean
+ * what the baker meant ($1,250, $40 and 1.5) rather than $1, $0 and 1.
  */
 
 export type TierShape = 'round' | 'square';
@@ -98,7 +101,9 @@ export type PricingWarning =
   /** No overhead entered. */
   | 'no_overhead'
   /** Margin was above the cap and was lowered to it. */
-  | 'margin_capped';
+  | 'margin_capped'
+  /** Something typed in a number field isn't a number, so it counts as 0. */
+  | 'unreadable';
 
 export interface CakePricingResult {
   ingredientsCents: number;
@@ -130,14 +135,46 @@ export interface CakePricingResult {
   warnings: PricingWarning[];
 }
 
+/**
+ * A number as a baker types it, or NaN when it isn't one.
+ *
+ * - Spaces around it, a leading "$" and a trailing "%" are ignored: " $40 " is 40.
+ * - Commas or spaces between groups of three digits are thousands separators:
+ *   "1,250" and "1 250" are 1250, "12,500.50" is 12500.5. The first group
+ *   doesn't start with 0, so "0,500" isn't read as 500.
+ * - A single comma with one or two digits after it, and no dot, is a
+ *   decimal comma: "1,5" is 1.5 and "12,50" is 12.5.
+ * - Anything else ("1.250,50", "1,2345", "0,500", "1 5", "12abc", "1e3") is NaN, so the page
+ *   can say it can't read it instead of quietly using part of it.
+ *
+ * Numbers (saved defaults) pass through as they are.
+ */
+export function readNumber(v: unknown): number {
+  if (typeof v === 'number') return v;
+  if (typeof v !== 'string') return Number.NaN;
+  let s = v.trim().replace(/^([+-]?)\$\s*/, '$1').replace(/\s*%$/, '');
+  if (/^[+-]?[1-9]\d{0,2}([, ]\d{3})+(\.\d*)?$/.test(s) && !(s.includes(',') && s.includes(' '))) {
+    s = s.replace(/[, ]/g, '');
+  }
+  else if (/^[+-]?\d+,\d{1,2}$/.test(s)) s = s.replace(',', '.');
+  return /^[+-]?(\d+\.?\d*|\.\d+)$/.test(s) ? parseNum(s) : Number.NaN;
+}
+
+/** True when a field holds text that `readNumber` can't read (blank is fine). */
+export function isUnreadable(v: unknown): boolean {
+  if (typeof v === 'string' && v.trim() === '') return false;
+  return !Number.isFinite(readNumber(v));
+}
+
 /** A non-negative dollar amount in cents (blank, negative or junk = 0). */
 function dollars(v: unknown): number {
-  return Math.max(0, toCents(v));
+  const n = readNumber(v);
+  return Number.isFinite(n) ? Math.max(0, toCents(n)) : 0;
 }
 
 /** A non-negative number (blank, negative or junk = 0). */
 function nonNeg(v: unknown): number {
-  const n = parseNum(v);
+  const n = readNumber(v);
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
@@ -174,6 +211,19 @@ export function priceCake(input: CakePricingInput): CakePricingResult {
   if (overheadCents === 0) warnings.push('no_overhead');
 
   const costCents = materialsCents + laborCents + overheadCents;
+
+  const typed: unknown[] = [
+    ...input.ingredients.map(l => l.amount),
+    ...input.supplies.map(l => l.amount),
+    ...input.decorations.map(l => l.amount),
+    ...input.labor.map(l => l.hours),
+    input.hourlyRate,
+    input.overheadMode === 'monthly' ? input.overheadMonthly : input.overheadPerCake,
+    ...(input.overheadMode === 'monthly' ? [input.cakesPerMonth] : []),
+    input.marginPct,
+    input.deliveryFee,
+  ];
+  if (typed.some(isUnreadable)) warnings.push('unreadable');
 
   let margin = nonNeg(input.marginPct);
   if (margin > MAX_MARGIN_PCT) {

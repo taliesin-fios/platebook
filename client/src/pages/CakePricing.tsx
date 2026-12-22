@@ -8,7 +8,6 @@ import { useToast } from '../components/Toast';
 import { useAppSettings } from '../App';
 import { apiCall, errorMessage } from '../hooks/useApi';
 import { fmtCents } from '../utils/money';
-import { parseNum } from '../utils/numbers';
 import type { Invoice } from '../types';
 import {
   type CakePricingDefaults,
@@ -23,6 +22,8 @@ import {
   type TierShape,
   type TierSize,
   MAX_MARGIN_PCT,
+  isUnreadable,
+  readNumber,
   FALLBACK_DEFAULTS,
   ROUND_TO_OPTIONS,
   TIER_SIZES,
@@ -56,8 +57,12 @@ const WARNING_TEXT: Record<PricingWarning, string> = {
   no_labor: 'Add your hours and hourly rate. Without them, this price doesn\u2019t pay you for your time.',
   no_overhead: 'No overhead yet. Rent, utilities, equipment and insurance cost something on every cake.',
   margin_capped: `Profit margin is capped at ${MAX_MARGIN_PCT}%.`,
+  unreadable: 'A field marked in red isn\u2019t a number I can read, so it counts as 0. Type it like 1250 or 1,250.50.',
 };
 
+/** Marks a number field that holds text the calculator can't read (see `readNumber`). */
+const INVALID = ' border-danger';
+const invalid = (v: unknown) => ({ 'aria-invalid': isUnreadable(v) || undefined });
 const ROUND_LABEL: Record<RoundTo, string> = { 0: 'To the cent', 1: 'Next $1', 5: 'Next $5', 10: 'Next $10' };
 
 const Section = ({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) => (
@@ -98,7 +103,8 @@ function CostLines({ idPrefix, lines, onChange, addLabel, placeholder }: {
             <input
               id={`${idPrefix}-${i}`}
               aria-label={`${l.name || `${placeholder} ${i + 1}`} cost`}
-              className="input-field pl-6"
+              {...invalid(l.amount)}
+              className={`input-field pl-6${isUnreadable(l.amount) ? INVALID : ''}`}
               inputMode="decimal"
               value={l.amount}
               placeholder="0.00"
@@ -213,7 +219,7 @@ export default function CakePricing() {
   const editRoundTo = touch('round_to', setRoundTo);
 
   const chartServings = cakeServings(tiers, servingStyle);
-  const overrideN = Math.floor(parseNum(servingsOverride));
+  const overrideN = Math.floor(readNumber(servingsOverride));
   const servings = Number.isFinite(overrideN) && overrideN > 0 ? overrideN : chartServings;
 
   const result = useMemo(() => priceCake({
@@ -233,7 +239,8 @@ export default function CakePricing() {
   }), [servings, ingredients, supplies, decorations, labor, hourlyRate, overheadMode, overheadPerCake,
     overheadMonthly, cakesPerMonth, marginPct, deliveryFee, roundTo]);
 
-  const markup = marginToMarkup(Math.min(parseNum(marginPct) || 0, MAX_MARGIN_PCT));
+  const marginShown = Math.min(readNumber(marginPct) || 0, MAX_MARGIN_PCT);
+  const markup = marginToMarkup(marginShown);
 
   const updateTier = (i: number, patch: Partial<Tier>) =>
     setTiers(ts => ts.map((t, j) => (j === i ? { ...t, ...patch } : t)));
@@ -249,7 +256,7 @@ export default function CakePricing() {
     // Within the ranges the server accepts (routes/settings.rs), so a value
     // the page itself accepts, such as a 95% margin it caps at 90%, still saves.
     const num = (v: string, max: number) => {
-      const n = parseNum(v);
+      const n = readNumber(v);
       return Number.isFinite(n) && n >= 0 ? Math.min(n, max) : undefined;
     };
     const body: CakePricingDefaults = {
@@ -445,7 +452,8 @@ export default function CakePricing() {
                   <div className="relative w-24 shrink-0">
                     <input
                       aria-label={`${l.name || `Task ${i + 1}`} hours`}
-                      className="input-field pr-7"
+                      className={`input-field pr-7${isUnreadable(l.hours) ? INVALID : ''}`}
+                      {...invalid(l.hours)}
                       inputMode="decimal"
                       value={l.hours}
                       placeholder="0"
@@ -477,7 +485,7 @@ export default function CakePricing() {
               <Label htmlFor="cake-rate">Hourly rate</Label>
               <div className="relative">
                 <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-sm">$</span>
-                <input id="cake-rate" className="input-field pl-6" inputMode="decimal" value={hourlyRate}
+                <input id="cake-rate" className={`input-field pl-6${isUnreadable(hourlyRate) ? INVALID : ''}`} {...invalid(hourlyRate)} inputMode="decimal" value={hourlyRate}
                   onChange={e => editRate(e.target.value)} />
               </div>
             </div>
@@ -504,7 +512,7 @@ export default function CakePricing() {
                 <Label htmlFor="cake-overhead">Overhead for this cake</Label>
                 <div className="relative">
                   <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-sm">$</span>
-                  <input id="cake-overhead" className="input-field pl-6" inputMode="decimal" value={overheadPerCake}
+                  <input id="cake-overhead" className={`input-field pl-6${isUnreadable(overheadPerCake) ? INVALID : ''}`} {...invalid(overheadPerCake)} inputMode="decimal" value={overheadPerCake}
                     placeholder="0.00" onChange={e => editOverheadPerCake(e.target.value)} />
                 </div>
               </div>
@@ -514,13 +522,13 @@ export default function CakePricing() {
                   <Label htmlFor="cake-overhead-monthly">Monthly costs</Label>
                   <div className="relative">
                     <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-sm">$</span>
-                    <input id="cake-overhead-monthly" className="input-field pl-6" inputMode="decimal" value={overheadMonthly}
+                    <input id="cake-overhead-monthly" className={`input-field pl-6${isUnreadable(overheadMonthly) ? INVALID : ''}`} {...invalid(overheadMonthly)} inputMode="decimal" value={overheadMonthly}
                       placeholder="0.00" onChange={e => editOverheadMonthly(e.target.value)} />
                   </div>
                 </div>
                 <div>
                   <Label htmlFor="cake-per-month">Cakes a month</Label>
-                  <input id="cake-per-month" className="input-field" inputMode="numeric" value={cakesPerMonth}
+                  <input id="cake-per-month" className={`input-field${isUnreadable(cakesPerMonth) ? INVALID : ''}`} {...invalid(cakesPerMonth)} inputMode="numeric" value={cakesPerMonth}
                     placeholder="0" onChange={e => editCakesPerMonth(e.target.value)} />
                 </div>
                 <p className="col-span-2 text-xs text-gray-500">That's {fmtCents(result.overheadCents)} on each cake.</p>
@@ -533,7 +541,7 @@ export default function CakePricing() {
               <div>
                 <Label htmlFor="cake-margin">Profit margin</Label>
                 <div className="relative">
-                  <input id="cake-margin" className="input-field pr-7" inputMode="decimal" value={marginPct}
+                  <input id="cake-margin" className={`input-field pr-7${isUnreadable(marginPct) ? INVALID : ''}`} {...invalid(marginPct)} inputMode="decimal" value={marginPct}
                     onChange={e => editMargin(e.target.value)} />
                   <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-sm">%</span>
                 </div>
@@ -542,14 +550,14 @@ export default function CakePricing() {
                 <Label htmlFor="cake-delivery">Delivery fee</Label>
                 <div className="relative">
                   <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-sm">$</span>
-                  <input id="cake-delivery" className="input-field pl-6" inputMode="decimal" value={deliveryFee}
+                  <input id="cake-delivery" className={`input-field pl-6${isUnreadable(deliveryFee) ? INVALID : ''}`} {...invalid(deliveryFee)} inputMode="decimal" value={deliveryFee}
                     placeholder="0.00" onChange={e => setDeliveryFee(e.target.value)} />
                 </div>
               </div>
             </div>
             <p className="text-xs text-gray-500 mt-2">
               Margin is the share of the price you keep after every cost, your wage included.
-              {markup !== null && ` A ${Math.min(parseNum(marginPct) || 0, MAX_MARGIN_PCT)}% margin is a ${markup}% markup on cost.`}
+              {markup !== null && ` A ${marginShown}% margin is a ${markup}% markup on cost.`}
               {' '}Delivery is added on top, with no margin.
             </p>
             <div className="mt-4">
