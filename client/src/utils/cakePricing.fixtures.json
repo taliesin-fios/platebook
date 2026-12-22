@@ -1,0 +1,411 @@
+{
+  "about": "Shared examples for the cake pricing model. Any screen that prices a cake must match them. Each input is merged over base; money is in cents. All data is made up.",
+  "base": {
+    "servings": 0,
+    "batchYield": "1",
+    "quantity": "1",
+    "ingredients": [],
+    "supplies": [],
+    "decorations": [],
+    "batchLabor": [],
+    "orderLabor": [],
+    "hourlyRate": "25",
+    "overheadMode": "per_cake",
+    "overheadPerCake": "",
+    "overheadMonthly": "",
+    "cakesPerMonth": "",
+    "marginPct": "20",
+    "discount": "",
+    "deliveryFee": "",
+    "taxRate": "",
+    "roundTo": 0
+  },
+  "cases": [
+    {
+      "name": "$96 cost at a 20% margin is $120: 20% margin, 25% markup",
+      "input": {
+        "ingredients": [
+          {
+            "name": "x",
+            "amount": "96"
+          }
+        ]
+      },
+      "expect": {
+        "costCents": 9600,
+        "costPerCakeCents": 9600,
+        "cakePriceCents": 12000,
+        "profitCents": 2400,
+        "marginPct": 20,
+        "markupPct": 25,
+        "totalCents": 12000
+      }
+    },
+    {
+      "name": "$96 built from every kind of cost, each counted once",
+      "input": {
+        "ingredients": [
+          {
+            "name": "x",
+            "amount": "20"
+          }
+        ],
+        "supplies": [
+          {
+            "name": "x",
+            "amount": "4"
+          }
+        ],
+        "decorations": [
+          {
+            "name": "x",
+            "amount": "10"
+          }
+        ],
+        "batchLabor": [
+          {
+            "name": "x",
+            "hours": "1"
+          }
+        ],
+        "orderLabor": [
+          {
+            "name": "x",
+            "hours": "1"
+          }
+        ],
+        "overheadPerCake": "12"
+      },
+      "expect": {
+        "ingredientsCents": 2000,
+        "suppliesCents": 400,
+        "decorationsCents": 1000,
+        "laborCents": 5000,
+        "overheadCents": 1200,
+        "costCents": 9600,
+        "cakePriceCents": 12000
+      }
+    },
+    {
+      "name": "a batch of 12 for $96, all 12 ordered: $8 to make, $10 each",
+      "input": {
+        "ingredients": [
+          {
+            "name": "x",
+            "amount": "96"
+          }
+        ],
+        "batchYield": "12",
+        "quantity": "12"
+      },
+      "expect": {
+        "batchCostCents": 9600,
+        "costCents": 9600,
+        "costPerCakeCents": 800,
+        "cakePriceCents": 1000,
+        "cakesCents": 12000,
+        "marginPct": 20,
+        "markupPct": 25
+      }
+    },
+    {
+      "name": "one cake from that batch pays for a twelfth of it",
+      "input": {
+        "ingredients": [
+          {
+            "name": "x",
+            "amount": "96"
+          }
+        ],
+        "batchYield": "12"
+      },
+      "expect": {
+        "batchCostCents": 9600,
+        "costCents": 800,
+        "cakePriceCents": 1000
+      }
+    },
+    {
+      "name": "half a batch: batch costs are shared, per-cake costs multiply, order costs count once",
+      "input": {
+        "servings": 20,
+        "batchYield": "6",
+        "quantity": "3",
+        "ingredients": [
+          {
+            "name": "x",
+            "amount": "60"
+          }
+        ],
+        "supplies": [
+          {
+            "name": "x",
+            "amount": "2"
+          }
+        ],
+        "decorations": [
+          {
+            "name": "x",
+            "amount": "9"
+          }
+        ],
+        "batchLabor": [
+          {
+            "name": "x",
+            "hours": "2"
+          }
+        ],
+        "orderLabor": [
+          {
+            "name": "x",
+            "hours": "1"
+          }
+        ],
+        "overheadPerCake": "5",
+        "marginPct": "20",
+        "roundTo": 0
+      },
+      "expect": {
+        "batchCostCents": 11000,
+        "ingredientsCents": 3000,
+        "suppliesCents": 600,
+        "decorationsCents": 900,
+        "laborHours": 2,
+        "laborCents": 5000,
+        "overheadCents": 1500,
+        "costCents": 11000,
+        "costPerCakeCents": 3667,
+        "cakePriceCents": 4584,
+        "cakesCents": 13752,
+        "profitCents": 2752,
+        "marginPct": 20,
+        "costPerServingCents": 184
+      }
+    },
+    {
+      "name": "discount, delivery and tax are per order; tax covers delivery and follows the discount",
+      "input": {
+        "ingredients": [
+          {
+            "name": "x",
+            "amount": "96"
+          }
+        ],
+        "discount": "10",
+        "deliveryFee": "15",
+        "taxRate": "8"
+      },
+      "expect": {
+        "cakePriceCents": 12000,
+        "discountCents": 1000,
+        "deliveryCents": 1500,
+        "subtotalCents": 12500,
+        "taxCents": 1000,
+        "totalCents": 13500,
+        "profitCents": 1400,
+        "marginPct": 12.7,
+        "markupPct": 14.6
+      }
+    },
+    {
+      "name": "a 0% margin sells at cost",
+      "input": {
+        "ingredients": [
+          {
+            "name": "x",
+            "amount": "96"
+          }
+        ],
+        "marginPct": "0"
+      },
+      "expect": {
+        "cakePriceCents": 9600,
+        "profitCents": 0,
+        "marginPct": 0,
+        "markupPct": 0
+      }
+    },
+    {
+      "name": "blank costs count as 0",
+      "input": {
+        "ingredients": [
+          {
+            "name": "x",
+            "amount": ""
+          }
+        ]
+      },
+      "expect": {
+        "costCents": 0,
+        "cakePriceCents": 0,
+        "markupPct": null
+      }
+    },
+    {
+      "name": "monthly overhead is spread over the cakes made in a month",
+      "input": {
+        "overheadMode": "monthly",
+        "overheadMonthly": "400",
+        "cakesPerMonth": "12",
+        "quantity": "2"
+      },
+      "expect": {
+        "overheadPerCakeCents": 3333,
+        "overheadCents": 6666
+      }
+    },
+    {
+      "name": "a blank margin is not 0%",
+      "input": {
+        "ingredients": [
+          {
+            "name": "x",
+            "amount": "96"
+          }
+        ],
+        "marginPct": ""
+      },
+      "errors": [
+        "margin"
+      ]
+    },
+    {
+      "name": "a 100% margin has no price",
+      "input": {
+        "ingredients": [
+          {
+            "name": "x",
+            "amount": "96"
+          }
+        ],
+        "marginPct": "100"
+      },
+      "errors": [
+        "margin"
+      ]
+    },
+    {
+      "name": "a negative margin",
+      "input": {
+        "ingredients": [
+          {
+            "name": "x",
+            "amount": "96"
+          }
+        ],
+        "marginPct": "-10"
+      },
+      "errors": [
+        "margin"
+      ]
+    },
+    {
+      "name": "a zero yield",
+      "input": {
+        "ingredients": [
+          {
+            "name": "x",
+            "amount": "96"
+          }
+        ],
+        "batchYield": "0"
+      },
+      "errors": [
+        "batch_yield"
+      ]
+    },
+    {
+      "name": "a blank yield",
+      "input": {
+        "ingredients": [
+          {
+            "name": "x",
+            "amount": "96"
+          }
+        ],
+        "batchYield": ""
+      },
+      "errors": [
+        "batch_yield"
+      ]
+    },
+    {
+      "name": "part of a cake",
+      "input": {
+        "ingredients": [
+          {
+            "name": "x",
+            "amount": "96"
+          }
+        ],
+        "quantity": "1.5"
+      },
+      "errors": [
+        "quantity"
+      ]
+    },
+    {
+      "name": "monthly overhead with no cakes to spread it over",
+      "input": {
+        "overheadMode": "monthly",
+        "overheadMonthly": "400",
+        "cakesPerMonth": "0"
+      },
+      "errors": [
+        "cakes_per_month"
+      ]
+    },
+    {
+      "name": "an amount that isn't a number",
+      "input": {
+        "ingredients": [
+          {
+            "name": "x",
+            "amount": "about 3"
+          }
+        ]
+      },
+      "errors": [
+        "bad_number"
+      ]
+    },
+    {
+      "name": "a negative amount",
+      "input": {
+        "ingredients": [
+          {
+            "name": "x",
+            "amount": "-5"
+          }
+        ]
+      },
+      "errors": [
+        "bad_number"
+      ]
+    },
+    {
+      "name": "a discount bigger than the price",
+      "input": {
+        "ingredients": [
+          {
+            "name": "x",
+            "amount": "96"
+          }
+        ],
+        "discount": "120.01"
+      },
+      "errors": [
+        "discount"
+      ]
+    },
+    {
+      "name": "a tax rate over 100%",
+      "input": {
+        "taxRate": "101"
+      },
+      "errors": [
+        "tax_rate"
+      ]
+    }
+  ]
+}
