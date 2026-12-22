@@ -9,7 +9,9 @@ import {
   FALLBACK_DEFAULTS,
   invoiceLines,
   isUnreadable,
+  lineCents,
   marginToMarkup,
+  packageCents,
   priceCake,
   readNumber,
   resolveDefaults,
@@ -246,5 +248,70 @@ describe('reading typed numbers', () => {
     // Only the overhead field in use is checked.
     expect(priceCake(base({ overheadMode: 'per_cake', overheadMonthly: 'n/a' })).warnings).not.toContain('unreadable');
     expect(priceCake(base({ overheadMode: 'monthly', overheadMonthly: 'n/a', cakesPerMonth: 4 })).warnings).toContain('unreadable');
+  });
+});
+
+describe('package prices', () => {
+  it('works a line out from the package: price ÷ size × used, to the cent', () => {
+    expect(packageCents({ price: '6', size: '80', used: '18' })).toBe(135); // $6 × 18/80 = $1.35
+    expect(packageCents({ price: '4.99', size: 12, used: 3 })).toBe(125); // 124.75¢ → 125¢
+    expect(packageCents({ price: '6', size: '', used: '18' })).toBe(0);
+    expect(packageCents({ price: '6', size: '5', used: '10' })).toBe(1200); // two bags' worth
+    expect(lineCents({ name: 'Flour', amount: '99', pkg: { price: '6', size: '80', used: '18' } })).toBe(135);
+  });
+
+  it('counts package lines in the ingredient total and flags unreadable package fields', () => {
+    const r = priceCake(base({ ingredients: [{ name: 'Flour', amount: '', pkg: { price: '6', size: '80', used: '18' } }] }));
+    expect(r.ingredientsCents).toBe(135);
+    expect(r.warnings).not.toContain('unreadable');
+    const bad = priceCake(base({ ingredients: [{ name: 'Flour', amount: '', pkg: { price: '6', size: 'a bag', used: '18' } }] }));
+    expect(bad.warnings).toContain('unreadable');
+  });
+});
+
+describe('delivery, setup, tax and deposit', () => {
+  // base(): cost $161.26 at 0% margin, to the cent.
+  it('leaves the old totals alone when none are given', () => {
+    const r = priceCake(base({ deliveryFee: 20 }));
+    expect(r.totalCents).toBe(16126 + 2000);
+    expect(r.taxCents).toBe(0);
+    expect(r.grandTotalCents).toBe(r.totalCents);
+    expect(r.depositCents).toBe(0);
+    expect(r.balanceCents).toBe(r.grandTotalCents);
+    expect(r.warnings).not.toContain('unreadable');
+  });
+
+  it('charges delivery by the mile, both ways when asked', () => {
+    const oneWay = priceCake(base({ deliveryMode: 'miles', deliveryMiles: '12.5', deliveryPerMile: '0.70', roundTrip: false }));
+    expect(oneWay.deliveryCents).toBe(875);
+    const both = priceCake(base({ deliveryMode: 'miles', deliveryMiles: '12.5', deliveryPerMile: '0.70', roundTrip: true, deliveryFee: 99 }));
+    expect(both.deliveryCents).toBe(1750); // the flat fee is ignored in miles mode
+  });
+
+  it('taxes the cake and setup, and delivery only when asked', () => {
+    const r = priceCake(base({ deliveryFee: 20, setupFee: '30', taxPct: '8.25' }));
+    expect(r.setupCents).toBe(3000);
+    expect(r.totalCents).toBe(16126 + 2000 + 3000);
+    expect(r.taxCents).toBe(Math.round((16126 + 3000) * 0.0825)); // 1577.895 → 1578
+    const withDelivery = priceCake(base({ deliveryFee: 20, setupFee: '30', taxPct: '8.25', taxDelivery: true }));
+    expect(withDelivery.taxCents).toBe(Math.round((16126 + 3000 + 2000) * 0.0825));
+    expect(withDelivery.grandTotalCents).toBe(withDelivery.totalCents + withDelivery.taxCents);
+  });
+
+  it('caps the tax rate and works the deposit out from the total with tax', () => {
+    const r = priceCake(base({ taxPct: 50 }));
+    expect(r.warnings).toContain('tax_capped');
+    expect(r.taxCents).toBe(Math.round(16126 * 0.3));
+    const d = priceCake(base({ depositPct: '50', roundTo: 0 }));
+    expect(d.depositCents).toBe(8063);
+    expect(d.balanceCents).toBe(16126 - 8063);
+    expect(priceCake(base({ depositPct: 150 })).depositCents).toBe(16126);
+  });
+
+  it('adds a setup line to the invoice', () => {
+    const r = priceCake(base({ deliveryFee: 20, setupFee: 30 }));
+    expect(invoiceLines('Custom cake', r).map(l => [l.description, l.unit_price, l.sort_order])).toEqual([
+      ['Custom cake', 161.26, 0], ['Delivery', 20, 1], ['Setup', 30, 2],
+    ]);
   });
 });

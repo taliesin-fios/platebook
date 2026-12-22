@@ -71,6 +71,11 @@ export default function Welcome() {
         {demo && (
           <p className="mt-3 text-xs text-gray-500">No sign-up needed: the shared demo uses sample data, may be reset at any time, and is not for private information.</p>
         )}
+        <p className="mt-5 text-sm text-gray-600">
+          Bake cakes? Try the{' '}
+          <Link to="/cake-price-calculator" className="font-semibold text-green-dark underline">free cake price calculator</Link>,
+          no account needed.
+        </p>
       </section>
 
       {/* How it works */}
@@ -126,6 +131,7 @@ export default function Welcome() {
           <a href={APP_REPO_URL} target="_blank" rel="noopener noreferrer" className="underline decoration-dotted">Source code</a>
           <a href={SELF_HOSTING_URL} target="_blank" rel="noopener noreferrer" className="underline decoration-dotted">Self-hosting guide</a>
           <a href={FEEDBACK_URL} target="_blank" rel="noopener noreferrer" className="underline decoration-dotted">Give feedback</a>
+          <Link to="/cake-price-calculator" className="underline decoration-dotted">Free cake price calculator</Link>
         </div>
         <div>{APP_NAME} by <a href={APP_REPO_URL} target="_blank" rel="noopener noreferrer" className="underline decoration-dotted">{APP_AUTHOR}</a></div>
         <div className="mt-2">Source-available under <a href={`${APP_REPO_URL}/blob/main/LICENSE`} target="_blank" rel="noopener noreferrer" className="underline decoration-dotted">PolyForm Shield 1.0.0</a> (not an OSI-approved open-source license).</div>

@@ -60,10 +60,26 @@ export function cakeServings(tiers: Tier[], style: ServingStyle): number {
   return tiers.reduce((sum, t) => sum + tierServings(t, style), 0);
 }
 
-/** A money line (dollars as typed). */
+/**
+ * A money line (dollars as typed).
+ *
+ * With `pkg`, the cost is worked out from the package instead of typed:
+ * price ÷ package size × amount used, both amounts in the same unit
+ * ($6 for a 5 lb bag, 1.5 lb used = $1.80). `amount` is then ignored.
+ */
 export interface CostLine {
   name: string;
   amount: number | string;
+  pkg?: PackageCost;
+}
+
+export interface PackageCost {
+  /** What the package costs, in dollars. */
+  price: number | string;
+  /** How much is in the package (grams, ounces, cups, eggs: any unit). */
+  size: number | string;
+  /** How much of it this cake uses, in the same unit. */
+  used: number | string;
 }
 
 /** A labor line (hours as typed). */
@@ -78,6 +94,9 @@ export type RoundTo = 0 | 1 | 5 | 10;
 export const ROUND_TO_OPTIONS: readonly RoundTo[] = [0, 1, 5, 10];
 
 export const MAX_MARGIN_PCT = 90;
+export const MAX_TAX_PCT = 30;
+
+export type DeliveryMode = 'flat' | 'miles';
 
 export interface CakePricingInput {
   servings: number;
@@ -93,6 +112,19 @@ export interface CakePricingInput {
   marginPct: number | string;
   deliveryFee: number | string;
   roundTo: RoundTo;
+  /** Flat delivery fee (default) or miles × a rate per mile. */
+  deliveryMode?: DeliveryMode;
+  deliveryMiles?: number | string;
+  deliveryPerMile?: number | string;
+  /** Charge the miles both ways (there and back). */
+  roundTrip?: boolean;
+  /** Setup at the venue (stacking, placing, flowers): passed through like delivery. */
+  setupFee?: number | string;
+  /** Sales tax rate, applied to the cake and setup, and to delivery when `taxDelivery`. */
+  taxPct?: number | string;
+  taxDelivery?: boolean;
+  /** Deposit asked up front, as a share of the total with tax. */
+  depositPct?: number | string;
 }
 
 export type PricingWarning =
@@ -102,6 +134,8 @@ export type PricingWarning =
   | 'no_overhead'
   /** Margin was above the cap and was lowered to it. */
   | 'margin_capped'
+  /** Tax rate was above the cap and was lowered to it. */
+  | 'tax_capped'
   /** Something typed in a number field isn't a number, so it counts as 0. */
   | 'unreadable';
 
@@ -120,8 +154,16 @@ export interface CakePricingResult {
   /** Cake price − cost: what the business keeps after paying the baker. */
   profitCents: number;
   deliveryCents: number;
-  /** Cake price + delivery: the invoice total before tax. */
+  setupCents: number;
+  /** Cake price + delivery + setup: the invoice total before tax. */
   totalCents: number;
+  taxCents: number;
+  /** Total + tax: what the customer pays. */
+  grandTotalCents: number;
+  /** Deposit due up front (0 with no deposit). */
+  depositCents: number;
+  /** Grand total − deposit: due before pickup or delivery. */
+  balanceCents: number;
   /** Cake price per serving, or null with no servings. */
   perServingCents: number | null;
   /** Cost per serving: the least a serving can sell for without a loss. */
@@ -178,10 +220,33 @@ function nonNeg(v: unknown): number {
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
-const sumCents = (lines: CostLine[]) => lines.reduce((s, l) => s + dollars(l.amount), 0);
-
 /** Half-up division of integers, for d > 0. */
 const divRound = (n: number, d: number) => Math.floor(n / d + 0.5);
+
+/**
+ * What the used part of a package costs, in cents: price ÷ size × used, to
+ * the nearest cent. 0 with no price, size or amount used. Using more than
+ * the package holds (two bags' worth) counts in full.
+ */
+export function packageCents(pkg: PackageCost): number {
+  const price = dollars(pkg.price);
+  const size = nonNeg(pkg.size);
+  const used = nonNeg(pkg.used);
+  if (price === 0 || size === 0 || used === 0) return 0;
+  return Math.round((price * used) / size);
+}
+
+export function lineCents(l: CostLine): number {
+  return l.pkg ? packageCents(l.pkg) : dollars(l.amount);
+}
+
+const sumCents = (lines: CostLine[]) => lines.reduce((s, l) => s + lineCents(l), 0);
+
+/** The typed values of a line that count toward its cost. */
+const lineTyped = (l: CostLine): unknown[] => (l.pkg ? [l.pkg.price, l.pkg.size, l.pkg.used] : [l.amount]);
+
+/** A percentage of an amount in cents, half-up, the percentage to 0.01. */
+const pctOf = (cents: number, pct: number) => divRound(cents * Math.round(pct * 100), 10_000);
 
 const pct1 = (num: number, den: number) => Math.round((num / den) * 1000) / 10;
 
@@ -212,18 +277,22 @@ export function priceCake(input: CakePricingInput): CakePricingResult {
 
   const costCents = materialsCents + laborCents + overheadCents;
 
+  const miles = input.deliveryMode === 'miles';
   const typed: unknown[] = [
-    ...input.ingredients.map(l => l.amount),
-    ...input.supplies.map(l => l.amount),
-    ...input.decorations.map(l => l.amount),
+    ...input.ingredients.flatMap(lineTyped),
+    ...input.supplies.flatMap(lineTyped),
+    ...input.decorations.flatMap(lineTyped),
     ...input.labor.map(l => l.hours),
     input.hourlyRate,
     input.overheadMode === 'monthly' ? input.overheadMonthly : input.overheadPerCake,
     ...(input.overheadMode === 'monthly' ? [input.cakesPerMonth] : []),
     input.marginPct,
-    input.deliveryFee,
+    ...(miles ? [input.deliveryMiles, input.deliveryPerMile] : [input.deliveryFee]),
+    input.setupFee,
+    input.taxPct,
+    input.depositPct,
   ];
-  if (typed.some(isUnreadable)) warnings.push('unreadable');
+  if (typed.some(v => v !== undefined && isUnreadable(v))) warnings.push('unreadable');
 
   let margin = nonNeg(input.marginPct);
   if (margin > MAX_MARGIN_PCT) {
@@ -238,7 +307,24 @@ export function priceCake(input: CakePricingInput): CakePricingResult {
   const cakePriceCents = step > 0 ? Math.ceil(rawPrice / step) * step : rawPrice;
 
   const profitCents = cakePriceCents - costCents;
-  const deliveryCents = dollars(input.deliveryFee);
+  const deliveryCents = miles
+    ? divRound(
+      Math.round(nonNeg(input.deliveryMiles) * (input.roundTrip ? 2 : 1) * 100) * dollars(input.deliveryPerMile),
+      100,
+    )
+    : dollars(input.deliveryFee);
+  const setupCents = dollars(input.setupFee);
+  const totalCents = cakePriceCents + deliveryCents + setupCents;
+
+  let taxPct = nonNeg(input.taxPct);
+  if (taxPct > MAX_TAX_PCT) {
+    taxPct = MAX_TAX_PCT;
+    warnings.push('tax_capped');
+  }
+  const taxable = cakePriceCents + setupCents + (input.taxDelivery ? deliveryCents : 0);
+  const taxCents = pctOf(taxable, taxPct);
+  const grandTotalCents = totalCents + taxCents;
+  const depositCents = pctOf(grandTotalCents, Math.min(nonNeg(input.depositPct), 100));
   const servings = Math.floor(nonNeg(input.servings));
 
   return {
@@ -253,7 +339,12 @@ export function priceCake(input: CakePricingInput): CakePricingResult {
     cakePriceCents,
     profitCents,
     deliveryCents,
-    totalCents: cakePriceCents + deliveryCents,
+    setupCents,
+    totalCents,
+    taxCents,
+    grandTotalCents,
+    depositCents,
+    balanceCents: grandTotalCents - depositCents,
     perServingCents: servings > 0 ? divRound(cakePriceCents, servings) : null,
     costPerServingCents: servings > 0 ? Math.ceil(costCents / servings) : null,
     effectiveHourlyCents: laborHours > 0 ? Math.round((laborCents + profitCents) / laborHours) : null,
@@ -334,11 +425,14 @@ export function resolveDefaults(saved: unknown): Required<CakePricingDefaults> {
   return out;
 }
 
-/** Invoice line items for a priced cake: the cake, then delivery if any. */
+/** Invoice line items for a priced cake: the cake, then delivery and setup if any. */
 export function invoiceLines(description: string, result: CakePricingResult) {
   const lines = [{ description, quantity: 1, unit_price: result.cakePriceCents / 100, sort_order: 0 }];
   if (result.deliveryCents > 0) {
-    lines.push({ description: 'Delivery', quantity: 1, unit_price: result.deliveryCents / 100, sort_order: 1 });
+    lines.push({ description: 'Delivery', quantity: 1, unit_price: result.deliveryCents / 100, sort_order: lines.length });
+  }
+  if (result.setupCents > 0) {
+    lines.push({ description: 'Setup', quantity: 1, unit_price: result.setupCents / 100, sort_order: lines.length });
   }
   return lines;
 }

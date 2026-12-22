@@ -32,6 +32,7 @@ const SessionDetail  = lazy(() => import('./pages/SessionDetail'));
 const Templates      = lazy(() => import('./pages/Templates'));
 const Costs          = lazy(() => import('./pages/Costs'));
 const CakePricing    = lazy(() => import('./pages/CakePricing'));
+const CakePriceCalculator = lazy(() => import('./pages/CakePriceCalculator'));
 const Settings       = lazy(() => import('./pages/Settings'));
 const Guide          = lazy(() => import('./pages/Guide'));
 const Planner        = lazy(() => import('./pages/Planner'));
@@ -62,14 +63,16 @@ export const useAppSettings = () => useContext(SettingsContext);
 // ── Routes that work without being logged in ──────────────────────────────────
 // Account pages: signed-in chefs get bounced from these to the dashboard.
 const ACCOUNT_PATHS = ['/welcome', '/login', '/signup', '/forgot', '/reset'];
-// Client-facing booking pages: always reachable, signed in or not.
+// Client-facing booking pages and free public tools: always reachable, signed in or not.
 const isBookingPath = (pathname: string) =>
   pathname === '/intake/new' ||
   /^\/book\/[a-z0-9-]+$/.test(pathname) ||
   // /intake/:id (numeric) — client edit link with ?token= (token verified server-side)
   /^\/intake\/\d+$/.test(pathname) ||
   // /invoice/:id (numeric) — client invoice link with ?token=
-  /^\/invoice\/\d+$/.test(pathname);
+  /^\/invoice\/\d+$/.test(pathname) ||
+  // Free tools for anyone (no account, nothing sent to the server)
+  pathname === '/cake-price-calculator';
 const isAccountPath = (pathname: string) => ACCOUNT_PATHS.includes(pathname);
 const isPublicPath  = (pathname: string) => isAccountPath(pathname) || isBookingPath(pathname);
 
@@ -199,10 +202,11 @@ export default function App() {
     // the context stays empty; booking pages load the chef's public profile
     // themselves.
     fetch('/api/settings')
-      .then(r => r.ok ? r.json() : {})
+      .then(r => r.ok ? r.json() : null)
       .then((s: Partial<Settings> | null) => {
         setAppSettings(s || {});
-        document.title = s?.business_name || APP_NAME;
+        // Signed-out pages keep their own title (the free calculator sets one).
+        if (s) document.title = s.business_name || APP_NAME;
       })
       .catch(() => {});
   };
@@ -227,6 +231,7 @@ export default function App() {
                 <Route path="/intake/new" element={<IntakeForm />} />
                 <Route path="/intake/:id" element={<IntakeForm />} />
                 <Route path="/invoice/:id" element={<InvoicePay />} />
+                <Route path="/cake-price-calculator" element={<CakePriceCalculator />} />
 
                 {/* First-run setup for new accounts */}
                 <Route path="/onboarding" element={<Onboarding />} />
