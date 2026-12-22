@@ -46,7 +46,8 @@ export default function ProfitLoss() {
         </div>
       </div>
       <p className="text-xs text-gray-400 mb-3">
-        Paid invoices by the month they were paid, less ingredient costs of sessions held that month.
+        Paid invoices by the month they were paid, less ingredient costs of sessions held that month
+        and the materials cost of paid invoices without a session, such as cake orders.
         Sales tax collected is shown apart and isn&apos;t income.
       </p>
 

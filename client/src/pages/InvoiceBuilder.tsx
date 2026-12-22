@@ -12,6 +12,7 @@ import { useToast } from '../components/Toast';
 import { downloadServerPdf, pdfFilename } from '../utils/serverPdf';
 import { parseNum, type NumInput } from '../utils/numbers';
 import { fmtCents, invoiceTotals, toCents } from '../utils/money';
+import { isBadAmount, readNumber } from '../utils/cakePricing';
 import { FINAL_STATUSES, needsFinalConfirm } from '../utils/invoiceStatus';
 import { emailSentMessage, isRecordedEmailFailure } from '../utils/emailResult';
 import { useSingleFlight } from '../hooks/useSingleFlight';
@@ -42,6 +43,7 @@ interface InvoiceForm {
   chef_phone: string;
   message: string;
   internal_notes: string;
+  materials_cost: NumInput;
   tax_rate: NumInput;
   invoice_number: string;
   line_items: LineItemDraft[];
@@ -114,6 +116,8 @@ export default function InvoiceBuilder() {
   const [emailFailedAt, setEmailFailedAt] = useState<string | null>(null);
   const [savedKey,    setSavedKey]    = useState('');
   const [savedStatus, setSavedStatus] = useState('draft');
+  // An invoice for a session takes its costs from the session.
+  const [hasSession,  setHasSession]  = useState(false);
   // Asking before a save that makes the invoice paid or void (both are final).
   const [confirmFinal, setConfirmFinal] = useState<string | null>(null);
   const locked = !isNew && (savedStatus === 'paid' || savedStatus === 'void');
@@ -135,6 +139,7 @@ export default function InvoiceBuilder() {
     chef_phone:     inv.chef_phone     || '',
     message:        inv.message        || '',
     internal_notes: inv.internal_notes || '',
+    materials_cost: inv.materials_cost ?? '',
     tax_rate:       inv.tax_rate       || 0,
     invoice_number: inv.invoice_number || '',
     line_items:     (inv.line_items || []).map(li => ({
@@ -177,6 +182,7 @@ export default function InvoiceBuilder() {
     chef_phone:      '',
     message:         '',
     internal_notes:  '',
+    materials_cost:  '',
     tax_rate:        0,
     line_items:      [blankLine(0)],
     invoice_number:  '',
@@ -234,6 +240,7 @@ export default function InvoiceBuilder() {
         setForm(loaded);
         setSavedKey(formKey(loaded));
         setSavedStatus(loaded.status);
+        setHasSession(inv.session_id !== null);
       })
       .finally(() => setLoading(false));
   }, [id]);
@@ -292,14 +299,20 @@ export default function InvoiceBuilder() {
   // `stay` is set: then the caller finishes its own step (PDF, email) first and
   // calls `openSaved`. Returns the saved invoice, or null when saving failed.
   const handleSave = async (nextStatus?: string, stay = false): Promise<SavedRef | null> => {
+    if (isBadAmount(form.materials_cost)) {
+      show('Fix the materials cost first: a dollar amount, 0 or more', 'error');
+      return null;
+    }
+    const materialsCost = String(form.materials_cost).trim() === '' ? null : readNumber(form.materials_cost);
     setSaving(true);
-    // A paid or void invoice only takes internal notes. Sending just those means
+    // A paid or void invoice only takes the private fields. Sending just those means
     // the server never compares totals, so a record whose stored total doesn't
     // match its lines (e.g. migrated data) can still get notes.
     const payload = locked
-      ? { internal_notes: form.internal_notes }
+      ? { internal_notes: form.internal_notes, materials_cost: materialsCost }
       : {
           ...form,
+          materials_cost: materialsCost,
           status: nextStatus || form.status,
           line_items: form.line_items.map((li, i) => ({ ...li, sort_order: i })),
         };
@@ -453,11 +466,11 @@ export default function InvoiceBuilder() {
           {locked && (
             <div className="card text-sm text-gray-600" role="status">
               This invoice is {savedStatus === 'paid' ? 'paid' : 'void'}, so its details are locked
-              for your records. You can still edit the internal notes.
+              for your records. You can still edit the internal notes{hasSession ? '' : ' and materials cost'}.
             </div>
           )}
 
-          {/* Paid and void invoices are records: only the internal notes stay editable. */}
+          {/* Paid and void invoices are records: only the private fields below stay editable. */}
           <fieldset disabled={locked} className={`space-y-4 min-w-0 ${locked ? 'opacity-60' : ''}`}>
 
           {/* Status selector */}
@@ -748,6 +761,28 @@ export default function InvoiceBuilder() {
               className="input-field w-full text-sm resize-none"
             />
           </div>
+
+          {/* Materials cost: a session's invoice uses the session's ingredient cost instead */}
+          {!hasSession && (
+            <div className="card">
+              <label htmlFor="materials-cost" className="section-header mb-3 block">Materials Cost <span className="text-gray-400 font-normal">(chef only, not shown to client)</span></label>
+              <input
+                id="materials-cost"
+                type="text"
+                inputMode="decimal"
+                value={form.materials_cost}
+                onChange={e => setField('materials_cost', e.target.value)}
+                placeholder="0.00"
+                aria-invalid={isBadAmount(form.materials_cost) || undefined}
+                aria-describedby="materials-cost-help"
+                className={`input-field w-full text-sm${isBadAmount(form.materials_cost) ? ' border-danger' : ''}`}
+              />
+              <p id="materials-cost-help" className="text-xs text-gray-500 mt-2">
+                What you spent on ingredients, supplies and decorations. Profit &amp; Loss subtracts it
+                in the month this invoice is paid.
+              </p>
+            </div>
+          )}
         </div>
 
         {/* ══ RIGHT: CLIENT-FACING PREVIEW ═══════════════════════════════════ */}
@@ -766,7 +801,7 @@ export default function InvoiceBuilder() {
         open={confirmFinal !== null}
         title={confirmFinal === 'paid' ? 'Mark as paid?' : 'Void this invoice?'}
         message={confirmFinal === 'paid'
-          ? 'A paid invoice is a record: its lines, amounts and status can no longer be changed (internal notes stay editable).'
+          ? `A paid invoice is a record: its lines, amounts and status can no longer be changed (internal notes${hasSession ? '' : ' and materials cost'} stay editable).`
           : 'A void invoice is cancelled for good: it can no longer be changed, sent or paid (internal notes stay editable).'}
         confirmLabel={confirmFinal === 'paid' ? 'Mark as Paid' : 'Void Invoice'}
         confirmClass={confirmFinal === 'paid' ? 'bg-green-dark' : 'bg-danger'}

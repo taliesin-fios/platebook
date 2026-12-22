@@ -7,4 +7,8 @@ export type PnlMonth = {
 /**
  * 1–12.
  */
-month: number, revenue: number, sales_tax: number, ingredient_costs: number, net: number, invoices_paid: number, sessions: number, };
+month: number, revenue: number, sales_tax: number, 
+/**
+ * Sessions' ingredient costs plus the materials of paid invoices without a session.
+ */
+ingredient_costs: number, net: number, invoices_paid: number, sessions: number, };

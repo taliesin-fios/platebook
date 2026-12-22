@@ -2073,7 +2073,7 @@ async fn clients_pay_invoices_from_their_invoice_link(pool: PgPool) {
                 .post(
                     "/api/invoices",
                     json!({ "client_id": cid, "client_name": "Jo", "client_email": "jo@example.com",
-                            "internal_notes": "slow payer",
+                            "internal_notes": "slow payer", "materials_cost": 43.21,
                             "line_items": [{ "description": "Meal prep", "quantity": 1, "unit_price": amount }] }),
                 )
                 .await;
@@ -2090,6 +2090,7 @@ async fn clients_pay_invoices_from_their_invoice_link(pool: PgPool) {
     assert_eq!(sent.status, StatusCode::OK, "{}", sent.body);
     let mail = state.outbox.messages().pop().unwrap();
     assert!(mail.html.contains("Pay online"), "{}", mail.html);
+    assert!(!mail.html.contains("43.21") && !mail.text.contains("43.21"));
     let link = mail
         .text
         .split("Pay online: ")
@@ -2140,7 +2141,13 @@ async fn clients_pay_invoices_from_their_invoice_link(pool: PgPool) {
     assert_eq!(set.status, StatusCode::OK, "{}", set.body);
     let mine = get(format!("{view}?token={token}")).send(&app).await;
     assert_eq!(mine.body["payment_methods"], "Venmo or check");
-    for key in ["internal_notes", "client_email", "account_id", "chef_email"] {
+    for key in [
+        "internal_notes",
+        "materials_cost",
+        "client_email",
+        "account_id",
+        "chef_email",
+    ] {
         assert!(mine.body.get(key).is_none(), "{key} leaked: {}", mine.body);
     }
 

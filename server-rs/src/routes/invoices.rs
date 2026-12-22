@@ -179,6 +179,29 @@ fn num_or_zero(body: &JsonBody, key: &str) -> Decimal {
     body.opt_decimal(key).unwrap_or_default()
 }
 
+/// Most a chef may record as an invoice's materials cost, in dollars.
+const MAX_MATERIALS_COST: i64 = 1_000_000;
+
+/// `materials_cost` in the body: absent (leave it as it is), null or blank
+/// (clear it), or dollars from 0 up. Refused otherwise, since Profit & Loss
+/// would quietly be wrong.
+fn body_materials_cost(body: &JsonBody) -> Result<Option<Option<Decimal>>, AppError> {
+    let cost = match body.get("materials_cost") {
+        None => return Ok(None),
+        Some(Value::Null) => return Ok(Some(None)),
+        Some(Value::String(s)) if s.trim().is_empty() => return Ok(Some(None)),
+        Some(v @ (Value::Number(_) | Value::String(_))) => js::decimal(js::number(v)),
+        Some(_) => None,
+    };
+    cost.filter(|c| (Decimal::ZERO..=Decimal::from(MAX_MATERIALS_COST)).contains(c))
+        .map(|c| Some(Some(money::round_money(c))))
+        .ok_or_else(|| {
+            AppError::validation(format!(
+                "materials_cost must be a number from 0 to {MAX_MATERIALS_COST}"
+            ))
+        })
+}
+
 struct Totals {
     subtotal: Decimal,
     tax_amount: Decimal,
@@ -467,9 +490,9 @@ async fn create(mut t: Tenant, body: JsonBody) -> BareResult<(StatusCode, Json<I
            session_date_label, recipes_summary,
            session_start_time, session_end_time, total_hours,
            container_count, store_trip, grocery_total, service_fee,
-           subtotal, tax_rate, tax_amount, total, updated_at
+           subtotal, tax_rate, tax_amount, total, materials_cost, updated_at
          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,
-                   $23,$24,$25,$26,$27,$28,$29,$30, now())
+                   $23,$24,$25,$26,$27,$28,$29,$30,$31, now())
          RETURNING id",
     )
     .bind(account)
@@ -502,6 +525,7 @@ async fn create(mut t: Tenant, body: JsonBody) -> BareResult<(StatusCode, Json<I
     .bind(num_or_zero(&body, "tax_rate"))
     .bind(totals.tax_amount)
     .bind(totals.total)
+    .bind(body_materials_cost(&body)?.flatten())
     .fetch_one(&mut *t.tx)
     .await?;
     save_line_items(&mut t.tx, id, &items).await?;
@@ -758,6 +782,7 @@ async fn update(
     .await?;
 
     let status = body_status(&body)?;
+    let materials_cost = body_materials_cost(&body)?;
     // paid and void are terminal: the status can't change once reached
     if let (Some(new), Some(old)) = (&status, &existing_status)
         && new != old
@@ -772,8 +797,8 @@ async fn update(
     }
     let items = line_items(&body);
     let totals = body_totals(&body, &items);
-    // A paid or void invoice is a financial record: only the chef's internal
-    // notes may change. A body whose amounts differ is refused; other fields
+    // A paid or void invoice is a financial record: only the chef's private
+    // fields (internal notes, materials cost) may change. A body whose amounts differ is refused; other fields
     // are left as they are.
     if let Some(old @ ("paid" | "void")) = existing_status.as_deref() {
         let full_body = body.0.contains_key("line_items");
@@ -793,6 +818,17 @@ async fn update(
                   WHERE id = $2 AND account_id = $3",
             )
             .bind(body.text_or_empty("internal_notes"))
+            .bind(id)
+            .bind(t.account.id)
+            .execute(&mut *t.tx)
+            .await?;
+        }
+        if let Some(cost) = materials_cost {
+            sqlx::query(
+                "UPDATE invoices SET materials_cost = $1, updated_at = now()
+                  WHERE id = $2 AND account_id = $3",
+            )
+            .bind(cost)
             .bind(id)
             .bind(t.account.id)
             .execute(&mut *t.tx)
@@ -838,7 +874,8 @@ async fn update(
            grocery_total = $21, service_fee = $22,
            subtotal = $23, tax_rate = $24, tax_amount = $25, total = $26,
            paid_at = $27, updated_at = now(),
-           stripe_session_id = CASE WHEN $29 THEN NULL ELSE stripe_session_id END
+           stripe_session_id = CASE WHEN $29 THEN NULL ELSE stripe_session_id END,
+           materials_cost = CASE WHEN $31 THEN $32 ELSE materials_cost END
          WHERE id = $28 AND account_id = $30",
     )
     .bind(status.or(existing_status))
@@ -871,6 +908,8 @@ async fn update(
     .bind(id)
     .bind(close_checkout)
     .bind(t.account.id)
+    .bind(materials_cost.is_some())
+    .bind(materials_cost.flatten())
     .execute(&mut *t.tx)
     .await?;
     save_line_items(&mut t.tx, id, &items).await?;

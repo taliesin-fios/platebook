@@ -9,7 +9,10 @@
 //! Cash basis: revenue is the subtotal of invoices marked paid, in the month
 //! of `paid_at` in the account's time zone. Sales tax collected is shown apart
 //! and is not income. Ingredient costs are those of non-cancelled sessions
-//! dated on or before today, by session date. Booking deposits are a memo
+//! dated on or before today, by session date, plus the materials cost of paid
+//! invoices that have no session (cake orders), in the month they were paid.
+//! An invoice with a session never adds its own: that session's cost already
+//! counts. Booking deposits are a memo
 //! line, not part of the totals: a chef may already have put one on an invoice.
 
 use std::collections::HashMap;
@@ -49,6 +52,7 @@ pub struct PnlMonth {
     pub revenue: Decimal,
     #[ts(type = "number")]
     pub sales_tax: Decimal,
+    /// Sessions' ingredient costs plus the materials of paid invoices without a session.
     #[ts(type = "number")]
     pub ingredient_costs: Decimal,
     #[ts(type = "number")]
@@ -77,6 +81,7 @@ struct RevenueRow {
     month: i32,
     revenue: Decimal,
     sales_tax: Decimal,
+    materials: Decimal,
     invoices_paid: i64,
 }
 
@@ -107,6 +112,7 @@ async fn build(t: &mut Tenant, q: &HashMap<String, String>) -> DbResult<PnlRepor
         "SELECT EXTRACT(MONTH FROM paid_at AT TIME ZONE $2)::int AS month,
                 COALESCE(SUM(subtotal), 0)   AS revenue,
                 COALESCE(SUM(tax_amount), 0) AS sales_tax,
+                COALESCE(SUM(materials_cost) FILTER (WHERE session_id IS NULL), 0) AS materials,
                 COUNT(*)                     AS invoices_paid
          FROM invoices
          WHERE account_id = $1 AND status = 'paid' AND deleted_at IS NULL
@@ -164,11 +170,12 @@ async fn build(t: &mut Tenant, q: &HashMap<String, String>) -> DbResult<PnlRepor
         let m = &mut months[(r.month - 1) as usize];
         m.revenue = r.revenue;
         m.sales_tax = r.sales_tax;
+        m.ingredient_costs = r.materials;
         m.invoices_paid = r.invoices_paid;
     }
     for r in costs {
         let m = &mut months[(r.month - 1) as usize];
-        m.ingredient_costs = r.ingredient_costs;
+        m.ingredient_costs += r.ingredient_costs;
         m.sessions = r.sessions;
     }
     let mut totals = PnlMonth {

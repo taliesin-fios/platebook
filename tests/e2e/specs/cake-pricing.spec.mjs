@@ -56,6 +56,22 @@ test('a cake is priced from costs, time and margin, its rates are saved, and it 
     ['Delivery', 20],
   ]);
   expect(inv.internal_notes).toContain('Priced with the cake calculator');
+  expect(inv.materials_cost).toBe(16.26); // ingredients and supplies, not time or overhead
+
+  // Once paid, P&L subtracts the materials; the cost can still be corrected.
+  const cost = page.getByLabel(/^Materials Cost/);
+  await expect(cost).toHaveValue('16.26');
+  await page.getByRole('button', { name: '✅ Paid' }).click();
+  await page.getByRole('button', { name: 'Mark as Paid' }).click();
+  await expect(page.getByText('You can still edit the internal notes and materials cost.')).toBeVisible();
+  await cost.fill('about 20');
+  await expect(cost).toHaveAttribute('aria-invalid', 'true');
+  await cost.fill('$20.50');
+  await page.getByRole('button', { name: '💾 Save' }).click();
+  await expect(cost).toHaveValue('20.5');
+  await expectNoSidewaysScroll(page);
+  await page.goto('/costs');
+  await expect(page.getByRole('row', { name: 'Total $275.00 $20.50 $254.50' })).toBeVisible();
 
   // The saved rate comes back next time.
   await page.goto('/pricing/cake');
