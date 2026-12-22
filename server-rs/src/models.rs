@@ -367,6 +367,10 @@ pub struct InvoiceRow {
     pub chef_phone: Option<String>,
     pub message: Option<String>,
     pub internal_notes: Option<String>,
+    /// What the chef spent on materials, for an invoice with no session.
+    /// Private, like the internal notes; Profit & Loss subtracts it.
+    #[ts(type = "number | null")]
+    pub materials_cost: Option<Decimal>,
     #[ts(type = "number")]
     pub subtotal: Option<Decimal>,
     #[ts(type = "number")]

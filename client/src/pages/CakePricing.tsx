@@ -126,6 +126,8 @@ export default function CakePricing() {
         line_items: invoiceLines(describeCake(state.tiers, servings, r.quantity), r),
         ...(taxAll ? { tax_rate: taxRate } : {}),
         internal_notes: notes,
+        // Profit & Loss subtracts this once the invoice is paid.
+        materials_cost: r.materialsCents / 100,
       });
       navigate(`/invoices/${inv.id}`);
     } catch (err) {

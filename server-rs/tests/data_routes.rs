@@ -1830,6 +1830,127 @@ async fn pnl_is_cash_basis_by_month(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
+async fn pnl_subtracts_materials_of_paid_invoices_without_a_session(pool: PgPool) {
+    let c = chef(&pool, "Cake Kitchen").await;
+    let cid = c.post("/api/clients", json!({ "name": "Bo" })).await.body["id"]
+        .as_i64()
+        .unwrap();
+    let sid = c
+        .post(
+            "/api/sessions",
+            json!({ "client_id": cid, "session_date": "2024-03-10", "ingredient_cost": 40 }),
+        )
+        .await
+        .body["id"]
+        .as_i64()
+        .unwrap();
+    let lines = json!([{ "quantity": 1, "unit_price": 300 }]);
+    let mut paid_id = 0;
+    for (status, paid_at, session, materials) in [
+        ("paid", "2024-03-15 12:00:00+00", None, json!(75.25)),
+        // Paid in April: counts there, with its revenue.
+        ("paid", "2024-04-02 12:00:00+00", None, json!(10)),
+        // No cost recorded.
+        ("paid", "2024-03-16 12:00:00+00", None, Value::Null),
+        // Has a session, whose $40 already counts.
+        ("paid", "2024-03-17 12:00:00+00", Some(sid), json!(999)),
+        // Not paid, or voided.
+        ("sent", "2024-03-18 12:00:00+00", None, json!(999)),
+        ("void", "2024-03-19 12:00:00+00", None, json!(999)),
+    ] {
+        let inv = c
+            .post(
+                "/api/invoices",
+                json!({ "status": "sent", "session_id": session,
+                        "materials_cost": materials, "line_items": lines }),
+            )
+            .await;
+        assert_eq!(inv.status, StatusCode::CREATED, "{}", inv.body);
+        let id = inv.body["id"].as_i64().unwrap();
+        sqlx::query("UPDATE invoices SET status = $2, paid_at = $3::timestamptz WHERE id = $1")
+            .bind(id)
+            .bind(status)
+            .bind(paid_at)
+            .execute(&pool)
+            .await
+            .unwrap();
+        if paid_id == 0 {
+            paid_id = id;
+        }
+    }
+    let r = c.get("/api/costs/pnl?year=2024").await.body;
+    let mar = &r["months"][2];
+    assert_eq!(mar["revenue"], 900.0, "{mar}");
+    assert_eq!(mar["ingredient_costs"], 115.25, "$40 session + $75.25 cake");
+    assert_eq!(mar["net"], 784.75);
+    assert_eq!(r["months"][3]["ingredient_costs"], 10.0);
+    assert_eq!(r["totals"]["ingredient_costs"], 125.25);
+    assert_eq!(r["totals"]["net"], 1074.75);
+    let csv = c.get("/api/costs/pnl/export-csv?year=2024").await.text;
+    assert_eq!(
+        csv.lines().nth(3).unwrap(),
+        "\"March 2024\",\"900\",\"115.25\",\"784.75\",\"0\",\"3\",\"1\""
+    );
+
+    // The cost can be corrected after payment; the amounts still can't.
+    let url = format!("/api/invoices/{paid_id}");
+    let fixed = c.put(&url, json!({ "materials_cost": 80 })).await;
+    assert_eq!(fixed.status, StatusCode::OK, "{}", fixed.body);
+    assert_eq!(fixed.body["materials_cost"], 80.0);
+    assert_eq!(fixed.body["total"], 300.0);
+    let r = c.get("/api/costs/pnl?year=2024").await.body;
+    assert_eq!(r["months"][2]["ingredient_costs"], 120.0);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn invoice_materials_cost_is_validated_and_kept(pool: PgPool) {
+    let c = chef(&pool, "Cake Kitchen").await;
+    let lines = json!([{ "quantity": 1, "unit_price": 100 }]);
+    for bad in [
+        json!(-1),
+        json!("about 5"),
+        json!(1_000_001),
+        json!([5]),
+        json!(true),
+    ] {
+        let r = c
+            .post(
+                "/api/invoices",
+                json!({ "line_items": lines, "materials_cost": bad }),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{bad}");
+    }
+    let inv = c
+        .post(
+            "/api/invoices",
+            json!({ "line_items": lines, "materials_cost": 12.345 }),
+        )
+        .await
+        .body;
+    assert_eq!(inv["materials_cost"], 12.35, "rounded to cents");
+    let url = format!("/api/invoices/{}", inv["id"]);
+
+    // A save that doesn't mention it (an open tab from before) keeps it.
+    let kept = c.put(&url, json!({ "line_items": lines })).await.body;
+    assert_eq!(kept["materials_cost"], 12.35);
+    let bad = c
+        .put(&url, json!({ "line_items": lines, "materials_cost": -5 }))
+        .await;
+    assert_eq!(bad.status, StatusCode::BAD_REQUEST);
+    let zero = c
+        .put(&url, json!({ "line_items": lines, "materials_cost": 0 }))
+        .await
+        .body;
+    assert_eq!(zero["materials_cost"], 0.0);
+    let cleared = c
+        .put(&url, json!({ "line_items": lines, "materials_cost": null }))
+        .await
+        .body;
+    assert_eq!(cleared["materials_cost"], Value::Null);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
 async fn pnl_months_and_years_follow_the_account_time_zone(pool: PgPool) {
     // UTC-8 in winter, UTC-7 in summer.
     let c = chef(&pool, "Coast Kitchen").await;

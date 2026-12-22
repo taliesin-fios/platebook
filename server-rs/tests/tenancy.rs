@@ -460,6 +460,12 @@ async fn lists_and_aggregates_only_show_own_rows(pool: PgPool) {
             i.invoice,
         ),
         (
+            // A cake order: its materials count for A only.
+            "INSERT INTO invoices (account_id, status, paid_at, materials_cost)
+             SELECT account_id, 'paid', '2025-06-12 12:00:00+00', 7 FROM invoices WHERE id = $1",
+            i.invoice,
+        ),
+        (
             "UPDATE client_intakes SET payment_status = 'paid', booking_fee_amount = 50,
                     booking_fee_paid_at = '2025-06-01 12:00:00+00' WHERE id = $1",
             i.intake,
@@ -469,7 +475,7 @@ async fn lists_and_aggregates_only_show_own_rows(pool: PgPool) {
     }
     let mine = a.get("/api/costs/pnl?year=2025").await.body;
     assert_eq!(mine["totals"]["revenue"], 300.0, "{mine}");
-    assert_eq!(mine["totals"]["ingredient_costs"], 40.0);
+    assert_eq!(mine["totals"]["ingredient_costs"], 47.0);
     assert_eq!(mine["deposits_received"], 50.0);
     let pnl = b.get("/api/costs/pnl?year=2025").await.body;
     assert_eq!(pnl["totals"]["revenue"], 0.0, "B sees A's revenue");
@@ -478,7 +484,7 @@ async fn lists_and_aggregates_only_show_own_rows(pool: PgPool) {
     assert_eq!(pnl["deposits_received"], 0.0, "B sees A's deposits");
     let pnl_csv = b.get("/api/costs/pnl/export-csv?year=2025").await.text;
     assert!(
-        !pnl_csv.contains("300") && !pnl_csv.contains("\"40\""),
+        !pnl_csv.contains("300") && !pnl_csv.contains("\"47\""),
         "B's P&L CSV shows A's numbers: {pnl_csv}"
     );
 
