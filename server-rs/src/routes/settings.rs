@@ -220,6 +220,12 @@ async fn put_settings(
         changed = true;
     }
 
+    if let Some(raw) = body.get("cake_pricing") {
+        sets.push("cake_pricing = ")
+            .push_bind_unseparated(cake_pricing(raw)?);
+        changed = true;
+    }
+
     if let Some(raw) = body.get("logo_base64") {
         let logo = if js::truthy(raw) { Some(raw) } else { None };
         let logo = match logo {
@@ -250,6 +256,83 @@ async fn put_settings(
     let res = with_meta(&state, &mut t.tx, id).await?;
     t.tx.commit().await?;
     Ok(Json(res))
+}
+
+/// Numeric keys of `settings.cake_pricing` and their allowed ranges.
+const CAKE_PRICING_NUMBERS: &[(&str, f64, f64)] = &[
+    ("hourly_rate", 0.0, 1_000.0),
+    ("margin_pct", 0.0, 90.0),
+    ("overhead_per_cake", 0.0, 10_000.0),
+    ("overhead_monthly", 0.0, 1_000_000.0),
+    ("cakes_per_month", 0.0, 10_000.0),
+];
+
+/// Text keys of `settings.cake_pricing` and the values each may take.
+const CAKE_PRICING_CHOICES: &[(&str, &[&str])] = &[
+    ("serving_style", &["party", "wedding"]),
+    ("overhead_mode", &["per_cake", "monthly"]),
+];
+
+/// `round_to`: round the cake price up to the next whole $1, $5 or $10 (0 = to the cent).
+const CAKE_PRICING_ROUND_TO: &[f64] = &[0.0, 1.0, 5.0, 10.0];
+
+/// Validates the cake pricing calculator's defaults for PUT /api/settings:
+/// `null` clears them; an object keeps only the known keys (each optional),
+/// with numbers in range (money to the cent, other numbers to 2 places).
+/// Anything else is a validation error, so a typo can't silently store junk.
+pub fn cake_pricing(raw: &Value) -> Result<Option<Value>, AppError> {
+    let obj = match raw {
+        Value::Null => return Ok(None),
+        Value::Object(o) => o,
+        _ => return Err(AppError::validation("cake_pricing must be an object")),
+    };
+    let mut out = serde_json::Map::new();
+    for &(key, min, max) in CAKE_PRICING_NUMBERS {
+        let Some(v) = obj.get(key).filter(|v| !v.is_null()) else {
+            continue;
+        };
+        let n = v
+            .as_f64()
+            .filter(|n| n.is_finite() && *n >= min && *n <= max);
+        let Some(n) = n else {
+            return Err(AppError::validation(format!(
+                "cake_pricing.{key} must be a number between {} and {}",
+                fmt_num(min),
+                fmt_num(max)
+            )));
+        };
+        let n = (n * 100.0).round() / 100.0;
+        out.insert(key.into(), json!(n));
+    }
+    for &(key, allowed) in CAKE_PRICING_CHOICES {
+        let Some(v) = obj.get(key).filter(|v| !v.is_null()) else {
+            continue;
+        };
+        match v.as_str().filter(|s| allowed.contains(s)) {
+            Some(s) => {
+                out.insert(key.into(), json!(s));
+            }
+            None => {
+                return Err(AppError::validation(format!(
+                    "cake_pricing.{key} must be one of: {}",
+                    allowed.join(", ")
+                )));
+            }
+        }
+    }
+    if let Some(v) = obj.get("round_to").filter(|v| !v.is_null()) {
+        match v.as_f64().filter(|n| CAKE_PRICING_ROUND_TO.contains(n)) {
+            Some(n) => {
+                out.insert("round_to".into(), json!(n as i64));
+            }
+            None => {
+                return Err(AppError::validation(
+                    "cake_pricing.round_to must be 0, 1, 5 or 10",
+                ));
+            }
+        }
+    }
+    Ok(Some(Value::Object(out)))
 }
 
 /// `Math.round`: halves toward +infinity.
@@ -489,4 +572,60 @@ async fn clear_sample(mut t: Tenant) -> DbResult<Json<ClearSampleResponse>> {
         removed: samples.len(),
         message: "Sample data cleared".into(),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cake_pricing_keeps_known_keys_in_range() {
+        let v = cake_pricing(&json!({
+            "hourly_rate": 32.505,
+            "margin_pct": 30,
+            "serving_style": "wedding",
+            "overhead_mode": "monthly",
+            "overhead_monthly": 400,
+            "cakes_per_month": 12,
+            "round_to": 5,
+            "unknown": "dropped",
+            "overhead_per_cake": null
+        }))
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            v,
+            json!({
+                "hourly_rate": 32.51,
+                "margin_pct": 30.0,
+                "serving_style": "wedding",
+                "overhead_mode": "monthly",
+                "overhead_monthly": 400.0,
+                "cakes_per_month": 12.0,
+                "round_to": 5
+            })
+        );
+    }
+
+    #[test]
+    fn cake_pricing_null_clears_and_empty_object_is_allowed() {
+        assert_eq!(cake_pricing(&Value::Null).unwrap(), None);
+        assert_eq!(cake_pricing(&json!({})).unwrap(), Some(json!({})));
+    }
+
+    #[test]
+    fn cake_pricing_rejects_bad_values() {
+        for bad in [
+            json!("x"),
+            json!([1]),
+            json!({ "hourly_rate": -1 }),
+            json!({ "hourly_rate": "25" }),
+            json!({ "margin_pct": 95 }),
+            json!({ "serving_style": "huge" }),
+            json!({ "overhead_mode": 1 }),
+            json!({ "round_to": 3 }),
+        ] {
+            assert!(cake_pricing(&bad).is_err(), "{bad} should be refused");
+        }
+    }
 }

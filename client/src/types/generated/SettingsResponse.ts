@@ -15,4 +15,9 @@ remind_chef: 0 | 1,
 /**
  * IANA time zone for session times (NULL = UTC).
  */
-timezone: string | null, };
+timezone: string | null, 
+/**
+ * The cake pricing calculator's saved defaults (NULL = never saved);
+ * validated by PUT /api/settings, see `routes::settings::cake_pricing`.
+ */
+cake_pricing: Record<string, unknown> | null, };

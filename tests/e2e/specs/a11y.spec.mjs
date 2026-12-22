@@ -71,7 +71,7 @@ test('the chef\'s pages pass axe', async ({ page, chef }) => {
     '/recipes', `/recipes/${recipe.id}`, '/recipes/new', `/recipes/${recipe.id}/edit`, '/recipes/import',
     '/sessions', '/sessions/new', `/sessions/${session.id}`,
     '/invoices', '/invoices/new', `/invoices/${invoice.id}`,
-    '/calendar', '/planner', '/settings', '/templates', '/intake', '/costs', '/guide',
+    '/calendar', '/planner', '/settings', '/templates', '/intake', '/costs', '/pricing/cake', '/guide',
   ];
   for (const path of paths) {
     await test.step(path, async () => {

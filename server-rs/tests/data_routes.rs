@@ -110,6 +110,61 @@ async fn settings_round_trip_validation_and_public_profile(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
+async fn cake_pricing_defaults_round_trip_and_stay_private(pool: PgPool) {
+    let c = chef(&pool, "Crumb Studio").await;
+    assert_eq!(
+        c.get("/api/settings").await.body["cake_pricing"],
+        Value::Null
+    );
+
+    let put = c
+        .put(
+            "/api/settings",
+            json!({ "cake_pricing": { "hourly_rate": 28.5, "margin_pct": 35,
+                    "serving_style": "wedding", "round_to": 5, "extra": true } }),
+        )
+        .await;
+    assert_eq!(put.status, StatusCode::OK, "{}", put.body);
+    assert_eq!(
+        put.body["cake_pricing"],
+        json!({ "hourly_rate": 28.5, "margin_pct": 35.0, "serving_style": "wedding", "round_to": 5 })
+    );
+    // Other settings are untouched, and a later save of other fields keeps it.
+    assert_eq!(put.body["business_name"], "Crumb Studio");
+    let other = c
+        .put("/api/settings", json!({ "cancellation_hours": 24 }))
+        .await;
+    assert_eq!(other.body["cake_pricing"]["hourly_rate"], 28.5);
+
+    let bad = c
+        .put(
+            "/api/settings",
+            json!({ "cake_pricing": { "margin_pct": 120 } }),
+        )
+        .await;
+    assert_eq!(bad.status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        bad.body["error"],
+        "cake_pricing.margin_pct must be a number between 0 and 90"
+    );
+    assert_eq!(
+        c.get("/api/settings").await.body["cake_pricing"]["margin_pct"],
+        35.0
+    );
+
+    // The public profile never shows it.
+    let public = get("/api/public/crumb-studio/settings").send(&c.app).await;
+    assert_eq!(public.status, StatusCode::OK);
+    assert!(public.body.get("cake_pricing").is_none());
+
+    // null clears it.
+    let cleared = c
+        .put("/api/settings", json!({ "cake_pricing": null }))
+        .await;
+    assert_eq!(cleared.body["cake_pricing"], Value::Null);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
 async fn onboarding_seed_is_idempotent_and_clear_sample_cascades(pool: PgPool) {
     let c = chef(&pool, "Seed Kitchen").await;
     let first = c
