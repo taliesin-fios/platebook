@@ -11,13 +11,16 @@ import {
   FALLBACK_DEFAULTS,
   invoiceLines,
   isUnreadable,
+  lineCents,
   marginAndMarkup,
   marginToMarkup,
+  packageCents,
   priceCake as outcomeOf,
   readNumber,
   resolveDefaults,
   tierServings,
 } from './cakePricing';
+import { invoiceTotals } from './money';
 import fixtures from './cakePricing.fixtures.json';
 
 /** The price, for inputs that have one. */
@@ -45,7 +48,6 @@ const base = (over: Partial<CakePricingInput> = {}): CakePricingInput => ({
   marginPct: 0,
   discount: '',
   deliveryFee: 0,
-  taxRate: '',
   roundTo: 0,
   ...over,
 });
@@ -293,5 +295,77 @@ describe('reading typed numbers', () => {
     // Only the overhead field in use is checked.
     expect(outcomeOf(base({ overheadMode: 'per_cake', overheadMonthly: 'n/a' })).ok).toBe(true);
     expect(errorsOf(outcomeOf(base({ overheadMode: 'monthly', overheadMonthly: 'n/a', cakesPerMonth: 4 })))).toEqual(['bad_number']);
+  });
+});
+
+describe('package prices', () => {
+  it('works a line out from the package: price ÷ size × used, to the cent', () => {
+    expect(packageCents({ price: '6', size: '80', used: '18' })).toBe(135); // $6 × 18/80 = $1.35
+    expect(packageCents({ price: '4.99', size: 12, used: 3 })).toBe(125); // 124.75¢ → 125¢
+    expect(packageCents({ price: '6', size: '', used: '18' })).toBe(0);
+    expect(packageCents({ price: '6', size: '5', used: '10' })).toBe(1200); // two bags' worth
+    expect(lineCents({ name: 'Flour', amount: '99', pkg: { price: '6', size: '80', used: '18' } })).toBe(135);
+  });
+
+  it('counts package lines in the ingredient total and refuses unreadable package fields', () => {
+    const r = priceCake(base({ ingredients: [{ name: 'Flour', amount: '', pkg: { price: '6', size: '80', used: '18' } }] }));
+    expect(r.ingredientsCents).toBe(135);
+    const bad = outcomeOf(base({ ingredients: [{ name: 'Flour', amount: '', pkg: { price: '6', size: 'a bag', used: '18' } }] }));
+    expect(errorsOf(bad)).toEqual(['bad_number']);
+  });
+});
+
+describe('delivery, setup, tax and deposit', () => {
+  // base(): cost $161.26 at 0% margin, to the cent.
+  it('leaves the old totals alone when none are given', () => {
+    const r = priceCake(base({ deliveryFee: 20 }));
+    expect(r.totalCents).toBe(16126 + 2000);
+    expect(r.taxCents).toBe(0);
+    expect(r.grandTotalCents).toBe(r.totalCents);
+    expect(r.depositCents).toBe(0);
+    expect(r.balanceCents).toBe(r.grandTotalCents);
+  });
+
+  it('charges delivery by the mile, both ways when asked', () => {
+    const oneWay = priceCake(base({ deliveryMode: 'miles', deliveryMiles: '12.5', deliveryPerMile: '0.70', roundTrip: false }));
+    expect(oneWay.deliveryCents).toBe(875);
+    const both = priceCake(base({ deliveryMode: 'miles', deliveryMiles: '12.5', deliveryPerMile: '0.70', roundTrip: true, deliveryFee: 99 }));
+    expect(both.deliveryCents).toBe(1750); // the flat fee is ignored in miles mode
+  });
+
+  it('taxes the cake and setup, and delivery only when asked', () => {
+    const r = priceCake(base({ deliveryFee: 20, setupFee: '30', taxPct: '8.25' }));
+    expect(r.setupCents).toBe(3000);
+    expect(r.totalCents).toBe(16126 + 2000 + 3000);
+    expect(r.taxCents).toBe(Math.round((16126 + 3000) * 0.0825)); // 1577.895 → 1578
+    const withDelivery = priceCake(base({ deliveryFee: 20, setupFee: '30', taxPct: '8.25', taxDelivery: true }));
+    expect(withDelivery.taxCents).toBe(Math.round((16126 + 3000 + 2000) * 0.0825));
+    expect(withDelivery.grandTotalCents).toBe(withDelivery.totalCents + withDelivery.taxCents);
+  });
+
+  it('keeps tax rates to four decimals, like the invoice (8.875%)', () => {
+    // $260 taxable × 8.875% = $23.075 → $23.08 (8.88% would be $23.09).
+    const r = priceCake(base({ ingredients: [{ name: 'Cake', amount: '260' }], supplies: [], batchLabor: [], orderLabor: [], overheadPerCake: 0, taxPct: '8.875' }));
+    expect(r.cakePriceCents).toBe(26000);
+    expect(r.taxCents).toBe(2308);
+  });
+
+  it('works the deposit out from the total with tax', () => {
+    const d = priceCake(base({ depositPct: '50', roundTo: 0 }));
+    expect(d.depositCents).toBe(8063);
+    expect(d.balanceCents).toBe(16126 - 8063);
+  });
+
+  it('agrees with the invoice when every line is taxed', () => {
+    const r = priceCake(base({ marginPct: 30, quantity: 3, discount: '7.35', deliveryFee: 20, setupFee: 30, taxPct: '8.875', taxDelivery: true }));
+    const inv = invoiceTotals(invoiceLines('Cake', r).map(l => l.quantity * l.unit_price), '8.875');
+    expect([inv.subtotalCents, inv.taxCents, inv.totalCents]).toEqual([r.totalCents, r.taxCents, r.grandTotalCents]);
+  });
+
+  it('adds a setup line to the invoice', () => {
+    const r = priceCake(base({ deliveryFee: 20, setupFee: 30 }));
+    expect(invoiceLines('Custom cake', r).map(l => [l.description, l.unit_price, l.sort_order])).toEqual([
+      ['Custom cake', 161.26, 0], ['Delivery', 20, 1], ['Setup', 30, 2],
+    ]);
   });
 });

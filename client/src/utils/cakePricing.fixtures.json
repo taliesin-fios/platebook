@@ -17,8 +17,15 @@
     "marginPct": "20",
     "discount": "",
     "deliveryFee": "",
-    "taxRate": "",
-    "roundTo": 0
+    "roundTo": 0,
+    "taxPct": "",
+    "deliveryMode": "flat",
+    "deliveryMiles": "",
+    "deliveryPerMile": "",
+    "roundTrip": false,
+    "setupFee": "",
+    "taxDelivery": false,
+    "depositPct": ""
   },
   "cases": [
     {
@@ -183,7 +190,7 @@
       }
     },
     {
-      "name": "discount, delivery and tax are per order; tax covers delivery and follows the discount",
+      "name": "discount, delivery, setup and tax are per order; tax follows the discount and leaves delivery out",
       "input": {
         "ingredients": [
           {
@@ -193,18 +200,65 @@
         ],
         "discount": "10",
         "deliveryFee": "15",
-        "taxRate": "8"
+        "setupFee": "30",
+        "taxPct": "8"
       },
       "expect": {
         "cakePriceCents": 12000,
         "discountCents": 1000,
         "deliveryCents": 1500,
-        "subtotalCents": 12500,
-        "taxCents": 1000,
-        "totalCents": 13500,
+        "setupCents": 3000,
+        "totalCents": 15500,
+        "taxCents": 1120,
+        "grandTotalCents": 16620,
         "profitCents": 1400,
         "marginPct": 12.7,
         "markupPct": 14.6
+      }
+    },
+    {
+      "name": "delivery is taxed when asked, and the deposit is a share of what the customer pays",
+      "input": {
+        "ingredients": [
+          {
+            "name": "x",
+            "amount": "96"
+          }
+        ],
+        "discount": "10",
+        "deliveryFee": "15",
+        "taxPct": "8",
+        "taxDelivery": true,
+        "depositPct": "50"
+      },
+      "expect": {
+        "totalCents": 12500,
+        "taxCents": 1000,
+        "grandTotalCents": 13500,
+        "depositCents": 6750,
+        "balanceCents": 6750
+      }
+    },
+    {
+      "name": "a package price is worked out for the batch, then shared by its yield",
+      "input": {
+        "ingredients": [
+          {
+            "name": "Flour",
+            "amount": "",
+            "pkg": {
+              "price": "6",
+              "size": "80",
+              "used": "40"
+            }
+          }
+        ],
+        "batchYield": "4"
+      },
+      "expect": {
+        "batchCostCents": 300,
+        "ingredientsCents": 75,
+        "costCents": 75
       }
     },
     {
@@ -399,12 +453,49 @@
       ]
     },
     {
-      "name": "a tax rate over 100%",
+      "name": "a tax rate over 30%",
       "input": {
-        "taxRate": "101"
+        "taxPct": "30.1"
       },
       "errors": [
-        "tax_rate"
+        "tax"
+      ]
+    },
+    {
+      "name": "a deposit over 100%",
+      "input": {
+        "depositPct": "101"
+      },
+      "errors": [
+        "deposit"
+      ]
+    },
+    {
+      "name": "a package with no size",
+      "input": {
+        "ingredients": [
+          {
+            "name": "Flour",
+            "amount": "",
+            "pkg": {
+              "price": "6",
+              "size": "0",
+              "used": "18"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "package_size"
+      ]
+    },
+    {
+      "name": "a serving count that isn't one",
+      "input": {
+        "servings": "lots"
+      },
+      "errors": [
+        "servings"
       ]
     }
   ]

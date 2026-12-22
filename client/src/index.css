@@ -560,6 +560,13 @@
   }
 }
 
+/* ── Print / Save as PDF (free cake calculator: the customer quote only) ───── */
+.cake-quote-print { display: none; }
+@media print {
+  .cake-calc-screen { display: none !important; }
+  .cake-quote-print { display: block !important; }
+}
+
 /* ── Print / Save as PDF (Invoice) ──────────────────────────────────────────── */
 @media print {
   /* Hide everything that isn't the invoice preview */

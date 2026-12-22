@@ -36,7 +36,7 @@ test('a cake is priced from costs, time and margin, its rates are saved, and it 
   // Cost $161.26 ÷ 0.7 = $230.38, rounded up to the next $5.
   await expect(page.getByTestId('cake-price')).toHaveText('$235.00');
   await expect(page.getByText('$7.34 a serving · serves 32')).toBeVisible();
-  await expect(page.getByText('$255.00 total with delivery')).toBeVisible();
+  await expect(page.getByText('$255.00 with delivery')).toBeVisible();
   await expectNoSidewaysScroll(page);
 
   // Rates saved as the account's defaults.
@@ -134,8 +134,9 @@ test('a batch order is priced per cake, and its quantity, discount and tax reach
   // $137.52 - $7.52 + $20 = $150; 8% tax on that is $12.
   await page.getByLabel('Discount').fill('7.52');
   await page.getByLabel('Delivery fee').fill('20');
-  await page.getByLabel('Tax rate').fill('8');
-  await expect(page.getByTestId('order-total')).toHaveText('$162.00 total with discount, delivery, tax');
+  await page.getByLabel('Sales tax').fill('8');
+  await page.getByLabel('Tax delivery too').check();
+  await expect(panel.getByText('$162.00 with discount, delivery and tax')).toBeVisible();
   await expectNoSidewaysScroll(page);
 
   await page.getByRole('button', { name: 'Start an invoice draft' }).click();
@@ -154,9 +155,11 @@ test('a batch order is priced per cake, and its quantity, discount and tax reach
 test('on a wide screen the price stays in view beside the form', async ({ page, chef }) => {
   void chef; // signed in and onboarded
   await page.setViewportSize({ width: 1100, height: 1000 });
-  await page.goto('/pricing/cake');
-  await expect(page.getByLabel('Hourly rate')).toHaveValue('25');
-  await page.getByLabel('Tax rate').scrollIntoViewIfNeeded();
-  await expect(page.getByLabel('Tax rate')).toBeInViewport();
-  await expect(page.getByTestId('cake-price')).toBeInViewport();
+  for (const path of ['/pricing/cake', '/cake-price-calculator']) {
+    await page.goto(path);
+    await expect(page.getByLabel('Hourly rate')).toHaveValue('25');
+    await page.getByLabel('Sales tax').scrollIntoViewIfNeeded();
+    await expect(page.getByLabel('Sales tax')).toBeInViewport();
+    await expect(page.getByTestId('cake-price')).toBeInViewport();
+  }
 });
