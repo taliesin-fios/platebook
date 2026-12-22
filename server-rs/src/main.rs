@@ -29,11 +29,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
     }
 
-    // `chef-server invite …`: manage sign-up invites, then exit (no server).
+    // `chef-server invite …` (manage sign-up invites) and `chef-server stats`
+    // (per-account activity): run once, then exit (no server).
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().map(String::as_str) == Some("invite") {
+    let command = args.first().map(String::as_str);
+    if matches!(command, Some("invite" | "stats")) {
         let pool = db::connect(&config.database_url).await?;
-        match chef_server::invites::run_cli(&pool, &config.client_url, &args[1..]).await {
+        let result = if command == Some("invite") {
+            chef_server::invites::run_cli(&pool, &config.client_url, &args[1..]).await
+        } else {
+            chef_server::stats::run_cli(&pool, &args[1..]).await
+        };
+        match result {
             Ok(out) => {
                 println!("{out}");
                 return Ok(());
