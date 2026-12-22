@@ -57,9 +57,9 @@ const ERROR_TEXT: Record<PricingError, string> = {
   discount: 'The discount is more than the price of the cakes.',
 };
 
-/** Class and state for a number field, marked in red when its value can't be used (! because .input-field sets its own border). */
+/** Class and state for a number field, marked in red when its value can't be used. */
 const numField = (cls: string, bad: boolean) => ({
-  className: `input-field${cls}${bad ? ' border-danger!' : ''}`,
+  className: `input-field${cls}${bad ? ' border-danger' : ''}`,
   'aria-invalid': bad || undefined,
 });
 const ROUND_LABEL: Record<RoundTo, string> = { 0: 'To the cent', 1: 'Next $1', 5: 'Next $5', 10: 'Next $10' };
