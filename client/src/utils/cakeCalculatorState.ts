@@ -12,6 +12,7 @@ import {
   type ServingStyle,
   type Tier,
   FALLBACK_DEFAULTS,
+  MAX_TAX_PCT,
   ROUND_TO_OPTIONS,
   TIER_SIZES,
   cakeServings,
@@ -228,10 +229,11 @@ export function quoteLines(s: CakeCalcState, r: CakePricingResult): [string, str
   const lines: [string, string][] = [[describeCake(s.tiers, servings), fmtCents(r.cakePriceCents)]];
   if (r.deliveryCents > 0) lines.push(['Delivery', fmtCents(r.deliveryCents)]);
   if (r.setupCents > 0) lines.push(['Setup', fmtCents(r.setupCents)]);
-  if (r.taxCents > 0) lines.push([`Sales tax (${readNumber(s.taxPct)}%)`, fmtCents(r.taxCents)]);
+  // The rates actually used (capped), not what was typed.
+  if (r.taxCents > 0) lines.push([`Sales tax (${Math.min(readNumber(s.taxPct), MAX_TAX_PCT)}%)`, fmtCents(r.taxCents)]);
   lines.push(['Total', fmtCents(r.grandTotalCents)]);
   if (r.depositCents > 0) {
-    lines.push([`Deposit to book (${readNumber(s.depositPct)}%)`, fmtCents(r.depositCents)]);
+    lines.push([`Deposit to book (${Math.min(readNumber(s.depositPct), 100)}%)`, fmtCents(r.depositCents)]);
     lines.push(['Balance due', fmtCents(r.balanceCents)]);
   }
   return lines;

@@ -97,6 +97,10 @@ test('a signed-in chef can open the free calculator too, and the in-app page kee
   await page.goto('/cake-price-calculator');
   await expect(page).toHaveURL(/\/cake-price-calculator$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Free cake price calculator' })).toBeVisible();
-  await page.goto('/pricing/cake');
+  await expect(page).toHaveTitle(/Free cake price calculator/);
+  // A way back into the app, not sign-up links.
+  await expect(page.getByRole('link', { name: 'Create an account' })).toHaveCount(0);
+  await page.getByRole('link', { name: 'Open the calculator in Platebook' }).click();
+  await expect(page).toHaveURL(/\/pricing\/cake$/);
   await expect(page.getByRole('heading', { name: 'Cake pricing' })).toBeVisible();
 });

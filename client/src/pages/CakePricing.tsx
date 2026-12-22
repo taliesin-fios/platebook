@@ -13,6 +13,7 @@ import type { Invoice } from '../types';
 import {
   type CakePricingDefaults,
   MAX_MARGIN_PCT,
+  MAX_TAX_PCT,
   describeCake,
   invoiceLines,
   priceCake,
@@ -99,7 +100,7 @@ export default function CakePricing() {
     const r = result;
     // An invoice taxes every line, so the rate carries over only when
     // delivery is taxed too (or there is none); otherwise it's left to set there.
-    const taxRate = readNumber(state.taxPct);
+    const taxRate = Math.min(readNumber(state.taxPct), MAX_TAX_PCT);
     const taxAll = r.taxCents > 0 && (state.taxDelivery || r.deliveryCents === 0);
     const notes = [
       `Priced with the cake calculator: cost ${fmtCents(r.costCents)}`,

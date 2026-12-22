@@ -63,6 +63,8 @@ export const useAppSettings = () => useContext(SettingsContext);
 // ── Routes that work without being logged in ──────────────────────────────────
 // Account pages: signed-in chefs get bounced from these to the dashboard.
 const ACCOUNT_PATHS = ['/welcome', '/login', '/signup', '/forgot', '/reset'];
+// Free tools for anyone: no account, nothing sent to the server.
+const isFreeToolPath = (pathname: string) => pathname === '/cake-price-calculator';
 // Client-facing booking pages and free public tools: always reachable, signed in or not.
 const isBookingPath = (pathname: string) =>
   pathname === '/intake/new' ||
@@ -72,7 +74,7 @@ const isBookingPath = (pathname: string) =>
   // /invoice/:id (numeric) — client invoice link with ?token=
   /^\/invoice\/\d+$/.test(pathname) ||
   // Free tools for anyone (no account, nothing sent to the server)
-  pathname === '/cake-price-calculator';
+  isFreeToolPath(pathname);
 const isAccountPath = (pathname: string) => ACCOUNT_PATHS.includes(pathname);
 const isPublicPath  = (pathname: string) => isAccountPath(pathname) || isBookingPath(pathname);
 
@@ -205,8 +207,8 @@ export default function App() {
       .then(r => r.ok ? r.json() : null)
       .then((s: Partial<Settings> | null) => {
         setAppSettings(s || {});
-        // Signed-out pages keep their own title (the free calculator sets one).
-        if (s) document.title = s.business_name || APP_NAME;
+        // Signed-out pages and the free tools keep their own title.
+        if (s && !isFreeToolPath(window.location.pathname)) document.title = s.business_name || APP_NAME;
       })
       .catch(() => {});
   };

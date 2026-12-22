@@ -154,7 +154,6 @@ function CostLines({ idPrefix, lines, onChange, addLabel, placeholder, allowPack
             {allowPackage && (
               <button
                 type="button"
-                aria-pressed={!!l.pkg}
                 className="mt-1 text-xs font-medium text-green-dark"
                 style={{ minHeight: 'auto' }}
                 onClick={() => update(i, { pkg: l.pkg ? undefined : { price: '', size: '', used: '' } })}
@@ -350,7 +349,8 @@ export default function CakeCalculatorForm({ state, onChange, result }: {
           <Label htmlFor="cake-servings">Servings</Label>
           <input
             id="cake-servings"
-            className="input-field"
+            {...invalid(s.servingsOverride)}
+            className={`input-field${bad(s.servingsOverride)}`}
             inputMode="numeric"
             value={s.servingsOverride}
             placeholder={`${chartServings} from the chart`}

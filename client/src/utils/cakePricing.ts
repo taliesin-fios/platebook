@@ -245,8 +245,11 @@ const sumCents = (lines: CostLine[]) => lines.reduce((s, l) => s + lineCents(l),
 /** The typed values of a line that count toward its cost. */
 const lineTyped = (l: CostLine): unknown[] => (l.pkg ? [l.pkg.price, l.pkg.size, l.pkg.used] : [l.amount]);
 
-/** A percentage of an amount in cents, half-up, the percentage to 0.01. */
-const pctOf = (cents: number, pct: number) => divRound(cents * Math.round(pct * 100), 10_000);
+/**
+ * A percentage of an amount in cents, half-up. The percentage is kept to
+ * 0.0001 (the invoice's NUMERIC(7,4)), so 8.875% tax matches the invoice.
+ */
+const pctOf = (cents: number, pct: number) => divRound(cents * Math.round(pct * 10_000), 1_000_000);
 
 const pct1 = (num: number, den: number) => Math.round((num / den) * 1000) / 10;
 

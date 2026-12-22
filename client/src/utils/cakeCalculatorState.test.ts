@@ -83,6 +83,13 @@ describe('customer quote', () => {
     expect(text).not.toMatch(/margin|profit|cost/i);
   });
 
+  it('shows the rates actually used, not over-cap typed ones', () => {
+    const capped = { ...s, taxPct: '45', depositPct: '150' };
+    const lines = quoteLines(capped, priceCake(stateToInput(capped)));
+    expect(lines).toContainEqual(['Sales tax (30%)', '$30.00']);
+    expect(lines).toContainEqual(['Deposit to book (100%)', '$150.00']);
+  });
+
   it('reads the event date as a calendar date', () => {
     expect(fmtQuoteDate('2026-12-31')).toBe('December 31, 2026');
     expect(fmtQuoteDate('2026-13-01')).toBe('');

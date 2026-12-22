@@ -298,6 +298,13 @@ describe('delivery, setup, tax and deposit', () => {
     expect(withDelivery.grandTotalCents).toBe(withDelivery.totalCents + withDelivery.taxCents);
   });
 
+  it('keeps tax rates to four decimals, like the invoice (8.875%)', () => {
+    // $260 taxable × 8.875% = $23.075 → $23.08 (8.88% would be $23.09).
+    const r = priceCake(base({ ingredients: [{ name: 'Cake', amount: '260' }], supplies: [], labor: [], overheadPerCake: 0, taxPct: '8.875' }));
+    expect(r.cakePriceCents).toBe(26000);
+    expect(r.taxCents).toBe(2308);
+  });
+
   it('caps the tax rate and works the deposit out from the total with tax', () => {
     const r = priceCake(base({ taxPct: 50 }));
     expect(r.warnings).toContain('tax_capped');

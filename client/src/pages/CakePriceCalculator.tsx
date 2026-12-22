@@ -6,6 +6,7 @@ import { Link } from 'react-router';
 import CakeCalculatorForm, { PriceSummary } from '../components/CakeCalculatorForm';
 import TryDemoButton from '../components/TryDemoButton';
 import { useToast } from '../components/Toast';
+import { useAuth } from '../App';
 import { APP_AUTHOR, APP_NAME, APP_REPO_URL } from '../constants';
 import { useSignupStatus } from '../hooks/useSignupOpen';
 import { priceCake } from '../utils/cakePricing';
@@ -86,6 +87,7 @@ export default function CakePriceCalculator() {
   usePageMeta(TITLE, DESCRIPTION);
   const { show } = useToast();
   const { open: signupOpen, demo } = useSignupStatus();
+  const { chef } = useAuth();
 
   const [state, setState] = useState<CakeCalcState>(() => parseSavedState(load(STATE_KEY)));
   const [quote, setQuote] = useState<QuoteDetails>(loadQuote);
@@ -136,7 +138,9 @@ export default function CakePriceCalculator() {
       <div className="cake-calc-screen">
         <header className="max-w-5xl mx-auto flex items-center justify-between px-4 py-5">
           <Link to="/welcome" className="font-display text-xl font-bold text-green-dark">🍳 {APP_NAME}</Link>
-          <Link to="/login" className="text-sm font-semibold text-green-dark hover:underline">Sign in</Link>
+          {chef
+            ? <Link to="/pricing/cake" className="text-sm font-semibold text-green-dark hover:underline">Open {APP_NAME}</Link>
+            : <Link to="/login" className="text-sm font-semibold text-green-dark hover:underline">Sign in</Link>}
         </header>
 
         <main className="max-w-5xl mx-auto">
@@ -225,15 +229,22 @@ export default function CakePriceCalculator() {
                   with one tap, next to your clients, online booking form, deposits and profit tracking.
                 </p>
                 <div className="mt-4 flex flex-col sm:flex-row gap-2">
-                  {demo && <TryDemoButton className="inline-flex justify-center px-5 py-3 rounded-xl bg-white text-green-dark font-semibold" />}
-                  {signupOpen && (
+                  {chef && (
+                    <Link to="/pricing/cake" className="inline-flex justify-center px-5 py-3 rounded-xl bg-white text-green-dark font-semibold">
+                      Open the calculator in {APP_NAME}
+                    </Link>
+                  )}
+                  {!chef && demo && <TryDemoButton className="inline-flex justify-center px-5 py-3 rounded-xl bg-white text-green-dark font-semibold" />}
+                  {!chef && signupOpen && (
                     <Link to="/signup" className="inline-flex justify-center px-5 py-3 rounded-xl bg-white text-green-dark font-semibold">
                       Create an account
                     </Link>
                   )}
-                  <Link to="/welcome" className="inline-flex justify-center px-5 py-3 rounded-xl border border-white/40 text-white font-semibold">
-                    See what {APP_NAME} does
-                  </Link>
+                  {!chef && (
+                    <Link to="/welcome" className="inline-flex justify-center px-5 py-3 rounded-xl border border-white/40 text-white font-semibold">
+                      See what {APP_NAME} does
+                    </Link>
+                  )}
                 </div>
               </section>
             </div>
