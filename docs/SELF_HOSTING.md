@@ -130,6 +130,14 @@ chef-server invite revoke 3
 
 `create` prints a `…/signup?invite=…` link. It's shown only once: only a hash of it is stored. It signs up one account, then stops working; it also stops when it expires (14 days by default, at most 90) or you revoke it. With `--email`, only that address can use it. Send the link yourself: Platebook doesn't email invites.
 
+### Account activity
+
+To see who is using the server, run `chef-server stats` in the same kind of shell (only `DATABASE_URL` is needed). It's read-only and prints one line per account: sessions created and invoices emailed in the last 7 and 30 days, how many sessions have a saved grocery list, and the last sign-in. It reads timestamps Platebook already keeps; nothing extra is tracked.
+
+- An invoice counts in the window of its latest successful email (a resend moves it). Invoices marked "sent" without emailing aren't counted.
+- Grocery lists have no timestamp, so that column is a current total, not per window.
+- The last sign-in is the last sign-up, sign-in (password or email link) or password reset; a browser that stays signed in doesn't update it.
+
 ## A public demo
 
 To show Platebook to others (a portfolio link, a demo for a chef you're talking to), set `DEMO_MODE=true`. The welcome and sign-in pages then offer **Try the demo**, which opens a shared account, "Demo Kitchen", without a password. It holds the starter recipes, five sample clients, two months of sessions, invoices (paid, sent, overdue and a draft) and three booking inquiries, all dated around today.
