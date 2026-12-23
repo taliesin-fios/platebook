@@ -96,6 +96,30 @@ test('the client\'s invoice link shows the invoice without signing in', async ({
   expect(page).toBeTruthy();
 });
 
+test('the client\'s invoice link shows a discount as -$20.00', async ({ chef, browser }) => {
+  // A cake invoice draft from the calculator: cakes, then a negative Discount line.
+  const inv = await chef.api('POST', '/api/invoices', {
+    status: 'draft',
+    line_items: [
+      { description: 'Custom cake: 8 in round, serves 20', quantity: 2, unit_price: 60, sort_order: 0 },
+      { description: 'Discount', quantity: 1, unit_price: -20, sort_order: 1 },
+    ],
+  });
+  expect(inv.status, JSON.stringify(inv.body)).toBeLessThan(300);
+  const link = await chef.api('GET', `/api/invoices/${inv.body.id}/client-link`);
+  expect(link.status, JSON.stringify(link.body)).toBe(200);
+  const url = link.body.url || link.body.link;
+
+  const visitor = await browser.newContext({ viewport: { width: 375, height: 812 } });
+  const vp = await visitor.newPage();
+  await vp.goto(new URL(new URL(url).pathname + new URL(url).search, process.env.E2E_BASE_URL).toString());
+  await expect(vp.getByText('Discount')).toBeVisible();
+  await expect(vp.getByText('-$20.00').first()).toBeVisible();
+  await expect(vp.getByText('$-20.00')).toHaveCount(0);
+  await expect(vp.getByText('$100.00').first()).toBeVisible();
+  await visitor.close();
+});
+
 test('the invoice screen shows the same cents the saved invoice has', async ({ page, chef }) => {
   // $2.00 at 7.25% is 14.5¢ of tax: the server rounds it up to 15¢. The screen
   // used to add floats and show $0.14 tax (and $1.00 + $0.10 = $1.09 elsewhere).

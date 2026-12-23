@@ -14,8 +14,10 @@ import { fmtSessionDate, fmtUtcTimestamp } from '../utils/dateUtils';
 import type { ClientInvoiceView } from '../types';
 import PoweredBy from '../components/PoweredBy';
 import { howToPay } from '../utils/invoicePay';
+import { fmtCents, toCents } from '../utils/money';
 
-const money = (v: number | null | undefined) => `$${(Number(v) || 0).toFixed(2)}`;
+// `-$20.00` for a negative line such as a discount, like the chef's screens and the PDF.
+const money = (v: number | null | undefined) => fmtCents(toCents(v));
 
 export default function InvoicePay() {
   const { id } = useParams();

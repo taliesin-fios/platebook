@@ -28,6 +28,9 @@ import { type CakeCalcState, STARTING_STATE, stateServings, stateToInput } from 
 type DefaultField = 'hourlyRate' | 'marginPct' | 'overheadPerCake' | 'overheadMonthly' | 'cakesPerMonth'
   | 'servingStyle' | 'overheadMode' | 'roundTo';
 
+
+/** The most an invoice's materials cost can be (MAX_MATERIALS_COST in server-rs/src/routes/invoices.rs). */
+const MAX_MATERIALS_COST = 1_000_000;
 export default function CakePricing() {
   const navigate = useNavigate();
   const { show } = useToast();
@@ -112,12 +115,15 @@ export default function CakePricing() {
     // delivery is taxed too (or there is none); otherwise it's left to set there.
     const taxRate = readNumber(state.taxPct);
     const taxAll = r.taxCents > 0 && (state.taxDelivery || r.deliveryCents === 0);
+    // The server refuses a materials cost above its limit, which would stop the whole draft.
+    const tooMuchMaterials = r.materialsCents > MAX_MATERIALS_COST * 100;
     const notes = [
       `Priced with the cake calculator: ${r.quantity > 1 ? `${r.quantity} cakes, ` : ''}cost ${fmtCents(r.costCents)}`,
       `(materials ${fmtCents(r.materialsCents)}, ${r.laborHours} h of your time ${fmtCents(r.laborCents)},`,
       `overhead ${fmtCents(r.overheadCents)}), profit ${fmtCents(r.profitCents)} at a ${r.marginPct}% margin${r.discountCents > 0 ? ' after the discount' : ''}.`,
       r.taxCents > 0 && !taxAll ? `Sales tax ${taxRate}% on the cake and setup only (${fmtCents(r.taxCents)}): not added here.` : '',
       r.depositCents > 0 ? `Deposit to ask: ${fmtCents(r.depositCents)}.` : '',
+      tooMuchMaterials ? `Materials over ${fmtCents(MAX_MATERIALS_COST * 100)} can't be recorded for Profit & Loss.` : '',
     ].filter(Boolean).join(' ');
     setBusy('invoice');
     try {
@@ -127,7 +133,7 @@ export default function CakePricing() {
         ...(taxAll ? { tax_rate: taxRate } : {}),
         internal_notes: notes,
         // Profit & Loss subtracts this once the invoice is paid.
-        materials_cost: r.materialsCents / 100,
+        ...(tooMuchMaterials ? {} : { materials_cost: r.materialsCents / 100 }),
       });
       navigate(`/invoices/${inv.id}`);
     } catch (err) {
