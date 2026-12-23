@@ -31,12 +31,13 @@ pub fn month_day_year(d: Option<NaiveDate>) -> String {
         .unwrap_or_default()
 }
 
-/// `$1234.50`: integer-cents rounding, two decimals, like `toFixed(2)`.
+/// `$1234.50` (or `-$20.00`): integer-cents rounding, two decimals, like the
+/// client's `fmtCents`. A negative line, such as a discount, keeps its sign
+/// before the dollar sign.
 pub fn usd(d: Option<Decimal>) -> String {
-    format!(
-        "${}",
-        money::from_cents(money::to_cents(d.unwrap_or_default()))
-    )
+    let cents = money::to_cents(d.unwrap_or_default());
+    let sign = if cents < 0 { "-" } else { "" };
+    format!("{sign}${}", money::from_cents(cents.abs()))
 }
 
 fn business_name(settings: &Settings) -> String {
@@ -365,6 +366,8 @@ mod tests {
         assert_eq!(month_day_year(d), "March 15, 2026");
         assert_eq!(usd(Some(Decimal::new(12345, 1))), "$1234.50");
         assert_eq!(usd(None), "$0.00");
+        assert_eq!(usd(Some(Decimal::new(-2000, 2))), "-$20.00");
+        assert_eq!(usd(Some(Decimal::new(-6, 3))), "-$0.01");
         assert_eq!(slug(Some("Ann  Lee"), "client"), "ann-lee");
         assert_eq!(slug(None, "client"), "client");
     }
