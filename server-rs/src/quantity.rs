@@ -217,7 +217,7 @@ fn number_value(s: &str) -> Option<f64> {
     };
     let (num, den) = frac.split_once('/')?;
     let (num, den) = (num.parse::<f64>().ok()?, den.parse::<f64>().ok()?);
-    (den != 0.0).then(|| whole + num / den)
+    (den != 0.0).then_some(whole + num / den)
 }
 
 /// A value a chef could have meant: finite (a 400-digit amount is text,
