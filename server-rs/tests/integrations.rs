@@ -1583,6 +1583,69 @@ async fn security_headers_and_spa_serving(pool: PgPool) {
     std::fs::remove_dir_all(&dist).unwrap();
 }
 
+/// Link previews read the HTML the server sends, so the free cake calculator
+/// gets its own title, description and Open Graph tags there; other pages
+/// keep index.html's.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn the_cake_calculator_has_its_own_link_preview(pool: PgPool) {
+    let dist = std::env::temp_dir().join(format!("chef-dist-meta-{}", std::process::id()));
+    std::fs::create_dir_all(&dist).unwrap();
+    std::fs::write(
+        dist.join("index.html"),
+        r#"<!doctype html><head><title>Platebook</title>
+<meta name="description" content="Generic." />
+<meta property="og:title" content="Platebook" />
+<meta property="og:description" content="Generic." />
+<meta name="twitter:title" content="Platebook" />
+<meta name="twitter:description" content="Generic." /></head><div id="root"></div>"#,
+    )
+    .unwrap();
+    let (app, _) = app_with(
+        pool.clone(),
+        Config {
+            client_dist: Some(dist.to_string_lossy().into_owned()),
+            ..Config::for_tests(JWT_SECRET)
+        },
+    );
+
+    for path in ["/cake-price-calculator", "/cake-price-calculator/"] {
+        let page = get(path).send(&app).await;
+        assert_eq!(page.status, StatusCode::OK, "{path}");
+        assert!(
+            page.text
+                .contains("<title>Free cake price calculator | Platebook</title>"),
+            "{path}: {}",
+            page.text
+        );
+        assert!(page.text.contains(
+            r#"<meta property="og:title" content="Free cake price calculator | Platebook" />"#
+        ));
+        assert!(
+            page.text
+                .contains("Price a custom cake from what it really costs")
+        );
+        assert!(!page.text.contains("Generic."), "{path}: {}", page.text);
+        assert!(
+            page.text.contains(r#"<div id="root"></div>"#),
+            "still the app"
+        );
+        assert!(
+            page.headers["content-type"]
+                .to_str()
+                .unwrap()
+                .starts_with("text/html")
+        );
+        assert!(
+            page.headers.contains_key("content-security-policy"),
+            "security headers still apply"
+        );
+    }
+    let other = get("/clients/42").send(&app).await;
+    assert!(other.text.contains("<title>Platebook</title>"));
+    assert!(other.text.contains("Generic."));
+    std::fs::remove_dir_all(&dist).unwrap();
+}
+
 /// A failed meal-plan or invoice email is remembered (so the screens can say
 /// so after the chef leaves) and cleared by the next successful send. SMTP
 /// here points at a closed local port: the connection is refused, retried

@@ -137,6 +137,21 @@ async fn fallback(State(state): State<AppState>, req: Request) -> Response {
     match &state.config.client_dist {
         Some(dist) => {
             let index = std::path::Path::new(dist).join("index.html");
+            // A public page with its own link-preview tags: index.html with
+            // them filled in (see page_meta).
+            if matches!(*req.method(), Method::GET | Method::HEAD)
+                && let Some(meta) = crate::page_meta::for_path(path)
+                && let Ok(html) = tokio::fs::read_to_string(&index).await
+            {
+                return (
+                    [
+                        (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+                        (header::CACHE_CONTROL, "no-cache"),
+                    ],
+                    crate::page_meta::apply(&html, meta),
+                )
+                    .into_response();
+            }
             // ServeDir cannot fail (its error type is `Infallible`): a missing
             // file is a 404 response, not an `Err`.
             let Ok(res) = ServeDir::new(dist)

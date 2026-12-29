@@ -31,6 +31,8 @@ const STATE_KEY = 'platebook.cakeCalculator.v1';
 const QUOTE_KEY = 'platebook.cakeQuote.v1';
 const EMPTY_QUOTE: QuoteDetails = { businessName: '', customerName: '', eventDate: '' };
 
+// The server sends these same tags for link previews: keep in step with
+// CAKE_CALCULATOR in server-rs/src/page_meta.rs.
 const TITLE = `Free cake price calculator | ${APP_NAME}`;
 const DESCRIPTION = 'Price a custom cake from what it really costs: ingredients, supplies, your time, overhead and profit, '
   + 'with servings by tier, delivery, tax, deposit and a customer quote. Free, no sign-up.';
