@@ -36,6 +36,12 @@ const EMPTY_QUOTE: QuoteDetails = { businessName: '', customerName: '', eventDat
 const TITLE = `Free cake price calculator | ${APP_NAME}`;
 const DESCRIPTION = 'Price a custom cake from what it really costs: ingredients, supplies, your time, overhead and profit, '
   + 'with servings by tier, delivery, tax, deposit and a customer quote. Free, no sign-up.';
+// index.html's own title and description, put back when the page closes. On a
+// direct visit the server already sent the cake tags, so the values found on
+// open aren't the app's.
+const DEFAULT_TITLE = `${APP_NAME} — for home & personal chefs`;
+const DEFAULT_DESCRIPTION = 'Platebook is a self-hostable, source-available kitchen office for home and personal chefs, '
+  + 'with an optional public demo to explore.';
 
 // Browsers can refuse storage (private windows, blocked site data): then the
 // calculator still works, it just starts fresh next time.
@@ -73,14 +79,12 @@ function loadQuote(): QuoteDetails {
 /** Sets the page's title and description while it's open, for search results and shared links. */
 function usePageMeta(title: string, description: string) {
   useEffect(() => {
-    const prevTitle = document.title;
     const meta = document.querySelector<HTMLMetaElement>('meta[name="description"]');
-    const prevDesc = meta?.content;
     document.title = title;
     if (meta) meta.content = description;
     return () => {
-      document.title = prevTitle;
-      if (meta && prevDesc !== undefined) meta.content = prevDesc;
+      document.title = DEFAULT_TITLE;
+      if (meta) meta.content = DEFAULT_DESCRIPTION;
     };
   }, [title, description]);
 }
