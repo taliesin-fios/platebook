@@ -114,3 +114,21 @@ test('a signed-in chef can open the free calculator too, and the in-app page kee
   await expect(page).toHaveURL(/\/pricing\/cake$/);
   await expect(page.getByRole('heading', { name: 'Cake pricing' })).toBeVisible();
 });
+
+test('a shared link gets the calculator\'s own preview tags, and leaving the page puts the app\'s title back', async ({ page, request }) => {
+  // Link previews read the server's HTML without running scripts.
+  const html = await (await request.get('/cake-price-calculator')).text();
+  expect(html).toContain('<title>Free cake price calculator | Platebook</title>');
+  expect(html).toMatch(/<meta property="og:title" content="Free cake price calculator \| Platebook"/);
+  expect(html).toMatch(/<meta property="og:description" content="Price a custom cake from what it really costs/);
+  const home = await (await request.get('/login')).text();
+  expect(home).not.toContain('Free cake price calculator');
+
+  // Opened directly, then left for another signed-out page in the app.
+  await page.goto('/cake-price-calculator');
+  await expect(page).toHaveTitle(/Free cake price calculator/);
+  await page.getByRole('link', { name: 'Sign in' }).first().click();
+  await page.waitForURL(/\/login/);
+  await expect(page).not.toHaveTitle(/Free cake price calculator/);
+  await expect(page.locator('meta[name="description"]')).not.toHaveAttribute('content', /Price a custom cake/);
+});
