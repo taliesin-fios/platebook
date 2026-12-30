@@ -32,6 +32,13 @@ const HIGHLIGHTS = [
   ['Works on your phone', 'Open it in the browser at the store or in the client’s kitchen.'],
 ];
 
+const WHO = ['In-home personal chefs', 'Weekly meal prep', 'Dinner parties & events', 'Special-diet cooking'];
+
+// A made-up cook day for the illustration beside "What it does".
+const SAMPLE_DISHES = [['Lemon herb chicken', '45 min'], ['Coconut lentil curry', '40 min'], ['Roasted vegetable orzo', '35 min']];
+
+const EYEBROW = 'text-xs font-semibold uppercase tracking-wider text-terracotta';
+
 const STEPS = [
   ['Choose where to run Menustead', 'Use the demo if enabled, or follow the self-hosting guide to run your own server.'],
   ['Set up your business', 'Name, services, pricing and booking policy on your own server.'],
@@ -84,19 +91,50 @@ export default function Welcome() {
           <Link to="/cake-price-calculator" className="font-semibold text-green-dark underline">free cake price calculator</Link>,
           no account needed.
         </p>
+        <ul className="mt-6 flex flex-wrap gap-2 justify-center" aria-label="Who it’s for">
+          {WHO.map(w => (
+            <li key={w} className="bg-sage text-green-dark text-sm font-medium px-3.5 py-1.5 rounded-full">{w}</li>
+          ))}
+        </ul>
       </section>
 
       {/* What it does */}
-      <section className="max-w-3xl mx-auto px-4 pb-12" aria-labelledby="what-it-does">
-        <h2 id="what-it-does" className="font-display text-2xl font-semibold text-center mb-6 text-green-dark">What it does</h2>
-        <ul className="grid gap-3 sm:grid-cols-2">
-          {HIGHLIGHTS.map(([title, body]) => (
-            <li key={title} className="card">
-              <div className="font-semibold text-sm">{title}</div>
-              <div className="text-xs text-gray-500 mt-0.5">{body}</div>
-            </li>
-          ))}
-        </ul>
+      <section className="max-w-5xl mx-auto px-4 pb-12" aria-labelledby="what-it-does">
+        <div className="grid gap-8 md:grid-cols-2 items-center">
+          <div>
+            <div className={EYEBROW}>Made for the work</div>
+            <h2 id="what-it-does" className="font-display text-2xl sm:text-3xl font-semibold mt-1 mb-4 text-green-dark">What it does</h2>
+            <ul>
+              {HIGHLIGHTS.map(([title, body]) => (
+                <li key={title} className="relative pl-7 py-2.5 border-b border-gray-200 last:border-0">
+                  <span className="absolute left-0 top-2.5 font-bold text-herb" aria-hidden="true">✓</span>
+                  <span className="font-semibold text-sm">{title}.</span>{' '}
+                  <span className="text-sm text-gray-500">{body}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <figure className="bg-white rounded-2xl shadow-card p-5">
+            <div aria-hidden="true">
+              <div className="flex justify-between items-center py-2.5 border-b border-gray-100 text-sm">
+                <span className="font-semibold text-green-dark">Thursday · A sample family</span>
+                <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-sage text-green-dark">Confirmed</span>
+              </div>
+              {SAMPLE_DISHES.map(([dish, time]) => (
+                <div key={dish} className="flex justify-between py-2.5 border-b border-gray-100 text-sm">
+                  <span>{dish}</span><span className="text-gray-500">{time}</span>
+                </div>
+              ))}
+              <div className="flex justify-between py-2.5 border-b border-gray-100 text-sm">
+                <span>Allergies on file</span><span className="text-gray-500">Tree nuts</span>
+              </div>
+              <div className="flex justify-between py-2.5 text-sm">
+                <span>Grocery list</span><span className="font-semibold text-green-dark">1 list, sorted by aisle</span>
+              </div>
+            </div>
+            <figcaption className="mt-3 text-xs text-gray-500">An example cook day with made-up dishes.</figcaption>
+          </figure>
+        </div>
         {inviteOnly && (
           <p className="mt-6 text-sm text-gray-600 text-center leading-relaxed">
             Accounts on this server are by invite for now. If you cook weekly for families, honest feedback is welcome.
@@ -105,7 +143,9 @@ export default function Welcome() {
       </section>
 
       {/* How it works */}
-      <section className="max-w-4xl mx-auto px-4 pb-12">
+      <section className="max-w-4xl mx-auto px-4 pb-12" aria-labelledby="how-it-works">
+        <div className={`${EYEBROW} text-center`}>How it works</div>
+        <h2 id="how-it-works" className="font-display text-2xl font-semibold text-center mt-1 mb-6 text-green-dark">Set up your kitchen office</h2>
         <ol className="grid gap-3 sm:grid-cols-3">
           {STEPS.map(([title, body], i) => (
             <li key={title} className="card flex gap-3 items-start">
@@ -121,7 +161,8 @@ export default function Welcome() {
 
       {/* Features */}
       <section className="max-w-5xl mx-auto px-4 pb-16">
-        <h2 className="font-display text-2xl font-semibold text-center mb-8 text-green-dark">Everything a working chef needs</h2>
+        <div className={`${EYEBROW} text-center`}>Features</div>
+        <h2 className="font-display text-2xl font-semibold text-center mt-1 mb-8 text-green-dark">Everything between a new inquiry and a paid invoice</h2>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {FEATURES.map(f => (
             <div key={f.title} className="card">
