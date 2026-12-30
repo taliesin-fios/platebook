@@ -521,7 +521,8 @@ async fn lists_and_aggregates_only_show_own_rows(pool: PgPool) {
     // Give A revenue, costs and a deposit in 2025, so a leak would show in B's P&L.
     for (sql, id) in [
         (
-            "UPDATE sessions SET session_date = '2025-06-10', ingredient_cost = 40 WHERE id = $1",
+            "UPDATE sessions SET session_date = '2025-06-10', ingredient_cost = 40,
+                    miles_driven = 20 WHERE id = $1",
             i.session,
         ),
         (
@@ -557,6 +558,21 @@ async fn lists_and_aggregates_only_show_own_rows(pool: PgPool) {
         !pnl_csv.contains("300") && !pnl_csv.contains("\"47\""),
         "B's P&L CSV shows A's numbers: {pnl_csv}"
     );
+    // The accountant export: A's files have A's rows, B's only their headers.
+    for file in ["income", "expenses", "mileage", "quickbooks"] {
+        let url = format!("/api/costs/accountant/{file}?year=2025");
+        let mine = a.get(&url).await;
+        assert_eq!(mine.status, StatusCode::OK, "{file}: {}", mine.text);
+        assert!(mine.text.lines().count() > 1, "{file}: {}", mine.text);
+        let theirs = b.get(&url).await;
+        assert_eq!(theirs.status, StatusCode::OK, "{file}: {}", theirs.text);
+        assert_eq!(
+            theirs.text.lines().count(),
+            1,
+            "B's {file} export shows A's rows: {}",
+            theirs.text
+        );
+    }
 
     let export = b.get("/api/settings/export").await.body;
     for table in [

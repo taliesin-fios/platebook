@@ -142,7 +142,7 @@ struct CostRow {
     sessions: i64,
 }
 
-fn year_param(q: &HashMap<String, String>, default: i32) -> Result<i32, AppError> {
+pub fn year_param(q: &HashMap<String, String>, default: i32) -> Result<i32, AppError> {
     match q.get("year") {
         None => Ok(default),
         Some(y) => y
@@ -153,32 +153,91 @@ fn year_param(q: &HashMap<String, String>, default: i32) -> Result<i32, AppError
     }
 }
 
-/// Paid invoices of `year` by month, in time zone `tz`: the cash-basis
+/// A run of whole months of one year, in the account's time zone: the P&L's
+/// year, or the months an accountant export covers. Bound as SQL parameters
+/// $2 to $5 by [`Period::bind`] (start year, start month, end year, end month;
+/// the end is the first month after the period).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Period {
+    pub year: i32,
+    /// 1–12, at most `to_month`.
+    pub from_month: i32,
+    /// 1–12.
+    pub to_month: i32,
+}
+
+impl Period {
+    pub fn year(year: i32) -> Self {
+        Period {
+            year,
+            from_month: 1,
+            to_month: 12,
+        }
+    }
+
+    /// The first month after the period, as (year, month).
+    fn end(&self) -> (i32, i32) {
+        if self.to_month == 12 {
+            (self.year + 1, 1)
+        } else {
+            (self.year, self.to_month + 1)
+        }
+    }
+
+    /// Binds $2 to $5 of [`PAID_IN_PERIOD`] / [`SESSION_IN_PERIOD`].
+    pub fn bind<'q, O>(
+        &self,
+        q: sqlx::query::QueryAs<'q, sqlx::Postgres, O, sqlx::postgres::PgArguments>,
+    ) -> sqlx::query::QueryAs<'q, sqlx::Postgres, O, sqlx::postgres::PgArguments> {
+        let (end_year, end_month) = self.end();
+        q.bind(self.year)
+            .bind(self.from_month)
+            .bind(end_year)
+            .bind(end_month)
+    }
+}
+
+/// The invoices whose payment counts as revenue (cash basis) in a period:
+/// paid, not deleted, `paid_at` within the period in time zone $6. `$1` is
+/// the account, $2–$5 the period ([`Period::bind`]). Alias the table `i`.
+/// The one place that says which payments count; the P&L and the accountant
+/// export both use it, so their totals agree.
+pub const PAID_IN_PERIOD: &str = "i.account_id = $1 AND i.status = 'paid' AND i.deleted_at IS NULL
+           AND i.paid_at >= make_timestamptz($2, $3, 1, 0, 0, 0, $6)
+           AND i.paid_at < make_timestamptz($4, $5, 1, 0, 0, 0, $6)";
+
+/// The sessions whose ingredient costs and miles count in a period: not
+/// cancelled, dated within the period and on or before today ($6, the
+/// account's date). `$1` is the account, $2–$5 the period. Alias the table `s`.
+pub const SESSION_IN_PERIOD: &str = "s.account_id = $1 AND s.status != 'Cancelled'
+           AND s.session_date <= $6
+           AND s.session_date >= make_date($2, $3, 1)
+           AND s.session_date < make_date($4, $5, 1)";
+
+/// Paid invoices of `period` by month, in time zone `tz`: the cash-basis
 /// revenue (subtotal), sales tax, materials of invoices without a session and
-/// count. The one place that says what counts as revenue.
+/// count.
 async fn revenue_rows(
     conn: &mut PgConnection,
     account_id: i64,
     tz: &str,
-    year: i32,
+    period: Period,
 ) -> Result<Vec<RevenueRow>, sqlx::Error> {
-    sqlx::query_as::<_, RevenueRow>(
-        "SELECT EXTRACT(MONTH FROM paid_at AT TIME ZONE $2)::int AS month,
-                COALESCE(SUM(subtotal), 0)   AS revenue,
-                COALESCE(SUM(tax_amount), 0) AS sales_tax,
-                COALESCE(SUM(materials_cost) FILTER (WHERE session_id IS NULL), 0) AS materials,
-                COUNT(*)                     AS invoices_paid
-         FROM invoices
-         WHERE account_id = $1 AND status = 'paid' AND deleted_at IS NULL
-           AND paid_at >= make_timestamptz($3, 1, 1, 0, 0, 0, $2)
-           AND paid_at < make_timestamptz($3 + 1, 1, 1, 0, 0, 0, $2)
-         GROUP BY 1",
-    )
-    .bind(account_id)
-    .bind(tz)
-    .bind(year)
-    .fetch_all(conn)
-    .await
+    let sql = format!(
+        "SELECT EXTRACT(MONTH FROM i.paid_at AT TIME ZONE $6)::int AS month,
+                COALESCE(SUM(i.subtotal), 0)   AS revenue,
+                COALESCE(SUM(i.tax_amount), 0) AS sales_tax,
+                COALESCE(SUM(i.materials_cost) FILTER (WHERE i.session_id IS NULL), 0) AS materials,
+                COUNT(*)                       AS invoices_paid
+         FROM invoices i
+         WHERE {PAID_IN_PERIOD}
+         GROUP BY 1"
+    );
+    period
+        .bind(sqlx::query_as::<_, RevenueRow>(&sql).bind(account_id))
+        .bind(tz)
+        .fetch_all(conn)
+        .await
 }
 
 /// The year's revenue as Profit & Loss counts it (`totals.revenue`): the
@@ -190,7 +249,7 @@ pub async fn year_revenue(
     tz: &str,
     year: i32,
 ) -> Result<Decimal, sqlx::Error> {
-    let rows = revenue_rows(conn, account_id, tz, year).await?;
+    let rows = revenue_rows(conn, account_id, tz, Period::year(year)).await?;
     Ok(rows.iter().map(|r| r.revenue).sum())
 }
 
@@ -199,23 +258,21 @@ async fn build(t: &mut Tenant, q: &HashMap<String, String>) -> DbResult<PnlRepor
     let clock = accounts::local_clock(&mut t.tx, id).await?;
     let year = year_param(q, clock.today.year())?;
 
-    let revenue = revenue_rows(&mut t.tx, id, &clock.tz, year).await?;
-    let costs = sqlx::query_as::<_, CostRow>(
-        "SELECT EXTRACT(MONTH FROM session_date)::int AS month,
-                COALESCE(SUM(ingredient_cost), 0)     AS ingredient_costs,
-                COUNT(*)                              AS sessions
-         FROM sessions
-         WHERE account_id = $1 AND status != 'Cancelled'
-           AND session_date <= $2
-           AND session_date >= make_date($3, 1, 1)
-           AND session_date < make_date($3 + 1, 1, 1)
-         GROUP BY 1",
-    )
-    .bind(id)
-    .bind(clock.today)
-    .bind(year)
-    .fetch_all(&mut *t.tx)
-    .await?;
+    let period = Period::year(year);
+    let revenue = revenue_rows(&mut t.tx, id, &clock.tz, period).await?;
+    let costs_sql = format!(
+        "SELECT EXTRACT(MONTH FROM s.session_date)::int AS month,
+                COALESCE(SUM(s.ingredient_cost), 0)     AS ingredient_costs,
+                COUNT(*)                                AS sessions
+         FROM sessions s
+         WHERE {SESSION_IN_PERIOD}
+         GROUP BY 1"
+    );
+    let costs = period
+        .bind(sqlx::query_as::<_, CostRow>(&costs_sql).bind(id))
+        .bind(clock.today)
+        .fetch_all(&mut *t.tx)
+        .await?;
     let deposits_received: Decimal = sqlx::query_scalar(
         "SELECT COALESCE(SUM(booking_fee_amount), 0)
          FROM client_intakes
@@ -231,21 +288,17 @@ async fn build(t: &mut Tenant, q: &HashMap<String, String>) -> DbResult<PnlRepor
     .await?;
 
     // Same sessions as the costs above.
-    let mileage = sqlx::query_as::<_, MileageRow>(
-        "SELECT EXTRACT(MONTH FROM session_date)::int AS month,
-                miles_driven AS miles
-         FROM sessions
-         WHERE account_id = $1 AND status != 'Cancelled'
-           AND session_date <= $2
-           AND session_date >= make_date($3, 1, 1)
-           AND session_date < make_date($3 + 1, 1, 1)
-           AND miles_driven IS NOT NULL",
-    )
-    .bind(id)
-    .bind(clock.today)
-    .bind(year)
-    .fetch_all(&mut *t.tx)
-    .await?;
+    let mileage_sql = format!(
+        "SELECT EXTRACT(MONTH FROM s.session_date)::int AS month,
+                s.miles_driven AS miles
+         FROM sessions s
+         WHERE {SESSION_IN_PERIOD} AND s.miles_driven IS NOT NULL"
+    );
+    let mileage = period
+        .bind(sqlx::query_as::<_, MileageRow>(&mileage_sql).bind(id))
+        .bind(clock.today)
+        .fetch_all(&mut *t.tx)
+        .await?;
     let year_mileage_rate = accounts::get_settings(&mut t.tx, id)
         .await?
         .mileage_rate_for(year);

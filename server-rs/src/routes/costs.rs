@@ -8,6 +8,7 @@
 //! GET /api/costs/sessions    — recent sessions with cost fields + invoice status
 //! GET /api/costs/by-client   — per-client averages
 //! GET /api/costs/export-csv  — CSV of all non-cancelled sessions (10 / 15 min per account)
+//! GET /api/costs/accountant/… — the accountant export (`accountant.rs`)
 //!
 //! "Today" is the UTC date, as SQLite's `date('now')` was.
 
@@ -37,6 +38,7 @@ pub fn router() -> Router<AppState> {
         .route("/by-client", get(by_client))
         .route("/export-csv", get(export_csv))
         .merge(super::pnl::router())
+        .merge(super::accountant::router())
 }
 
 /// UTC "today", like SQLite `date('now')`.
