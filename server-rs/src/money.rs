@@ -78,6 +78,14 @@ pub fn pct_of_money(amount: Decimal, pct: Decimal) -> Decimal {
     from_cents(decimal_to_i64(js_round(cents)))
 }
 
+/// `quantity × rate`, rounded to cents once, at the end: unlike
+/// [`multiply_money`], the rate keeps all its decimal places (a mileage rate
+/// like $0.655 a mile must not become $0.66 before it's multiplied).
+pub fn quantity_times_rate(quantity: Decimal, rate: Decimal) -> Decimal {
+    let cents = mul(mul(quantity, rate), HUNDRED);
+    from_cents(decimal_to_i64(js_round(cents)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -131,5 +139,18 @@ mod tests {
         assert_eq!(multiply_money(d("10.00"), d("0.333")), d("3.33"));
         assert_eq!(pct_of_money(d("100.00"), d("8.25")), d("8.25"));
         assert_eq!(pct_of_money(d("33.33"), d("7.5")), d("2.50"));
+    }
+
+    #[test]
+    fn quantity_times_rate_keeps_the_rate_exact() {
+        // 42.5 mi at 65.5¢ = $27.8375 → $27.84 (multiply_money would use 66¢: $28.05).
+        assert_eq!(quantity_times_rate(d("42.5"), d("0.655")), d("27.84"));
+        assert_eq!(quantity_times_rate(d("10"), d("0.725")), d("7.25"));
+        // Half a cent rounds up, like Math.round.
+        assert_eq!(quantity_times_rate(d("0.5"), d("0.01")), d("0.01"));
+        assert_eq!(quantity_times_rate(d("0.4"), d("0.01")), d("0.00"));
+        assert_eq!(quantity_times_rate(d("0"), d("0.70")), d("0"));
+        let huge = d("1e20");
+        assert_eq!(quantity_times_rate(huge, huge), from_cents(i64::MAX));
     }
 }

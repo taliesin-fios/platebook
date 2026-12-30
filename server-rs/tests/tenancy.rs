@@ -509,6 +509,52 @@ async fn lists_and_aggregates_only_show_own_rows(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
+async fn mileage_rate_and_miles_stay_in_their_own_account(pool: PgPool) {
+    let (a, b, i) = two_chefs(&pool).await;
+    // A records miles with no rate set; then B sets a rate.
+    let url = format!("/api/sessions/{}", i.session);
+    let s = a
+        .put(
+            &url,
+            json!({ "session_date": "2025-06-10", "miles_driven": 30 }),
+        )
+        .await;
+    assert_eq!(s.status, StatusCode::OK, "{}", s.body);
+    assert_eq!(s.body["mileage_rate"], Value::Null);
+    let set = b.put("/api/settings", json!({ "mileage_rate": 0.5 })).await;
+    assert_eq!(set.status, StatusCode::OK, "{}", set.body);
+
+    // B's rate didn't price A's session, and A's settings are untouched.
+    let mine = a.get(&url).await.body;
+    assert_eq!(
+        mine["mileage_rate"],
+        Value::Null,
+        "B's rate priced A's session"
+    );
+    assert_eq!(
+        a.get("/api/settings").await.body["mileage_rate"],
+        Value::Null
+    );
+    let pnl = a.get("/api/costs/pnl?year=2025").await.body;
+    assert_eq!(pnl["totals"]["miles_without_rate"], 30.0, "{pnl}");
+    assert_eq!(pnl["mileage_rate"], Value::Null);
+
+    // B can't set miles on A's session, and sees none of A's miles.
+    let theirs = b.put(&url, json!({ "miles_driven": 999 })).await;
+    assert_eq!(theirs.status, StatusCode::NOT_FOUND);
+    assert_eq!(a.get(&url).await.body["miles_driven"], 30.0);
+    let pnl = b.get("/api/costs/pnl?year=2025").await.body;
+    assert_eq!(pnl["totals"]["miles"], 0.0, "B sees A's miles");
+    assert_eq!(pnl["totals"]["miles_without_rate"], 0.0);
+    assert_eq!(pnl["mileage_rate"], 0.5);
+    let csv = b.get("/api/costs/pnl/export-csv?year=2025").await.text;
+    assert!(
+        !csv.contains("no mileage rate"),
+        "B's CSV shows A's miles: {csv}"
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
 async fn per_account_uniqueness_and_numbering(pool: PgPool) {
     let (a, b, _) = two_chefs(&pool).await;
     assert_eq!(

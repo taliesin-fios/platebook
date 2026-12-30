@@ -8,4 +8,9 @@ export type PnlReport = { year: number, months: Array<PnlMonth>, totals: PnlMont
 /**
  * Booking deposits received in the year. Not in the totals.
  */
-deposits_received: number, };
+deposits_received: number, 
+/**
+ * The account's current mileage rate in dollars per mile (`null` = not
+ * set), for the prompt when some miles have no rate.
+ */
+mileage_rate: number | null, };

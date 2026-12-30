@@ -12,6 +12,7 @@ import { apiCall, errorMessage } from '../hooks/useApi';
 import { SettingsContext, useAuth } from '../App';
 import { SERVICE_TYPES, APP_AUTHOR, APP_NAME, APP_REPO_URL, APP_TAGLINE, APP_VERSION, bookingUrl, dollarsToCents, centsToDollars, TIMEZONE_OPTIONS, browserTimeZone } from '../constants';
 import type { Settings as SettingsData } from '../types';
+import { mileageRateError, optionalNumber } from '../utils/mileage';
 
 const Label = ({ children, htmlFor }: { children: ReactNode; htmlFor?: string }) => (
   <label htmlFor={htmlFor} className="block text-sm font-medium text-gray-700 mb-1.5">{children}</label>
@@ -49,11 +50,18 @@ export default function Settings() {
 
   const handleSave = async () => {
     if (!settings) return;
+    const rateText = settings.mileage_rate === null ? '' : String(settings.mileage_rate);
+    const rateProblem = mileageRateError(rateText);
+    if (rateProblem) { show(rateProblem, 'error'); return; }
     setSaving(true);
     try {
       // cake_pricing is saved by the cake calculator; sending a stale copy back would undo it.
       const { slug: _slug, account_email: _email, ai_configured: _ai, cake_pricing: _cake, ...fields } = settings;
-      const saved = await apiCall<SettingsData>('/api/settings', 'PUT', { ...fields, deposit_cents: dollarsToCents(deposit) });
+      const saved = await apiCall<SettingsData>('/api/settings', 'PUT', {
+        ...fields,
+        deposit_cents: dollarsToCents(deposit),
+        mileage_rate: optionalNumber(rateText),
+      });
       setSettings(saved);
       show('Settings saved', 'success');
       refreshSettings?.(); // Refresh global context so Dashboard header updates immediately
@@ -308,6 +316,35 @@ export default function Settings() {
                 onChange={e => set('invoice_prefix', e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} placeholder="INV" />
               <p className="text-xs text-gray-400 mt-1">Invoices are numbered {settings.invoice_prefix || 'INV'}-{new Date().getFullYear()}-0001, 0002…</p>
             </div>
+          </div>
+        </div>
+
+        {/* Mileage */}
+        <div className="card" id="mileage">
+          <SectionHeader>Mileage</SectionHeader>
+          <div>
+            <Label htmlFor="settings-mileage-rate">Mileage rate ($ per mile)</Label>
+            <div className="relative">
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">$</span>
+              <input id="settings-mileage-rate"
+                type="number"
+                inputMode="decimal"
+                min="0"
+                max="10"
+                step="0.001"
+                placeholder="Not set"
+                aria-describedby="settings-mileage-rate-help"
+                value={settings.mileage_rate ?? ''}
+                onChange={e => set('mileage_rate', e.target.value === '' ? null : e.target.value)}
+                className="pl-7"
+              />
+            </div>
+            <p id="settings-mileage-rate-help" className="text-xs text-gray-500 mt-1">
+              Profit &amp; Loss counts the miles you enter on each session at this rate. Use the rate your
+              tax adviser gives you, or the IRS standard mileage rate for the year. When the rate changes
+              for a new year, update it here: sessions already counted keep the rate they had, so past
+              months don&apos;t change. Sessions with miles but no rate yet get this one.
+            </p>
           </div>
         </div>
 

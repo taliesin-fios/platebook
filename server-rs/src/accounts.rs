@@ -244,6 +244,10 @@ pub struct Settings {
     /// validated by PUT /api/settings, see `routes::settings::cake_pricing`.
     #[ts(type = "Record<string, unknown> | null")]
     pub cake_pricing: Option<serde_json::Value>,
+    /// Dollars per mile for Profit & Loss (NULL = not set; there is no
+    /// default). See `routes::settings::mileage_rate`.
+    #[ts(type = "number | null")]
+    pub mileage_rate: Option<Decimal>,
 }
 
 /// Port of `getSettings(db, accountId)`: always returns a value (all fields
@@ -259,7 +263,7 @@ pub async fn get_settings(
                   default_session_window, default_serving_size, default_service_fee, logo_base64,
                   invoice_prefix, deposit_cents, cancellation_hours, payment_methods, booking_terms,
                   response_time_text, service_types, updated_at,
-                  remind_client, remind_chef, timezone, cake_pricing
+                  remind_client, remind_chef, timezone, cake_pricing, mileage_rate
            FROM settings WHERE account_id = $1"#,
         account_id
     )

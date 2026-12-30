@@ -53,6 +53,7 @@
         "remind_chef": 0,
         "timezone": null,
         "cake_pricing": null,
+        "mileage_rate": null,
         "service_types": [
           "Meal prep",
           "Dinner party"
@@ -196,6 +197,8 @@
             "client_reminder_sent_at": null,
             "chef_reminder_sent_at": null,
             "pdf_email_failed_at": null,
+            "miles_driven": null,
+            "mileage_rate": null,
             "account_id": 1,
             "dish_count": 1
           },
@@ -219,6 +222,8 @@
             "client_reminder_sent_at": null,
             "chef_reminder_sent_at": null,
             "pdf_email_failed_at": null,
+            "miles_driven": null,
+            "mileage_rate": null,
             "account_id": 1,
             "dish_count": 1
           }
@@ -983,6 +988,8 @@
           "client_reminder_sent_at": null,
           "chef_reminder_sent_at": null,
           "pdf_email_failed_at": null,
+          "miles_driven": null,
+          "mileage_rate": null,
           "account_id": 1,
           "client_name": "Alpha Kitchen Client",
           "client_email": "jo@example.com",
@@ -1011,6 +1018,8 @@
           "client_reminder_sent_at": null,
           "chef_reminder_sent_at": null,
           "pdf_email_failed_at": null,
+          "miles_driven": null,
+          "mileage_rate": null,
           "account_id": 1,
           "client_name": "Alpha Kitchen Client",
           "client_email": "jo@example.com",
@@ -1040,6 +1049,8 @@
         "client_reminder_sent_at": null,
         "chef_reminder_sent_at": null,
         "pdf_email_failed_at": null,
+        "miles_driven": null,
+        "mileage_rate": null,
         "account_id": 1,
         "client_name": "Alpha Kitchen Client",
         "client_email": "jo@example.com",
@@ -1336,6 +1347,7 @@
           "remind_chef": 0,
           "timezone": null,
           "cake_pricing": null,
+          "mileage_rate": null,
           "service_types": "[\"Meal prep\",\"Dinner party\"]",
           "updated_at": "2026-10-16 19:09:37"
         },
@@ -3267,6 +3279,8 @@
             "client_reminder_sent_at": null,
             "chef_reminder_sent_at": null,
             "pdf_email_failed_at": null,
+            "miles_driven": null,
+            "mileage_rate": null,
             "account_id": 1
           },
           {
@@ -3289,6 +3303,8 @@
             "client_reminder_sent_at": null,
             "chef_reminder_sent_at": null,
             "pdf_email_failed_at": null,
+            "miles_driven": null,
+            "mileage_rate": null,
             "account_id": 1
           }
         ],
@@ -3576,6 +3592,7 @@
         "remind_chef": 0,
         "timezone": null,
         "cake_pricing": null,
+        "mileage_rate": null,
         "service_types": [
           "Meal prep",
           "Dinner party"
@@ -3679,6 +3696,8 @@
             "client_reminder_sent_at": null,
             "chef_reminder_sent_at": null,
             "pdf_email_failed_at": null,
+            "miles_driven": null,
+            "mileage_rate": null,
             "account_id": 2,
             "dish_count": 1
           }
@@ -3773,6 +3792,8 @@
           "client_reminder_sent_at": null,
           "chef_reminder_sent_at": null,
           "pdf_email_failed_at": null,
+          "miles_driven": null,
+          "mileage_rate": null,
           "account_id": 2,
           "client_name": "Beta Bistro Client",
           "client_email": "jo@example.com",
@@ -3802,6 +3823,8 @@
         "client_reminder_sent_at": null,
         "chef_reminder_sent_at": null,
         "pdf_email_failed_at": null,
+        "miles_driven": null,
+        "mileage_rate": null,
         "account_id": 2,
         "client_name": "Beta Bistro Client",
         "client_email": "jo@example.com",
@@ -3938,6 +3961,7 @@
           "remind_chef": 0,
           "timezone": null,
           "cake_pricing": null,
+          "mileage_rate": null,
           "service_types": "[\"Meal prep\",\"Dinner party\"]",
           "updated_at": "2026-10-16 19:09:37"
         },
@@ -4037,6 +4061,8 @@
             "client_reminder_sent_at": null,
             "chef_reminder_sent_at": null,
             "pdf_email_failed_at": null,
+            "miles_driven": null,
+            "mileage_rate": null,
             "account_id": 2
           }
         ],

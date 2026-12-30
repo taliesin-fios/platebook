@@ -1824,7 +1824,7 @@ async fn pnl_is_cash_basis_by_month(pool: PgPool) {
     assert_eq!(lines.len(), 15, "{}", csv.text);
     assert_eq!(
         lines[3],
-        "\"March 2024\",\"300\",\"40\",\"260\",\"30\",\"1\",\"1\""
+        "\"March 2024\",\"300\",\"40\",\"260\",\"30\",\"1\",\"1\",\"0\",\"0\",\"260\""
     );
     assert!(lines[13].starts_with("\"Total 2024\",\"300\",\"50\",\"250\""));
 }
@@ -1889,7 +1889,7 @@ async fn pnl_subtracts_materials_of_paid_invoices_without_a_session(pool: PgPool
     let csv = c.get("/api/costs/pnl/export-csv?year=2024").await.text;
     assert_eq!(
         csv.lines().nth(3).unwrap(),
-        "\"March 2024\",\"900\",\"115.25\",\"784.75\",\"0\",\"3\",\"1\""
+        "\"March 2024\",\"900\",\"115.25\",\"784.75\",\"0\",\"3\",\"1\",\"0\",\"0\",\"784.75\""
     );
 
     // The cost can be corrected after payment; the amounts still can't.
@@ -2023,6 +2023,268 @@ async fn pnl_months_and_years_follow_the_account_time_zone(pool: PgPool) {
     let r2023 = c.get("/api/costs/pnl?year=2023").await.body;
     assert_eq!(r2023["months"][11]["revenue"], 100.0);
     assert_eq!(r2023["deposits_received"], 1000.0);
+}
+
+/// Creates a session for `client` on `date` with the given body fields and
+/// returns it.
+async fn mileage_session(c: &Chef, client: i64, date: &str, extra: Value) -> Value {
+    let mut body = json!({ "client_id": client, "session_date": date, "status": "Completed" });
+    for (k, v) in extra.as_object().unwrap() {
+        body[k] = v.clone();
+    }
+    let r = c.post("/api/sessions", body).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    r.body
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn session_miles_are_validated_and_kept(pool: PgPool) {
+    let c = chef(&pool, "Road Kitchen").await;
+    let cid = c.post("/api/clients", json!({ "name": "Mo" })).await.body["id"]
+        .as_i64()
+        .unwrap();
+    for bad in [
+        json!(-1),
+        json!(10_000.5),
+        json!("about 12"),
+        json!("1e3"),
+        json!([3]),
+        json!(true),
+    ] {
+        let r = c
+            .post(
+                "/api/sessions",
+                json!({ "client_id": cid, "miles_driven": bad }),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{bad}: {}", r.body);
+        assert_eq!(r.body["code"], "VALIDATION_ERROR");
+    }
+    let s = mileage_session(&c, cid, "2024-05-01", json!({ "miles_driven": "12.34" })).await;
+    assert_eq!(s["miles_driven"], 12.3, "a tenth of a mile");
+    assert_eq!(s["mileage_rate"], Value::Null, "no rate set");
+    let none = mileage_session(&c, cid, "2024-05-02", json!({})).await;
+    assert_eq!(none["miles_driven"], Value::Null);
+    let url = format!("/api/sessions/{}", s["id"]);
+
+    // Saves that don't mention miles keep them; bad values are refused.
+    let kept = c
+        .put(&url, json!({ "chef_notes": "gate code 12" }))
+        .await
+        .body;
+    assert_eq!(kept["miles_driven"], 12.3);
+    let bad = c.put(&url, json!({ "miles_driven": -3 })).await;
+    assert_eq!(bad.status, StatusCode::BAD_REQUEST);
+    let zero = c.put(&url, json!({ "miles_driven": 0 })).await.body;
+    assert_eq!(zero["miles_driven"], 0.0);
+    let cleared = c.put(&url, json!({ "miles_driven": "" })).await.body;
+    assert_eq!(cleared["miles_driven"], Value::Null);
+    assert_eq!(c.get(&url).await.body["miles_driven"], Value::Null);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn mileage_rate_setting_is_optional_and_validated(pool: PgPool) {
+    let c = chef(&pool, "Road Kitchen").await;
+    // No default: a new account has none.
+    assert_eq!(
+        c.get("/api/settings").await.body["mileage_rate"],
+        Value::Null
+    );
+    for bad in [json!(-0.01), json!(10.01), json!("70 cents"), json!({})] {
+        let r = c.put("/api/settings", json!({ "mileage_rate": bad })).await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{bad}: {}", r.body);
+    }
+    let r = c
+        .put("/api/settings", json!({ "mileage_rate": "0.655" }))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.body["mileage_rate"], 0.655);
+    let r = c
+        .put("/api/settings", json!({ "mileage_rate": 0.70049 }))
+        .await;
+    assert_eq!(r.body["mileage_rate"], 0.7, "a tenth of a cent");
+    // Other saves leave it alone; null or blank clears it.
+    let r = c.put("/api/settings", json!({ "chef_name": "Ro" })).await;
+    assert_eq!(r.body["mileage_rate"], 0.7);
+    let r = c.put("/api/settings", json!({ "mileage_rate": "" })).await;
+    assert_eq!(r.body["mileage_rate"], Value::Null);
+    // The public booking page never shows it.
+    let slug = r.body["slug"].as_str().unwrap().to_string();
+    c.put("/api/settings", json!({ "mileage_rate": 0.5 })).await;
+    let public = c.get(&format!("/api/public/{slug}/settings")).await.body;
+    assert!(public.get("mileage_rate").is_none(), "{public}");
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn pnl_counts_mileage_at_each_sessions_saved_rate(pool: PgPool) {
+    let c = chef(&pool, "Road Kitchen").await;
+    let cid = c.post("/api/clients", json!({ "name": "Mo" })).await.body["id"]
+        .as_i64()
+        .unwrap();
+    c.put("/api/settings", json!({ "mileage_rate": 0.655 }))
+        .await;
+    // Month boundaries: by session date. Cancelled sessions and other years don't count.
+    let march = mileage_session(
+        &c,
+        cid,
+        "2024-03-31",
+        json!({ "miles_driven": 42.5, "ingredient_cost": 20 }),
+    )
+    .await;
+    assert_eq!(march["mileage_rate"], 0.655, "rate saved with the miles");
+    mileage_session(&c, cid, "2024-04-01", json!({ "miles_driven": 10 })).await;
+    let cancelled = mileage_session(&c, cid, "2024-03-15", json!({ "miles_driven": 100 })).await;
+    c.put(
+        &format!("/api/sessions/{}", cancelled["id"]),
+        json!({ "status": "Cancelled" }),
+    )
+    .await;
+    mileage_session(&c, cid, "2023-12-31", json!({ "miles_driven": 50 })).await;
+    mileage_session(&c, cid, "2024-01-01", json!({})).await;
+
+    // A new year's rate: new miles get it; sessions already priced keep theirs.
+    c.put("/api/settings", json!({ "mileage_rate": 0.70 }))
+        .await;
+    let april2 = mileage_session(&c, cid, "2024-04-02", json!({ "miles_driven": 10 })).await;
+    assert_eq!(april2["mileage_rate"], 0.7);
+    let march_url = format!("/api/sessions/{}", march["id"]);
+    // Correcting the miles keeps the rate the session was priced at.
+    let fixed = c.put(&march_url, json!({ "miles_driven": 40 })).await.body;
+    assert_eq!(fixed["miles_driven"], 40.0);
+    assert_eq!(fixed["mileage_rate"], 0.655);
+    // Rounded to cents per session: two half-cent trips are 2¢, not 1¢.
+    c.put("/api/settings", json!({ "mileage_rate": 0.01 }))
+        .await;
+    for _ in 0..2 {
+        mileage_session(&c, cid, "2024-05-05", json!({ "miles_driven": 0.5 })).await;
+    }
+
+    let r = c.get("/api/costs/pnl?year=2024").await.body;
+    let mar = &r["months"][2];
+    assert_eq!(mar["miles"], 40.0, "{mar}");
+    assert_eq!(mar["mileage"], 26.2, "40 mi at $0.655");
+    assert_eq!(mar["net"], -20.0, "net is still before mileage");
+    assert_eq!(mar["net_after_mileage"], -46.2);
+    assert_eq!(mar["miles_without_rate"], 0.0);
+    let apr = &r["months"][3];
+    assert_eq!(apr["miles"], 20.0, "{apr}");
+    assert_eq!(apr["mileage"], 13.55, "10 at $0.655 + 10 at $0.70");
+    let may = &r["months"][4];
+    assert_eq!(may["miles"], 1.0);
+    assert_eq!(may["mileage"], 0.02);
+    assert_eq!(r["months"][0]["miles"], 0.0, "2023's trip isn't in January");
+    assert_eq!(r["totals"]["miles"], 61.0);
+    assert_eq!(r["totals"]["mileage"], 39.77);
+    assert_eq!(r["totals"]["net"], -20.0);
+    assert_eq!(r["totals"]["net_after_mileage"], -59.77);
+    assert_eq!(r["totals"]["miles_without_rate"], 0.0);
+    assert_eq!(r["mileage_rate"], 0.01);
+    let r2023 = c.get("/api/costs/pnl?year=2023").await.body;
+    assert_eq!(r2023["months"][11]["miles"], 50.0);
+    assert_eq!(r2023["months"][11]["mileage"], 32.75, "50 at $0.655");
+
+    let csv = c.get("/api/costs/pnl/export-csv?year=2024").await.text;
+    let lines: Vec<&str> = csv.lines().collect();
+    assert_eq!(
+        lines[0],
+        "Month,Revenue,Ingredient Costs,Net,Sales Tax Collected,Invoices Paid,Sessions,Miles,Mileage,Net After Mileage"
+    );
+    assert_eq!(
+        lines[3],
+        "\"March 2024\",\"0\",\"20\",\"-20\",\"0\",\"0\",\"1\",\"40\",\"26.2\",\"-46.2\""
+    );
+    assert!(
+        lines[13].ends_with(",\"61\",\"39.77\",\"-59.77\""),
+        "{}",
+        lines[13]
+    );
+    assert_eq!(lines.len(), 15, "no unpriced-miles line: {csv}");
+
+    // A copy or a repeat brings the miles, at the account's current rate.
+    let copy = c
+        .post(&format!("{march_url}/clone"), json!({ "days_offset": 7 }))
+        .await
+        .body;
+    assert_eq!(copy["miles_driven"], 40.0, "{copy}");
+    assert_eq!(copy["mileage_rate"], 0.01);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn pnl_miles_without_a_rate_count_at_zero_until_one_is_set(pool: PgPool) {
+    let c = chef(&pool, "Road Kitchen").await;
+    let cid = c.post("/api/clients", json!({ "name": "Mo" })).await.body["id"]
+        .as_i64()
+        .unwrap();
+    let s = mileage_session(&c, cid, "2024-05-10", json!({ "miles_driven": 30 })).await;
+    assert_eq!(s["mileage_rate"], Value::Null);
+    let r = c.get("/api/costs/pnl?year=2024").await.body;
+    assert_eq!(r["mileage_rate"], Value::Null);
+    let may = &r["months"][4];
+    assert_eq!(may["miles"], 30.0, "{may}");
+    assert_eq!(may["mileage"], 0.0);
+    assert_eq!(may["miles_without_rate"], 30.0);
+    assert_eq!(r["totals"]["miles_without_rate"], 30.0);
+    let csv = c.get("/api/costs/pnl/export-csv?year=2024").await.text;
+    let lines: Vec<&str> = csv.lines().collect();
+    assert_eq!(lines.len(), 16, "{csv}");
+    assert_eq!(
+        lines[15],
+        "\"Miles with no mileage rate (counted at $0)\",\"30\""
+    );
+
+    // Setting a rate prices the sessions that were waiting for one.
+    c.put("/api/settings", json!({ "mileage_rate": 0.5 })).await;
+    let url = format!("/api/sessions/{}", s["id"]);
+    assert_eq!(c.get(&url).await.body["mileage_rate"], 0.5);
+    let r = c.get("/api/costs/pnl?year=2024").await.body;
+    assert_eq!(r["months"][4]["mileage"], 15.0);
+    assert_eq!(r["totals"]["miles_without_rate"], 0.0);
+
+    // Clearing the rate leaves priced sessions alone; new miles wait again.
+    c.put("/api/settings", json!({ "mileage_rate": null }))
+        .await;
+    assert_eq!(c.get(&url).await.body["mileage_rate"], 0.5);
+    mileage_session(&c, cid, "2024-05-11", json!({ "miles_driven": 4 })).await;
+    let r = c.get("/api/costs/pnl?year=2024").await.body;
+    assert_eq!(r["months"][4]["miles"], 34.0);
+    assert_eq!(r["months"][4]["mileage"], 15.0);
+    assert_eq!(r["months"][4]["miles_without_rate"], 4.0);
+    // Clearing a session's miles clears its rate too.
+    let cleared = c.put(&url, json!({ "miles_driven": null })).await.body;
+    assert_eq!(cleared["mileage_rate"], Value::Null);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn pnl_mileage_counts_sessions_up_to_today_in_the_account_time_zone(pool: PgPool) {
+    // UTC+14: its date is ahead of the server's UTC date for most of the day.
+    let c = chef(&pool, "Island Kitchen").await;
+    c.put(
+        "/api/settings",
+        json!({ "timezone": "Pacific/Kiritimati", "mileage_rate": 1 }),
+    )
+    .await;
+    let cid = c.post("/api/clients", json!({ "name": "Ki" })).await.body["id"]
+        .as_i64()
+        .unwrap();
+    let (today, tomorrow): (chrono::NaiveDate, chrono::NaiveDate) = sqlx::query_as(
+        "SELECT (now() AT TIME ZONE 'Pacific/Kiritimati')::date,
+                (now() AT TIME ZONE 'Pacific/Kiritimati')::date + 1",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let fmt = |d: chrono::NaiveDate| d.format("%Y-%m-%d").to_string();
+    mileage_session(&c, cid, &fmt(today), json!({ "miles_driven": 7 })).await;
+    mileage_session(&c, cid, &fmt(tomorrow), json!({ "miles_driven": 100 })).await;
+    let r = c
+        .get(&format!("/api/costs/pnl?year={}", today.format("%Y")))
+        .await
+        .body;
+    assert_eq!(
+        r["totals"]["miles"], 7.0,
+        "today counts, tomorrow doesn't: {r}"
+    );
+    assert_eq!(r["totals"]["mileage"], 7.0);
 }
 
 /// The seeded starter library's id for `name`, after seeding this account.

@@ -17,4 +17,14 @@ repeat_of: number | null, client_reminder_sent_at: string | null, chef_reminder_
 /**
  * Last failed meal-plan email; cleared by a successful one.
  */
-pdf_email_failed_at: string | null, };
+pdf_email_failed_at: string | null, 
+/**
+ * Round-trip miles driven for the session (NULL = not recorded).
+ */
+miles_driven: number | null, 
+/**
+ * Dollars per mile this session's miles are counted at in Profit & Loss:
+ * the account's rate when the session was first priced. NULL while it
+ * has no miles or the account had no rate (counted at $0).
+ */
+mileage_rate: number | null, };

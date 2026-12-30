@@ -20,4 +20,9 @@ timezone: string | null,
  * The cake pricing calculator's saved defaults (NULL = never saved);
  * validated by PUT /api/settings, see `routes::settings::cake_pricing`.
  */
-cake_pricing: Record<string, unknown> | null, };
+cake_pricing: Record<string, unknown> | null, 
+/**
+ * Dollars per mile for Profit & Loss (NULL = not set; there is no
+ * default). See `routes::settings::mileage_rate`.
+ */
+mileage_rate: number | null, };

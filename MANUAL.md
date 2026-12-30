@@ -345,6 +345,7 @@ Each session card shows: client name, date, time, status badge, dish count, serv
 
 #### Tab 4: Costing
 - Service fee, ingredient cost, gross margin, margin %
+- Miles driven (round trip), with what they count for in Profit & Loss at the session's mileage rate
 - Click any value to edit it inline
 - Margin color: green (≥60%), amber (≥40%), red (<40%)
 
@@ -406,6 +407,8 @@ Configure Platebook to match your business.
 
 **Session Defaults** — defaults for session window hours, serving size, service fee, and your **invoice number prefix** (e.g. `INV` → `INV-2026-0001`).
 
+**Mileage** — your mileage rate in dollars per mile, for **Costs → Profit & Loss**. There's no default: use the rate your tax adviser gives you, or the IRS standard mileage rate for the year, and update it when the rate changes. Sessions already counted keep the rate they had. Leave it blank if you don't track mileage.
+
 **Reminder Emails** — off until you turn them on. See [Reminder Emails](#reminder-emails) below.
 
 **AI Assistant** — choose the AI provider for your account (Anthropic Claude, OpenAI, Google Gemini, OpenRouter, Mistral, Groq, or any OpenAI-compatible service), a model and your own API key. See [AI Features](#6-ai-features).
@@ -447,6 +450,7 @@ This is the most important step.
 **Step 4 — Costing**
 - Enter the **service fee** (what you charge the client)
 - Enter your estimated **ingredient cost**
+- Optionally enter the round-trip **miles driven**, for Profit & Loss at your mileage rate (**Settings → Mileage**)
 - The margin and margin % calculate automatically
 - Add any chef notes for this session
 
@@ -841,7 +845,7 @@ To restore the whole server from a backup:
 ### Export for Accounting
 **Settings → Export Costs CSV** downloads a spreadsheet with all sessions, dates, clients, fees, costs, and margins. Import this into Excel, Google Sheets, or your accounting software.
 
-**Costs → Profit & Loss** shows a month-by-month profit and loss for the year you choose, with **Export CSV** for your accountant. It counts invoices by the month they were *paid* (not issued) and subtracts the ingredient costs of that month's sessions. An invoice without a session, such as a cake order, subtracts its own **Materials Cost** in the month it's paid; an invoice for a session doesn't, because that session's cost already counts. Your time and overhead aren't subtracted. Sales tax you collected is listed separately. Booking deposits are listed as a note and aren't added to the totals, since you may have put them on an invoice already. Mileage isn't tracked yet. Every past session that isn't **Cancelled** counts as a cost, so mark sessions that didn't happen as Cancelled. A refunded deposit drops out of the note for the year it was paid.
+**Costs → Profit & Loss** shows a month-by-month profit and loss for the year you choose, with **Export CSV** for your accountant. It counts invoices by the month they were *paid* (not issued) and subtracts the ingredient costs of that month's sessions. An invoice without a session, such as a cake order, subtracts its own **Materials Cost** in the month it's paid; an invoice for a session doesn't, because that session's cost already counts. Your time and overhead aren't subtracted. Sales tax you collected is listed separately. Booking deposits are listed as a note and aren't added to the totals, since you may have put them on an invoice already. **Mileage:** enter the round-trip **Miles Driven** on a session (in the Costing step of a new session, or with **Edit costs** on the session's page) and your **Mileage rate** in **Settings → Mileage**. Once the year has miles, the report adds a **Mileage** column (each session's miles × its rate, rounded to the cent), **Net** becomes net after mileage, and the miles, the mileage and the net before mileage are listed under the table. A session keeps the rate it was first counted at, so when the rate changes for a new year, enter the new one in Settings and last year's months don't change. Miles saved while no rate is set count as $0, with a note asking you to set one; setting it gives them that rate. The CSV keeps its columns (its **Net** is before mileage) and adds **Miles**, **Mileage** and **Net After Mileage** at the end. Every past session that isn't **Cancelled** counts as a cost, so mark sessions that didn't happen as Cancelled. A refunded deposit drops out of the note for the year it was paid.
 
 ### Moving to a New Computer
 1. Make a `pg_dump` backup (above)

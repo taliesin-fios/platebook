@@ -16,6 +16,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get};
 use axum::{Json, Router};
 use regex::Regex;
+use rust_decimal::Decimal;
 use serde::Serialize;
 use serde_json::{Value, json};
 use sqlx::{Postgres, QueryBuilder};
@@ -226,6 +227,15 @@ async fn put_settings(
         changed = true;
     }
 
+    // Some(rate) when the body sets a rate; sessions waiting for one get it below.
+    let mut new_mileage_rate: Option<Option<Decimal>> = None;
+    if let Some(raw) = body.get("mileage_rate") {
+        let rate = mileage_rate(raw)?;
+        sets.push("mileage_rate = ").push_bind_unseparated(rate);
+        new_mileage_rate = Some(rate);
+        changed = true;
+    }
+
     if let Some(raw) = body.get("logo_base64") {
         let logo = if js::truthy(raw) { Some(raw) } else { None };
         let logo = match logo {
@@ -252,10 +262,41 @@ async fn put_settings(
         qb.push(" WHERE account_id = ").push_bind(id);
         qb.build().execute(&mut *t.tx).await?;
     }
+    if let Some(Some(rate)) = new_mileage_rate {
+        price_waiting_sessions(&mut t.tx, id, rate).await?;
+    }
 
     let res = with_meta(&state, &mut t.tx, id).await?;
     t.tx.commit().await?;
     Ok(Json(res))
+}
+
+/// Highest mileage rate accepted, in dollars per mile. Not a default: there
+/// is none, the chef enters their own (their tax adviser's, or the IRS
+/// standard rate for the year).
+pub const MAX_MILEAGE_RATE: Decimal = Decimal::from_parts(10, 0, 0, false, 0);
+
+/// `mileage_rate` for PUT /api/settings: `null` or blank clears it (no rate,
+/// so Profit & Loss counts miles at $0 and asks for one); else dollars per
+/// mile from 0 to [`MAX_MILEAGE_RATE`], kept to a tenth of a cent ($0.655).
+pub fn mileage_rate(raw: &Value) -> Result<Option<Decimal>, AppError> {
+    crate::routes::opt_bounded_decimal(raw, "mileage_rate", Decimal::ZERO, MAX_MILEAGE_RATE, 3)
+}
+
+/// Gives the account's new mileage rate to its sessions that have miles but
+/// no rate yet (miles saved while no rate was set). Sessions that already
+/// have one keep it: that is what keeps last year's Profit & Loss unchanged
+/// when the chef enters a new year's rate.
+async fn price_waiting_sessions(tx: &mut Tx, account_id: i64, rate: Decimal) -> DbResult<()> {
+    sqlx::query(
+        "UPDATE sessions SET mileage_rate = $2
+         WHERE account_id = $1 AND miles_driven IS NOT NULL AND mileage_rate IS NULL",
+    )
+    .bind(account_id)
+    .bind(rate)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 /// Numeric keys of `settings.cake_pricing` and their allowed ranges.
@@ -605,6 +646,23 @@ mod tests {
                 "round_to": 5
             })
         );
+    }
+
+    #[test]
+    fn mileage_rate_is_optional_with_no_default() {
+        let d = |s: &str| s.parse::<Decimal>().unwrap();
+        assert_eq!(mileage_rate(&Value::Null).unwrap(), None);
+        assert_eq!(mileage_rate(&json!("")).unwrap(), None);
+        assert_eq!(mileage_rate(&json!(0.655)).unwrap(), Some(d("0.655")));
+        assert_eq!(mileage_rate(&json!("0.7")).unwrap(), Some(d("0.7")));
+        assert_eq!(mileage_rate(&json!(0.6555)).unwrap(), Some(d("0.656")));
+        assert_eq!(mileage_rate(&json!(0)).unwrap(), Some(d("0")));
+        assert_eq!(mileage_rate(&json!(10)).unwrap(), Some(d("10")));
+        for bad in [json!(-0.1), json!(10.5), json!("70 cents"), json!(true)] {
+            let err = mileage_rate(&bad).expect_err("refused");
+            assert_eq!(err.status, axum::http::StatusCode::BAD_REQUEST);
+            assert!(err.message.contains("mileage_rate"), "{}", err.message);
+        }
     }
 
     #[test]

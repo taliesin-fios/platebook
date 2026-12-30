@@ -3,7 +3,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import Modal from '../components/Modal';
-import { useParams, useNavigate } from 'react-router';
+import { Link, useParams, useNavigate } from 'react-router';
 import { format, addDays } from 'date-fns';
 import { fmtSessionDate, fmtSessionTime, fmtUtcTimestamp, localTodayStr } from '../utils/dateUtils';
 import PageHeader from '../components/PageHeader';
@@ -17,6 +17,8 @@ import { STATUS_COLORS, calcFeasibility, FEASIBILITY_COLORS, CATEGORY_BAR_COLORS
 import { downloadServerPdf, pdfFilename } from '../utils/serverPdf';
 import { parseNum, type NumInput } from '../utils/numbers';
 import { regenerateWarning } from '../utils/groceryList';
+import { fmtMiles, fmtRate, MAX_MILES, mileageCents, milesError, optionalNumber } from '../utils/mileage';
+import { fmtCents } from '../utils/money';
 import { sinkTicked } from '../utils/groceryOrder';
 import type {
   CompletedSession, EmailSentResponse, Flag, GroceryItem, GroceryListResponse, InvoiceListItem, SessionDetail as SessionDetailData, SessionDish,
@@ -57,7 +59,7 @@ export default function SessionDetail() {
   const [notesDraft, setNotesDraft] = useState('');
   const [savingNotes, setSavingNotes] = useState(false);
   const [editingCosts, setEditingCosts] = useState(false);
-  const [costDraft, setCostDraft] = useState<{ service_fee: NumInput; ingredient_cost: NumInput }>({ service_fee: '', ingredient_cost: '' });
+  const [costDraft, setCostDraft] = useState<{ service_fee: NumInput; ingredient_cost: NumInput; miles_driven: string }>({ service_fee: '', ingredient_cost: '', miles_driven: '' });
   const [savingCosts, setSavingCosts] = useState(false);
   const [notFound, setNotFound] = useState(false);
 
@@ -262,19 +264,28 @@ export default function SessionDetail() {
   };
 
   const handleSaveCosts = async () => {
+    const milesProblem = milesError(costDraft.miles_driven);
+    if (milesProblem) { show(milesProblem, 'error'); return; }
     setSavingCosts(true);
     try {
       const fee  = parseNum(costDraft.service_fee)    || 0;
       const cost = parseNum(costDraft.ingredient_cost) || 0;
       // Only the changed fields: sending the whole session (client_id included)
       // re-ran the allergen check and refused sessions with an acknowledged conflict.
-      await apiCall(`/api/sessions/${id}`, 'PUT', { service_fee: fee, ingredient_cost: cost });
+      const saved = await apiCall<SessionDetailData>(`/api/sessions/${id}`, 'PUT', {
+        service_fee: fee,
+        ingredient_cost: cost,
+        miles_driven: optionalNumber(costDraft.miles_driven),
+      });
       setSession(prev => ({
         ...prev!,
         service_fee: fee,
         ingredient_cost: cost,
         gross_margin: fee - cost,
         margin_pct: fee > 0 ? parseFloat(((fee - cost) / fee * 100).toFixed(1)) : 0,
+        // The server keeps the rate the miles are counted at.
+        miles_driven: saved.miles_driven,
+        mileage_rate: saved.mileage_rate,
       }));
       setEditingCosts(false);
       show('Costs updated', 'success');
@@ -475,7 +486,7 @@ export default function SessionDetail() {
                 <div className="section-header mb-0">Session Info</div>
                 {!editingCosts && (
                   <button
-                    onClick={() => { setCostDraft({ service_fee: session.service_fee || '', ingredient_cost: session.ingredient_cost || '' }); setEditingCosts(true); }}
+                    onClick={() => { setCostDraft({ service_fee: session.service_fee || '', ingredient_cost: session.ingredient_cost || '', miles_driven: session.miles_driven === null ? '' : String(session.miles_driven) }); setEditingCosts(true); }}
                     className="text-xs text-gray-400 hover:text-navy flex items-center gap-1"
                     style={{ minHeight: 'auto' }}
                   >
@@ -537,6 +548,18 @@ export default function SessionDetail() {
                         />
                       </div>
                     </div>
+                    <div className="flex items-center justify-between text-sm gap-2">
+                      <label htmlFor="session-miles-driven" className="text-gray-500 shrink-0">Miles Driven <span className="text-xs">(round trip)</span></label>
+                      <div className="w-28">
+                        <input id="session-miles-driven"
+                          type="number" min="0" max={MAX_MILES} step="0.1" inputMode="decimal"
+                          placeholder="—"
+                          value={costDraft.miles_driven}
+                          onChange={e => setCostDraft(p => ({ ...p, miles_driven: e.target.value }))}
+                          className="px-2 py-1.5 w-full text-sm text-right rounded-lg border border-gray-200 focus:outline-hidden focus:ring-2 focus:ring-green-mid"
+                        />
+                      </div>
+                    </div>
                     <div className="flex gap-2 pt-1">
                       <button
                         onClick={handleSaveCosts}
@@ -559,6 +582,23 @@ export default function SessionDetail() {
                   <>
                     <div className="flex justify-between text-sm"><span className="text-gray-500">Service Fee</span><span className="font-semibold">${(session.service_fee || 0).toFixed(2)}</span></div>
                     <div className="flex justify-between text-sm"><span className="text-gray-500">Ingredient Cost</span><span>${(session.ingredient_cost || 0).toFixed(2)}</span></div>
+                    {session.miles_driven !== null && (
+                      <div className="flex justify-between text-sm gap-2">
+                        <span className="text-gray-500">Miles Driven</span>
+                        <span className="text-right">
+                          {fmtMiles(session.miles_driven)}
+                          {session.mileage_rate !== null ? (
+                            <span className="block text-xs text-gray-500">
+                              {fmtCents(mileageCents(session.miles_driven, session.mileage_rate))} mileage at {fmtRate(session.mileage_rate)}
+                            </span>
+                          ) : (
+                            <span className="block text-xs text-gray-500">
+                              No mileage rate yet: <Link to="/settings#mileage" className="underline text-green-dark">set it in Settings</Link>
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                    )}
                     <div className="flex justify-between text-sm">
                       <span className="text-gray-500">Gross Margin</span>
                       <span className={`font-bold ${marginColor(session.margin_pct)}`}>
