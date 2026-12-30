@@ -26,13 +26,19 @@ week_start: string,
  */
 week_end: string, 
 /**
- * Meals on `date` (sessions not Cancelled, less `exclude_session`).
+ * Meals on `date` (sessions marked "Made in my home kitchen", not
+ * Cancelled, less `exclude_session`).
  */
 day_meals: number, 
 /**
  * Meals from `week_start` to `week_end`, the same way.
  */
 week_meals: number, 
+/**
+ * Sessions from `week_start` to `week_end` (not Cancelled, less
+ * `exclude_session`) not marked either way, which don't count.
+ */
+week_unmarked: number, 
 /**
  * The calendar year of `date`.
  */

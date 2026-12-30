@@ -3,7 +3,9 @@
 
 import { Link } from 'react-router';
 import type { HomeKitchenSummary } from '../types';
+import { APP_NAME } from '../constants';
 import { fmtSessionDate } from '../utils/dateUtils';
+import { plural } from '../utils/plural';
 import { LIMIT_STATUS_TEXT, fmtDollars, limitStatus, weekLabel, type LimitStatus } from '../utils/homeKitchen';
 
 const BAR: Record<LimitStatus, string> = { ok: 'bg-green-mid', close: 'bg-amber', over: 'bg-danger' };
@@ -62,7 +64,7 @@ export function HomeKitchenCard({ summary }: { summary: HomeKitchenSummary }) {
         <Link to="/settings#home-kitchen" className="text-xs text-navy-mid underline shrink-0">Change limits</Link>
       </div>
       <p className="text-xs text-gray-500 mb-3">
-        A guide to your permit&apos;s limits. Platebook doesn&apos;t check legal compliance.
+        A guide to your permit&apos;s limits. {APP_NAME} doesn&apos;t check legal compliance.
       </p>
       <ul className="space-y-3">
         {limits.meals_per_day != null && (
@@ -74,10 +76,18 @@ export function HomeKitchenCard({ summary }: { summary: HomeKitchenSummary }) {
             used={summary.week_meals} limit={limits.meals_per_week} fmt={meals} />
         )}
         {limits.annual_sales != null && (
-          <LimitRow id="sales" label={`Sales in ${summary.year} so far`} detail="Paid invoices, as in Profit & Loss"
+          <LimitRow id="sales" label={`Sales in ${summary.year} so far`}
+            detail="All paid invoices this year, as in Profit & Loss (includes work in clients' kitchens)"
             used={summary.year_sales} limit={limits.annual_sales} fmt={fmtDollars} />
         )}
       </ul>
+      <p className="text-xs text-gray-500 mt-3" data-testid="home-kitchen-counting">
+        Meals count only for sessions marked &ldquo;Made in my home kitchen&rdquo;. To count a past session,
+        open it, tap Edit costs and tick the box.
+        {summary.week_unmarked > 0 && (
+          <> {plural(summary.week_unmarked, 'session', 'sessions')} this week {summary.week_unmarked === 1 ? 'isn’t' : 'aren’t'} marked yet.</>
+        )}
+      </p>
     </section>
   );
 }
@@ -92,7 +102,35 @@ export function HomeKitchenWarning({ warnings }: { warnings: string[] }) {
     <div role="status" data-testid="home-kitchen-warning" className="p-3 rounded-xl border border-amber bg-warm-white text-sm text-olive">
       <div className="font-semibold mb-1"><span aria-hidden="true">⚠ </span>Over your home kitchen limit</div>
       {warnings.map(w => <p key={w} className="text-xs">{w}</p>)}
-      <p className="text-xs text-gray-500 mt-1">You can still save. Check your county permit; Platebook doesn&apos;t check legal compliance.</p>
+      <p className="text-xs text-gray-500 mt-1">You can still save. Check your county permit; {APP_NAME} doesn&apos;t check legal compliance.</p>
+    </div>
+  );
+}
+
+/**
+ * A session's "Made in my home kitchen" checkbox: only sessions ticked count
+ * toward the meal limits. Shown only while the limits are on.
+ */
+export function MadeAtHomeCheckbox({ limitsOn, id, checked, onChange }: {
+  limitsOn: boolean;
+  id: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  if (!limitsOn) return null;
+  return (
+    <div>
+      <label htmlFor={id} className="flex items-start gap-3 cursor-pointer">
+        <input id={id} type="checkbox" className="mt-0.5 w-4 h-4 shrink-0" style={{ minHeight: 'auto' }}
+          aria-describedby={`${id}-help`}
+          checked={checked}
+          onChange={e => onChange(e.target.checked)} />
+        <span className="text-sm font-medium text-gray-800">Made in my home kitchen</span>
+      </label>
+      <p id={`${id}-help`} className="text-xs text-gray-500 mt-1">
+        Only meals made in your own permitted kitchen count toward your home kitchen limits. Untick it for a
+        session cooked in your client&apos;s kitchen.
+      </p>
     </div>
   );
 }

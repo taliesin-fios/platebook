@@ -11,13 +11,19 @@
 //! Settings card offers the year's California figures as a starting point
 //! and the chef keeps their county permit's.
 //!
-//! What counts, as a guide (Platebook doesn't check legal compliance):
-//! - Meals: each session that isn't Cancelled counts its `meals_served`, or
-//!   its `serving_size` when no meal count was entered, on its session date.
+//! What counts, as a guide (the app doesn't check legal compliance):
+//! - Meals: only sessions the chef marked "Made in my home kitchen"
+//!   (`prepared_at_home = true`) count, since the limits cover the chef's
+//!   own permitted kitchen and not meals cooked in clients' kitchens. Each
+//!   such session that isn't Cancelled counts its `meals_served`, or its
+//!   `serving_size` when no meal count was entered, on its session date.
+//!   Sessions not marked either way (NULL, e.g. every session from before
+//!   the mark existed) don't count; `week_unmarked` says how many there are.
 //! - The week is Monday to Sunday, around the given date.
 //! - Annual gross sales: the calendar year's revenue exactly as Profit & Loss
 //!   counts it (paid invoices' subtotals, cash basis, in the account's time
-//!   zone): [`crate::routes::pnl::year_revenue`].
+//!   zone): [`crate::routes::pnl::year_revenue`]. That is all paid work,
+//!   including sessions cooked in clients' kitchens; it isn't split.
 //!
 //! The date defaults to today on the account's clock. `exclude_session`
 //! leaves one session out, so a session being edited can add its new meal
@@ -126,6 +132,20 @@ pub fn whole_number(raw: &Value, field: &str, min: i64, max: i64) -> Result<Opti
     Ok(Some(n))
 }
 
+/// A yes/no from a request body: `true` / `false` (or 1 / 0), or `null`
+/// for "not set" (`Ok(None)`). Anything else is a 400 naming `field`.
+pub fn flag(raw: &Value, field: &str) -> Result<Option<bool>, AppError> {
+    match raw {
+        Value::Null => Ok(None),
+        Value::Bool(b) => Ok(Some(*b)),
+        Value::Number(n) if n.as_i64() == Some(1) => Ok(Some(true)),
+        Value::Number(n) if n.as_i64() == Some(0) => Ok(Some(false)),
+        _ => Err(AppError::validation(format!(
+            "{field} must be true, false or null"
+        ))),
+    }
+}
+
 /// Validates `home_kitchen` for PUT /api/settings and returns the value to
 /// store: `null` clears it (off, nothing kept). An object needs `enabled`
 /// (true or false); while it's true all three limits are required. Limits are
@@ -221,12 +241,17 @@ pub struct HomeKitchenSummary {
     /// Sunday of that week.
     #[ts(type = "string")]
     pub week_end: NaiveDate,
-    /// Meals on `date` (sessions not Cancelled, less `exclude_session`).
+    /// Meals on `date` (sessions marked "Made in my home kitchen", not
+    /// Cancelled, less `exclude_session`).
     #[ts(type = "number")]
     pub day_meals: i64,
     /// Meals from `week_start` to `week_end`, the same way.
     #[ts(type = "number")]
     pub week_meals: i64,
+    /// Sessions from `week_start` to `week_end` (not Cancelled, less
+    /// `exclude_session`) not marked either way, which don't count.
+    #[ts(type = "number")]
+    pub week_unmarked: i64,
     /// The calendar year of `date`.
     pub year: i32,
     /// That year's revenue as Profit & Loss counts it (year to date for the
@@ -262,10 +287,12 @@ async fn summary(
         }
     };
     let (week_start, week_end) = week_bounds(date);
-    let (day_meals, week_meals): (i64, i64) = sqlx::query_as(
+    let (day_meals, week_meals, week_unmarked): (i64, i64, i64) = sqlx::query_as(
         "SELECT COALESCE(SUM(COALESCE(meals_served, serving_size, 0))
-                         FILTER (WHERE session_date = $2), 0)::bigint,
-                COALESCE(SUM(COALESCE(meals_served, serving_size, 0)), 0)::bigint
+                         FILTER (WHERE prepared_at_home AND session_date = $2), 0)::bigint,
+                COALESCE(SUM(COALESCE(meals_served, serving_size, 0))
+                         FILTER (WHERE prepared_at_home), 0)::bigint,
+                COUNT(*) FILTER (WHERE prepared_at_home IS NULL)
          FROM sessions
          WHERE account_id = $1 AND status IS DISTINCT FROM 'Cancelled'
            AND session_date BETWEEN $3 AND $4
@@ -294,6 +321,7 @@ async fn summary(
         week_end,
         day_meals,
         week_meals,
+        week_unmarked,
         year,
         year_sales,
     }))
@@ -362,6 +390,26 @@ mod tests {
                 "{}",
                 err.message
             );
+        }
+    }
+
+    #[test]
+    fn flags_are_true_false_or_null() {
+        assert_eq!(flag(&json!(true), "f").unwrap(), Some(true));
+        assert_eq!(flag(&json!(false), "f").unwrap(), Some(false));
+        assert_eq!(flag(&json!(1), "f").unwrap(), Some(true));
+        assert_eq!(flag(&json!(0), "f").unwrap(), Some(false));
+        assert_eq!(flag(&Value::Null, "f").unwrap(), None);
+        for bad in [
+            json!("yes"),
+            json!("true"),
+            json!(2),
+            json!(0.5),
+            json!([]),
+            json!({}),
+        ] {
+            let err = flag(&bad, "f").expect_err(&bad.to_string());
+            assert_eq!(err.message, "f must be true, false or null");
         }
     }
 

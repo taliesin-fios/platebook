@@ -230,7 +230,7 @@ describe('lists only show the account\'s own rows', () => {
       home_kitchen: { enabled: true, meals_per_day: 30, meals_per_week: 90, annual_sales: 1000 },
     });
     assert.equal(on.status, 200);
-    const meals = await a.put(`/api/sessions/${ids.session}`).send({ meals_served: 25 });
+    const meals = await a.put(`/api/sessions/${ids.session}`).send({ meals_served: 25, prepared_at_home: true });
     assert.equal(meals.status, 200);
     const mine = await a.get('/api/home-kitchen/summary?date=2026-11-01');
     assert.equal(mine.status, 200);
@@ -250,7 +250,11 @@ describe('lists only show the account\'s own rows', () => {
     assert.equal(excluded.status, 404);
     const changed = await b.put(`/api/sessions/${ids.session}`).send({ meals_served: 999 });
     assert.equal(changed.status, 404);
-    assert.equal((await a.get(`/api/sessions/${ids.session}`)).body.meals_served, 25);
+    const unmarked = await b.put(`/api/sessions/${ids.session}`).send({ prepared_at_home: false });
+    assert.equal(unmarked.status, 404);
+    const own = (await a.get(`/api/sessions/${ids.session}`)).body;
+    assert.equal(own.meals_served, 25);
+    assert.equal(own.prepared_at_home, 1);
   });
 
   test('data export only contains own rows', async () => {

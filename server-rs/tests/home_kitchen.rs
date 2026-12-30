@@ -2,9 +2,10 @@
 // Copyright (c) 2026 taliesin-fios. Platebook: https://github.com/taliesin-fios/platebook
 
 //! Home kitchen limits: the `home_kitchen` setting, sessions' `meals_served`
-//! and GET /api/home-kitchen/summary (meals by day and Monday-to-Sunday week
-//! in the account's time zone, and the year's sales as Profit & Loss counts
-//! them). Cross-account checks are in `tenancy.rs`.
+//! and `prepared_at_home`, and GET /api/home-kitchen/summary (meals of
+//! sessions made in the home kitchen, by day and Monday-to-Sunday week in the
+//! account's time zone, and the year's sales as Profit & Loss counts them).
+//! Cross-account checks are in `tenancy.rs`.
 
 mod common;
 
@@ -189,63 +190,153 @@ async fn sessions_record_meals_served(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
+async fn sessions_record_made_in_my_home_kitchen(pool: PgPool) {
+    let c = chef(&pool, "Flag Kitchen").await;
+    let cid = client(&c).await;
+    // Not sent: not marked either way (NULL), like every older session.
+    let plain = session(&c, cid, json!({ "session_date": "2026-12-30" })).await;
+    assert_eq!(
+        c.get(&format!("/api/sessions/{plain}")).await.body["prepared_at_home"],
+        Value::Null
+    );
+    let id = session(
+        &c,
+        cid,
+        json!({ "session_date": "2026-12-30", "prepared_at_home": true,
+                "repeat_every_weeks": 2 }),
+    )
+    .await;
+    let url = format!("/api/sessions/{id}");
+    assert_eq!(c.get(&url).await.body["prepared_at_home"], 1);
+    for bad in [json!("yes"), json!(2), json!(0.5), json!([true])] {
+        let r = c.put(&url, json!({ "prepared_at_home": bad })).await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{bad}: {}", r.body);
+        assert_eq!(r.body["code"], "VALIDATION_ERROR");
+        assert!(
+            r.body["error"]
+                .as_str()
+                .unwrap()
+                .contains("prepared_at_home"),
+            "{}",
+            r.body
+        );
+    }
+    let r = c
+        .post(
+            "/api/sessions",
+            json!({ "client_id": cid, "prepared_at_home": "home" }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+    assert_eq!(c.get(&url).await.body["prepared_at_home"], 1);
+    // Other edits leave it alone.
+    let r = c.put(&url, json!({ "service_fee": 300 })).await;
+    assert_eq!(r.body["prepared_at_home"], 1);
+
+    // Duplicates and repeats keep the mark.
+    let copy = c
+        .post(&format!("{url}/clone"), json!({ "days_offset": 7 }))
+        .await;
+    assert_eq!(copy.status, StatusCode::CREATED, "{}", copy.body);
+    assert_eq!(copy.body["prepared_at_home"], 1);
+    let done = c.post(&format!("{url}/complete"), json!({})).await;
+    let next = done.body["next_session_id"]
+        .as_i64()
+        .expect("repeat booked");
+    assert_eq!(
+        c.get(&format!("/api/sessions/{next}")).await.body["prepared_at_home"],
+        1
+    );
+    // A session cooked in a client's kitchen copies as one, and an unmarked
+    // one stays unmarked.
+    let r = c.put(&url, json!({ "prepared_at_home": false })).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.body["prepared_at_home"], 0);
+    let copy = c
+        .post(&format!("{url}/clone"), json!({ "days_offset": 1 }))
+        .await;
+    assert_eq!(copy.body["prepared_at_home"], 0);
+    let copy = c
+        .post(
+            &format!("/api/sessions/{plain}/clone"),
+            json!({ "days_offset": 1 }),
+        )
+        .await;
+    assert_eq!(copy.body["prepared_at_home"], Value::Null);
+    // null clears it back to not marked; 1 / 0 work too.
+    let r = c.put(&url, json!({ "prepared_at_home": null })).await;
+    assert_eq!(r.body["prepared_at_home"], Value::Null);
+    let r = c.put(&url, json!({ "prepared_at_home": 1 })).await;
+    assert_eq!(r.body["prepared_at_home"], 1);
+    // It shows in the sessions list too.
+    let list = c.get("/api/sessions").await.body;
+    let row = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == id)
+        .expect("listed");
+    assert_eq!(row["prepared_at_home"], 1);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
 async fn summary_counts_meals_by_day_and_monday_to_sunday_week(pool: PgPool) {
     let c = chef(&pool, "Week Kitchen").await;
     c.put("/api/settings", json!({ "home_kitchen": limits_on() }))
         .await;
     let cid = client(&c).await;
+    // A session made in the home kitchen on `date` with the given fields.
+    let home = |date: &str, fields: Value| {
+        let mut body = json!({ "session_date": date, "prepared_at_home": true });
+        for (k, v) in fields.as_object().unwrap() {
+            body[k] = v.clone();
+        }
+        session(&c, cid, body)
+    };
     // 2026-12-30 is a Wednesday: its week is Mon 12-28 to Sun 2027-01-03.
-    session(
-        &c,
-        cid,
-        json!({ "session_date": "2026-12-27", "serving_size": 4 }),
-    )
-    .await; // Sunday before
-    session(
-        &c,
-        cid,
-        json!({ "session_date": "2026-12-28", "meals_served": 10 }),
-    )
-    .await; // Monday
-    session(
-        &c,
-        cid,
-        json!({ "session_date": "2026-12-30", "serving_size": 6 }),
-    )
-    .await; // servings count
-    let twelve = session(
-        &c,
-        cid,
-        json!({ "session_date": "2026-12-30", "serving_size": 2, "meals_served": 12 }),
+    home("2026-12-27", json!({ "serving_size": 4 })).await; // Sunday before
+    home("2026-12-28", json!({ "meals_served": 10 })).await; // Monday
+    home("2026-12-30", json!({ "serving_size": 6 })).await; // servings count
+    let twelve = home(
+        "2026-12-30",
+        json!({ "serving_size": 2, "meals_served": 12 }),
     )
     .await;
-    let cancelled = session(
-        &c,
-        cid,
-        json!({ "session_date": "2026-12-30", "meals_served": 50 }),
-    )
-    .await;
+    let cancelled = home("2026-12-30", json!({ "meals_served": 50 })).await;
     set_status(&pool, cancelled, "Cancelled").await;
-    let completed = session(
-        &c,
-        cid,
-        json!({ "session_date": "2027-01-03", "meals_served": 5 }),
-    )
-    .await;
+    let completed = home("2027-01-03", json!({ "meals_served": 5 })).await;
     set_status(&pool, completed, "Completed").await; // done still counts
+    home(
+        "2027-01-03",
+        json!({ "serving_size": 3, "meals_served": 0 }),
+    )
+    .await;
+    home("2027-01-04", json!({ "meals_served": 7 })).await; // next Monday
     session(
         &c,
         cid,
-        json!({ "session_date": "2027-01-03", "serving_size": 3, "meals_served": 0 }),
+        json!({ "meals_served": 99, "prepared_at_home": true }),
+    )
+    .await; // no date
+    // Cooked in a client's kitchen, or not marked either way: not counted.
+    session(
+        &c,
+        cid,
+        json!({ "session_date": "2026-12-30", "meals_served": 40, "prepared_at_home": false }),
+    )
+    .await;
+    let unmarked = session(
+        &c,
+        cid,
+        json!({ "session_date": "2026-12-30", "meals_served": 40 }),
     )
     .await;
     session(
         &c,
         cid,
-        json!({ "session_date": "2027-01-04", "meals_served": 7 }),
+        json!({ "session_date": "2026-12-29", "serving_size": 8, "prepared_at_home": null }),
     )
-    .await; // next Monday
-    session(&c, cid, json!({ "meals_served": 99 })).await; // no date
+    .await;
 
     let r = c.get("/api/home-kitchen/summary?date=2026-12-30").await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
@@ -256,9 +347,10 @@ async fn summary_counts_meals_by_day_and_monday_to_sunday_week(pool: PgPool) {
     assert_eq!(s["week_end"], "2027-01-03");
     assert_eq!(
         s["day_meals"], 18,
-        "6 servings + 12 meals, not the cancelled 50: {s}"
+        "6 servings + 12 meals, not the cancelled 50 or the 40s made elsewhere or unmarked: {s}"
     );
     assert_eq!(s["week_meals"], 33, "10 + 18 + 5 + 0: {s}");
+    assert_eq!(s["week_unmarked"], 2, "the two sessions not marked: {s}");
     assert_eq!(s["year"], 2026);
     assert_eq!(s["limits"]["meals_per_day"], 30);
 
@@ -271,6 +363,13 @@ async fn summary_counts_meals_by_day_and_monday_to_sunday_week(pool: PgPool) {
         .body;
     assert_eq!(s["day_meals"], 6, "{s}");
     assert_eq!(s["week_meals"], 21, "{s}");
+    let s = c
+        .get(&format!(
+            "/api/home-kitchen/summary?date=2026-12-30&exclude_session={unmarked}"
+        ))
+        .await
+        .body;
+    assert_eq!(s["week_unmarked"], 1, "{s}");
 
     // Sunday is the last day of the same week; Monday starts the next.
     let sun = c
@@ -288,8 +387,12 @@ async fn summary_counts_meals_by_day_and_monday_to_sunday_week(pool: PgPool) {
         .body;
     assert_eq!(mon["week_start"], "2027-01-04");
     assert_eq!(
-        (mon["day_meals"].as_i64(), mon["week_meals"].as_i64()),
-        (Some(7), Some(7))
+        (
+            mon["day_meals"].as_i64(),
+            mon["week_meals"].as_i64(),
+            mon["week_unmarked"].as_i64()
+        ),
+        (Some(7), Some(7), Some(0))
     );
     let before = c
         .get("/api/home-kitchen/summary?date=2026-12-27")
@@ -305,6 +408,28 @@ async fn summary_counts_meals_by_day_and_monday_to_sunday_week(pool: PgPool) {
         .await
         .body;
     assert_eq!(s["day_meals"], 6);
+
+    // Marking a past session adds it; unticking takes it off again.
+    let url = format!("/api/sessions/{unmarked}");
+    let r = c.put(&url, json!({ "prepared_at_home": true })).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let s = c
+        .get("/api/home-kitchen/summary?date=2026-12-30")
+        .await
+        .body;
+    assert_eq!(
+        (s["day_meals"].as_i64(), s["week_unmarked"].as_i64()),
+        (Some(46), Some(1))
+    );
+    c.put(&url, json!({ "prepared_at_home": false })).await;
+    let s = c
+        .get("/api/home-kitchen/summary?date=2026-12-30")
+        .await
+        .body;
+    assert_eq!(
+        (s["day_meals"].as_i64(), s["week_unmarked"].as_i64()),
+        (Some(6), Some(1))
+    );
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
@@ -328,8 +453,18 @@ async fn summary_today_is_the_account_time_zones_today(pool: PgPool) {
     let east = local_today("Pacific/Kiritimati").await;
     let west = local_today("Pacific/Pago_Pago").await;
     assert_ne!(east, west);
-    session(&c, cid, json!({ "session_date": east, "meals_served": 11 })).await;
-    session(&c, cid, json!({ "session_date": west, "meals_served": 3 })).await;
+    session(
+        &c,
+        cid,
+        json!({ "session_date": east, "meals_served": 11, "prepared_at_home": true }),
+    )
+    .await;
+    session(
+        &c,
+        cid,
+        json!({ "session_date": west, "meals_served": 3, "prepared_at_home": true }),
+    )
+    .await;
 
     for (tz, today, meals) in [
         ("Pacific/Kiritimati", "east", 11),

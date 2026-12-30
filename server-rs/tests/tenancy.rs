@@ -574,7 +574,8 @@ async fn mileage_rates_and_miles_stay_in_their_own_account(pool: PgPool) {
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn home_kitchen_limits_and_meals_stay_in_their_own_account(pool: PgPool) {
     let (a, b, i) = two_chefs(&pool).await;
-    // A turns the limits on and records meals; A's session is on 2026-11-01.
+    // A turns the limits on and records meals made in its home kitchen; A's
+    // session is on 2026-11-01.
     let on = a
         .put(
             "/api/settings",
@@ -584,7 +585,12 @@ async fn home_kitchen_limits_and_meals_stay_in_their_own_account(pool: PgPool) {
         .await;
     assert_eq!(on.status, StatusCode::OK, "{}", on.body);
     let url = format!("/api/sessions/{}", i.session);
-    let s = a.put(&url, json!({ "meals_served": 25 })).await;
+    let s = a
+        .put(
+            &url,
+            json!({ "meals_served": 25, "prepared_at_home": true }),
+        )
+        .await;
     assert_eq!(s.status, StatusCode::OK, "{}", s.body);
     // A paid invoice (paid now) for A's year-to-date sales.
     let full = a.get(&format!("/api/invoices/{}", i.invoice)).await.body;
@@ -625,7 +631,11 @@ async fn home_kitchen_limits_and_meals_stay_in_their_own_account(pool: PgPool) {
     assert_eq!(r.status, StatusCode::NOT_FOUND);
     let r = b.put(&url, json!({ "meals_served": 999 })).await;
     assert_eq!(r.status, StatusCode::NOT_FOUND);
-    assert_eq!(a.get(&url).await.body["meals_served"], 25);
+    let r = b.put(&url, json!({ "prepared_at_home": false })).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    let mine = a.get(&url).await.body;
+    assert_eq!(mine["meals_served"], 25);
+    assert_eq!(mine["prepared_at_home"], 1);
     // B's own limits don't change A's.
     b.put(
         "/api/settings",

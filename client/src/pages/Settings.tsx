@@ -433,7 +433,7 @@ export default function Settings() {
           <p id="settings-home-kitchen-help" className="text-xs text-gray-500 mt-3">
             Turning this on fills in California&apos;s 2026 limits for home kitchen permits (Microenterprise
             Home Kitchen Operations). Check your county permit and change them to match: counties issue the
-            permits and the sales limit changes each year. Platebook tracks these limits as a guide and
+            permits and the sales limit changes each year. {APP_NAME} tracks these limits as a guide and
             doesn&apos;t check legal compliance.
           </p>
           {limitsDraft.enabled && (
@@ -464,10 +464,17 @@ export default function Settings() {
                     className="pl-7" />
                 </div>
               </div>
+              <p className="text-xs text-gray-500" data-testid="settings-home-kitchen-counting">
+                Meals: only sessions marked &ldquo;Made in my home kitchen&rdquo; count, since the limits cover your
+                own permitted kitchen and not meals cooked in a client&apos;s kitchen. Each one that isn&apos;t
+                cancelled counts its &ldquo;Meals served&rdquo;, or its servings when that&apos;s blank, on the
+                session&apos;s date. New sessions start ticked; untick it for a client&apos;s kitchen. Sessions from
+                before you turned this on aren&apos;t marked and don&apos;t count: to count one, open it, tap Edit
+                costs and tick the box.
+              </p>
               <p className="text-xs text-gray-500">
-                Meals: every session that isn&apos;t cancelled counts its &ldquo;Meals served&rdquo;, or its servings
-                when that&apos;s blank, on the session&apos;s date. Sales: your paid invoices for the calendar year,
-                the same revenue as Profit &amp; Loss.
+                Sales: all paid invoices this calendar year, the same revenue as Profit &amp; Loss. That includes
+                work in clients&apos; kitchens, so it may read higher than your home kitchen sales.
               </p>
             </div>
           )}

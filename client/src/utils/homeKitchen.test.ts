@@ -3,8 +3,9 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  CALIFORNIA_MEHKO_LIMITS_2026, limitStatus, limitWarnings, limitsDraftError, limitsDraftFrom, limitsPayload,
-  mealsCounted, mealsServedError, turnOn, weekLabel,
+  CALIFORNIA_MEHKO_LIMITS_2026, NEW_SESSION_PREPARED_AT_HOME, isPreparedAtHome, limitStatus, limitWarnings,
+  limitsDraftError, limitsDraftFrom, limitsPayload, mealsCounted, mealsServedError, mealsTowardLimits,
+  newSessionHomeFields, turnOn, weekLabel,
 } from './homeKitchen';
 import type { HomeKitchenSummary } from '../types';
 
@@ -12,7 +13,7 @@ const summary = (over: Partial<HomeKitchenSummary> = {}): HomeKitchenSummary => 
   enabled: true,
   limits: { enabled: true, meals_per_day: 30, meals_per_week: 90, annual_sales: 110442 },
   date: '2026-12-30', week_start: '2026-12-28', week_end: '2027-01-03',
-  day_meals: 0, week_meals: 0, year: 2026, year_sales: 0,
+  day_meals: 0, week_meals: 0, week_unmarked: 0, year: 2026, year_sales: 0,
   ...over,
 });
 
@@ -24,6 +25,35 @@ describe('limitStatus', () => {
     expect(limitStatus(31, 30)).toBe('over');
     expect(limitStatus(88_354, 110_442)).toBe('close');
     expect(limitStatus(0, 90)).toBe('ok');
+  });
+});
+
+describe('made in my home kitchen', () => {
+  it('starts ticked on a new session and is sent only while the limits are on', () => {
+    expect(NEW_SESSION_PREPARED_AT_HOME).toBe(true);
+    const draft = { prepared_at_home: NEW_SESSION_PREPARED_AT_HOME, meals_served: '' };
+    expect(newSessionHomeFields(true, draft)).toEqual({ prepared_at_home: true, meals_served: null });
+    expect(newSessionHomeFields(true, { prepared_at_home: false, meals_served: '12' }))
+      .toEqual({ prepared_at_home: false, meals_served: 12 });
+    // Limits off: left unmarked, whatever the draft says.
+    expect(newSessionHomeFields(false, draft)).toEqual({ prepared_at_home: null, meals_served: null });
+  });
+
+  it('ticks the box only for sessions marked 1; unmarked (null) ones stay unticked', () => {
+    expect(isPreparedAtHome(1)).toBe(true);
+    expect(isPreparedAtHome(0)).toBe(false);
+    expect(isPreparedAtHome(null)).toBe(false);
+    expect(isPreparedAtHome(undefined)).toBe(false);
+  });
+
+  it('adds meals toward the limits only when made in the home kitchen', () => {
+    expect(mealsTowardLimits(true, '', 4)).toBe(4);
+    expect(mealsTowardLimits(true, '12', 4)).toBe(12);
+    expect(mealsTowardLimits(false, '12', 4)).toBe(0);
+    expect(mealsTowardLimits(false, null, 6)).toBe(0);
+    // So an unticked session never warns.
+    expect(limitWarnings(summary({ day_meals: 30 }), mealsTowardLimits(false, '50', 4))).toEqual([]);
+    expect(limitWarnings(summary({ day_meals: 30 }), mealsTowardLimits(true, '1', 4))).toHaveLength(1);
   });
 });
 

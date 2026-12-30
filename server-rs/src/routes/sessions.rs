@@ -350,6 +350,15 @@ fn body_meals(body: &JsonBody) -> Result<Option<Option<i32>>, AppError> {
         .transpose()
 }
 
+/// `prepared_at_home` from the body: `None` = absent, `Some(None)` = not
+/// marked (null), `Some(Some(b))` true or false (or 1 / 0). Anything else is
+/// a 400.
+fn body_home(body: &JsonBody) -> Result<Option<Option<bool>>, AppError> {
+    body.get("prepared_at_home")
+        .map(|raw| home_kitchen::flag(raw, "prepared_at_home"))
+        .transpose()
+}
+
 /// GET /api/sessions row.
 #[derive(Debug, Serialize, FromRow, TS)]
 #[ts(export)]
@@ -477,13 +486,14 @@ async fn create(mut t: Tenant, body: JsonBody) -> DbResult<(StatusCode, Json<Ses
     let servings = body_servings(&body)?.unwrap_or(4);
     let miles = body_miles(&body)?.flatten();
     let meals = body_meals(&body)?.flatten();
+    let home = body_home(&body)?.flatten();
 
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO sessions (
            account_id, client_id, session_date, session_time, serving_size, session_window_hours,
            status, service_fee, ingredient_cost, chef_notes, template_name, repeat_every_weeks,
-           miles_driven, meals_served
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id",
+           miles_driven, meals_served, prepared_at_home
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id",
     )
     .bind(account)
     .bind(client_id)
@@ -502,6 +512,7 @@ async fn create(mut t: Tenant, body: JsonBody) -> DbResult<(StatusCode, Json<Ses
     .bind(repeat)
     .bind(miles)
     .bind(meals)
+    .bind(home)
     .fetch_one(&mut *t.tx)
     .await?;
 
@@ -537,6 +548,7 @@ async fn update(
     let repeat = body_repeat(&body)?;
     let miles = body_miles(&body)?;
     let meals = body_meals(&body)?;
+    let home = body_home(&body)?;
     // If reassigning the client, the target must exist and be active
     if body.has("client_id")
         && !active_client(&mut t.tx, body_id(body.get("client_id")), account).await?
@@ -586,6 +598,10 @@ async fn update(
     }
     if let Some(m) = meals {
         sets.push("meals_served = ").push_bind_unseparated(m);
+        changed = true;
+    }
+    if let Some(h) = home {
+        sets.push("prepared_at_home = ").push_bind_unseparated(h);
         changed = true;
     }
     if body.has("serving_size") {
@@ -712,8 +728,8 @@ async fn clone(
         "INSERT INTO sessions (
            account_id, client_id, session_date, session_time, serving_size, session_window_hours,
            status, service_fee, ingredient_cost, chef_notes, template_name,
-           miles_driven, meals_served
-         ) VALUES ($1, $2, $3, $4, $5, $6, 'Pending', $7, $8, $9, $10, $11, $12) RETURNING id",
+           miles_driven, meals_served, prepared_at_home
+         ) VALUES ($1, $2, $3, $4, $5, $6, 'Pending', $7, $8, $9, $10, $11, $12, $13) RETURNING id",
     )
     .bind(t.account.id)
     .bind(src.client_id)
@@ -727,6 +743,7 @@ async fn clone(
     .bind(&src.template_name)
     .bind(src.miles_driven)
     .bind(src.meals_served)
+    .bind(src.prepared_at_home)
     .fetch_one(&mut *t.tx)
     .await?;
     sqlx::query(
@@ -758,9 +775,10 @@ pub struct CompletedSession {
 }
 
 /// Books the follow-up of repeating session `id`: same client, time, menu,
-/// fees, miles and meals, `repeat_every_weeks` later, Pending. A no-op for one-off
-/// or undated sessions and for inactive clients. The unique index on
-/// `(account_id, repeat_of)` makes it happen at most once per session.
+/// fees, miles, meals and home kitchen mark, `repeat_every_weeks` later,
+/// Pending. A no-op for one-off or undated sessions and for inactive clients.
+/// The unique index on `(account_id, repeat_of)` makes it happen at most once
+/// per session.
 /// Returns the follow-up (new or existing), if there is one.
 async fn book_repeat(
     conn: &mut PgConnection,
@@ -771,12 +789,13 @@ async fn book_repeat(
         "INSERT INTO sessions (
            account_id, client_id, session_date, session_time, serving_size, session_window_hours,
            status, service_fee, ingredient_cost, chef_notes, template_name,
-           repeat_every_weeks, repeat_of, miles_driven, meals_served
+           repeat_every_weeks, repeat_of, miles_driven, meals_served, prepared_at_home
          )
          SELECT s.account_id, s.client_id, s.session_date + s.repeat_every_weeks * 7,
                 s.session_time, s.serving_size, s.session_window_hours, 'Pending',
                 s.service_fee, s.ingredient_cost, s.chef_notes, s.template_name,
-                s.repeat_every_weeks, s.id, s.miles_driven, s.meals_served
+                s.repeat_every_weeks, s.id, s.miles_driven, s.meals_served,
+                s.prepared_at_home
          FROM sessions s JOIN clients c ON c.id = s.client_id
          WHERE s.id = $1 AND s.account_id = $2
            AND s.repeat_every_weeks IS NOT NULL AND s.session_date IS NOT NULL

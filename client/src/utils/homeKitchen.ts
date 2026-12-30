@@ -6,7 +6,10 @@
  * day, meals a week and annual gross sales a home kitchen permit allows. The
  * chef keeps their own limits in Settings; the server checks the same ranges
  * (server-rs routes/home_kitchen.rs) and counts the meals and sales
- * (GET /api/home-kitchen/summary). Platebook doesn't check legal compliance.
+ * (GET /api/home-kitchen/summary). Only sessions the chef marks "Made in my
+ * home kitchen" count toward the meal limits: the permit covers the chef's own
+ * kitchen, not meals cooked in a client's. The app doesn't check legal
+ * compliance.
  */
 import type { HomeKitchenLimits, HomeKitchenSummary } from '../types';
 import { fmtSessionDate } from './dateUtils';
@@ -74,6 +77,41 @@ export function mealsCounted(mealsServed: string | number | null | undefined, se
   if (typeof mealsServed === 'number') return mealsServed;
   const n = typeof mealsServed === 'string' ? wholeOrNull(mealsServed) : null;
   return n ?? (servings || 0);
+}
+
+/**
+ * New sessions start ticked "Made in my home kitchen" while the limits are
+ * on; the chef unticks it for a session cooked in a client's kitchen.
+ */
+export const NEW_SESSION_PREPARED_AT_HOME = true;
+
+/** A session's saved mark as the checkbox: ticked only for 1 (null = not marked, which doesn't count). */
+export function isPreparedAtHome(v: 0 | 1 | null | undefined): boolean {
+  return v === 1;
+}
+
+/** The meals a session adds toward the limits: none unless it's made in the home kitchen. */
+export function mealsTowardLimits(
+  preparedAtHome: boolean,
+  mealsServed: string | number | null | undefined,
+  servings: number | null | undefined,
+): number {
+  return preparedAtHome ? mealsCounted(mealsServed, servings) : 0;
+}
+
+/**
+ * The home kitchen fields a new session sends. The mark goes only while the
+ * limits are on; otherwise the session is left unmarked (null), like every
+ * session from before the limits were turned on.
+ */
+export function newSessionHomeFields(
+  limitsOn: boolean,
+  draft: { prepared_at_home: boolean; meals_served: string },
+): { prepared_at_home: boolean | null; meals_served: number | null } {
+  return {
+    prepared_at_home: limitsOn ? draft.prepared_at_home : null,
+    meals_served: wholeOrNull(draft.meals_served),
+  };
 }
 
 /** The Settings card's inputs, as typed. */

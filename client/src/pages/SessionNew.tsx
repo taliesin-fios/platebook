@@ -18,9 +18,11 @@ import type {
 import { toggleable } from '../utils/keyboardActivate';
 import { dishes, plural } from '../utils/plural';
 import { fmtMiles, milesError, optionalNumber } from '../utils/mileage';
-import { limitWarnings, mealsCounted, mealsServedError, wholeOrNull } from '../utils/homeKitchen';
+import {
+  NEW_SESSION_PREPARED_AT_HOME, limitWarnings, mealsServedError, mealsTowardLimits, newSessionHomeFields,
+} from '../utils/homeKitchen';
 import { useHomeKitchenSummary } from '../hooks/useHomeKitchenSummary';
-import { HomeKitchenWarning } from '../components/HomeKitchenCard';
+import { HomeKitchenWarning, MadeAtHomeCheckbox } from '../components/HomeKitchenCard';
 
 /** The new session being built across the wizard steps. */
 interface SessionDraft {
@@ -37,6 +39,8 @@ interface SessionDraft {
   miles_driven: string;
   /** Meals served as typed ('' = count the servings), for the home kitchen limits. */
   meals_served: string;
+  /** "Made in my home kitchen": only these sessions count toward the limits (sent only while they're on). */
+  prepared_at_home: boolean;
   chef_notes: string;
   recipe_ids: Id[];
   repeat_every_weeks: number | null;
@@ -91,6 +95,7 @@ export default function SessionNew() {
     ingredient_cost: 0,
     miles_driven: '',
     meals_served: '',
+    prepared_at_home: NEW_SESSION_PREPARED_AT_HOME,
     chef_notes: '',
     recipe_ids: [],
     repeat_every_weeks: null,
@@ -207,7 +212,8 @@ export default function SessionNew() {
   // (not block) when this session would go over.
   const limitsOn = !!settings.home_kitchen?.enabled;
   const homeKitchen = useHomeKitchenSummary({ enabled: limitsOn && !!session.session_date, date: session.session_date });
-  const mealsThisSession = mealsCounted(session.meals_served, session.serving_size);
+  // Sessions cooked in a client's kitchen add nothing toward the limits.
+  const mealsThisSession = mealsTowardLimits(session.prepared_at_home, session.meals_served, session.serving_size);
   const limitProblems = homeKitchen && homeKitchen.date === session.session_date
     ? limitWarnings(homeKitchen, mealsThisSession)
     : [];
@@ -256,7 +262,7 @@ export default function SessionNew() {
     if (!session.client_id) { show('Select a client', 'error'); return; }
     const milesProblem = milesError(session.miles_driven);
     if (milesProblem) { show(milesProblem, 'error'); return; }
-    const mealsProblem = mealsServedError(session.meals_served);
+    const mealsProblem = limitsOn && session.prepared_at_home ? mealsServedError(session.meals_served) : null;
     if (mealsProblem) { show(mealsProblem, 'error'); return; }
 
     // Check for allergen conflicts in selection
@@ -273,7 +279,7 @@ export default function SessionNew() {
         ...session,
         client_id: parseInt(session.client_id, 10),
         miles_driven: optionalNumber(session.miles_driven),
-        meals_served: wholeOrNull(session.meals_served),
+        ...newSessionHomeFields(limitsOn, session),
         // The server re-checks allergens and refuses an unacknowledged conflict.
         allergen_acknowledged: hasConflicts && allergenAcknowledged,
       };
@@ -440,7 +446,10 @@ export default function SessionNew() {
                 </div>
                 <p className="text-xs text-gray-500 mt-1.5">Grocery amounts scale from each recipe’s own servings to this number.</p>
               </div>
-              {limitsOn && (
+              <MadeAtHomeCheckbox limitsOn={limitsOn} id="sessionnew-prepared-at-home"
+                checked={session.prepared_at_home}
+                onChange={checked => setSession(prev => ({ ...prev, prepared_at_home: checked }))} />
+              {limitsOn && session.prepared_at_home && (
                 <div>
                   <label htmlFor="sessionnew-meals-served" className="block text-sm font-medium text-gray-700 mb-1.5">Meals served</label>
                   <input id="sessionnew-meals-served"
@@ -722,6 +731,9 @@ export default function SessionNew() {
                 <div className="flex justify-between"><span className="text-sm text-gray-500">Time</span><span className="text-sm font-medium">{fmtSessionTime(session.session_time)}</span></div>
                 <div className="flex justify-between"><span className="text-sm text-gray-500">Serving Size</span><span className="text-sm font-medium">{session.serving_size}</span></div>
                 {limitsOn && (
+                  <div className="flex justify-between"><span className="text-sm text-gray-500">Made in my home kitchen</span><span className="text-sm font-medium">{session.prepared_at_home ? 'Yes' : 'No'}</span></div>
+                )}
+                {limitsOn && session.prepared_at_home && (
                   <div className="flex justify-between"><span className="text-sm text-gray-500">Meals served</span><span className="text-sm font-medium">{mealsThisSession}</span></div>
                 )}
                 <div className="flex justify-between"><span className="text-sm text-gray-500">Status</span><span className="text-sm font-medium">{session.status}</span></div>

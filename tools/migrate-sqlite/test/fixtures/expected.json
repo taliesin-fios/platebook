@@ -201,6 +201,7 @@
             "pdf_email_failed_at": null,
             "miles_driven": null,
             "meals_served": null,
+            "prepared_at_home": null,
             "account_id": 1,
             "dish_count": 1
           },
@@ -226,6 +227,7 @@
             "pdf_email_failed_at": null,
             "miles_driven": null,
             "meals_served": null,
+            "prepared_at_home": null,
             "account_id": 1,
             "dish_count": 1
           }
@@ -992,6 +994,7 @@
           "pdf_email_failed_at": null,
           "miles_driven": null,
           "meals_served": null,
+          "prepared_at_home": null,
           "account_id": 1,
           "client_name": "Alpha Kitchen Client",
           "client_email": "jo@example.com",
@@ -1022,6 +1025,7 @@
           "pdf_email_failed_at": null,
           "miles_driven": null,
           "meals_served": null,
+          "prepared_at_home": null,
           "account_id": 1,
           "client_name": "Alpha Kitchen Client",
           "client_email": "jo@example.com",
@@ -1053,6 +1057,7 @@
         "pdf_email_failed_at": null,
         "miles_driven": null,
         "meals_served": null,
+        "prepared_at_home": null,
         "account_id": 1,
         "client_name": "Alpha Kitchen Client",
         "client_email": "jo@example.com",
@@ -3284,6 +3289,7 @@
             "pdf_email_failed_at": null,
             "miles_driven": null,
             "meals_served": null,
+            "prepared_at_home": null,
             "account_id": 1
           },
           {
@@ -3308,6 +3314,7 @@
             "pdf_email_failed_at": null,
             "miles_driven": null,
             "meals_served": null,
+            "prepared_at_home": null,
             "account_id": 1
           }
         ],
@@ -3703,6 +3710,7 @@
             "pdf_email_failed_at": null,
             "miles_driven": null,
             "meals_served": null,
+            "prepared_at_home": null,
             "account_id": 2,
             "dish_count": 1
           }
@@ -3799,6 +3807,7 @@
           "pdf_email_failed_at": null,
           "miles_driven": null,
           "meals_served": null,
+          "prepared_at_home": null,
           "account_id": 2,
           "client_name": "Beta Bistro Client",
           "client_email": "jo@example.com",
@@ -3830,6 +3839,7 @@
         "pdf_email_failed_at": null,
         "miles_driven": null,
         "meals_served": null,
+        "prepared_at_home": null,
         "account_id": 2,
         "client_name": "Beta Bistro Client",
         "client_email": "jo@example.com",
@@ -4069,6 +4079,7 @@
             "pdf_email_failed_at": null,
             "miles_driven": null,
             "meals_served": null,
+            "prepared_at_home": null,
             "account_id": 2
           }
         ],

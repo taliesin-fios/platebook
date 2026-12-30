@@ -27,4 +27,9 @@ miles_driven: number | null,
  * Meals the session serves, for the home kitchen limits (NULL = not
  * entered: the limits count `serving_size`).
  */
-meals_served: number | null, };
+meals_served: number | null, 
+/**
+ * Marked "Made in my home kitchen": only these sessions count toward
+ * the home kitchen limits (NULL = not marked, doesn't count).
+ */
+prepared_at_home: 0 | 1 | null, };

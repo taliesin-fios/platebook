@@ -17,7 +17,7 @@ async function setUp(chef) {
   return { client: client.body, recipe: recipe.body };
 }
 
-test('a chef turns on home kitchen limits, sees them on the Dashboard and is warned before going over', async ({ page, chef }) => {
+test('a chef turns on home kitchen limits, marks sessions made at home, sees them on the Dashboard and is warned before going over', async ({ page, chef }) => {
   const errors = watchErrors(page);
   const { client, recipe } = await setUp(chef);
   const today = await localToday(page);
@@ -37,7 +37,9 @@ test('a chef turns on home kitchen limits, sees them on the Dashboard and is war
   await expect(page.getByLabel('Annual gross sales ($)')).toHaveValue('110442');
   await expect(page.getByText(/California's 2026 limits for home kitchen permits/)).toBeVisible();
   await expect(page.getByText(/Check your county permit/)).toBeVisible();
-  await expect(page.getByText(/doesn't check legal compliance/)).toBeVisible();
+  await expect(page.getByText(/Menustead tracks these limits as a guide and doesn't check legal compliance/)).toBeVisible();
+  await expect(page.getByTestId('settings-home-kitchen-counting')).toContainText('only sessions marked “Made in my home kitchen” count');
+  await expect(page.getByText(/Sales: all paid invoices this calendar year/)).toBeVisible();
   await expect(page.getByText('Monday to Sunday')).toBeVisible();
   await expectNoSidewaysScroll(page);
   // A typo is refused with a message.
@@ -50,11 +52,18 @@ test('a chef turns on home kitchen limits, sees them on the Dashboard and is war
   expect((await chef.api('GET', '/api/settings')).body.home_kitchen)
     .toEqual({ enabled: true, meals_per_day: 30, meals_per_week: 90, annual_sales: 110442 });
 
-  // 25 meals already booked today.
+  // 25 meals already booked today in the home kitchen, and one session that
+  // isn't marked either way (like those from before the limits): not counted.
   const booked = await chef.api('POST', '/api/sessions', {
-    client_id: client.id, session_date: today, serving_size: 5, meals_served: 25, recipe_ids: [recipe.id],
+    client_id: client.id, session_date: today, serving_size: 5, meals_served: 25, prepared_at_home: true,
+    recipe_ids: [recipe.id],
   });
   expect(booked.status, JSON.stringify(booked.body)).toBe(201);
+  const older = await chef.api('POST', '/api/sessions', {
+    client_id: client.id, session_date: today, serving_size: 4, recipe_ids: [recipe.id],
+  });
+  expect(older.status, JSON.stringify(older.body)).toBe(201);
+  expect(older.body.prepared_at_home).toBe(null);
 
   // The Dashboard card: figures, bars with text and the status in words.
   await page.goto('/');
@@ -67,6 +76,10 @@ test('a chef turns on home kitchen limits, sees them on the Dashboard and is war
   await expect(card.getByTestId('home-kitchen-week')).toContainText('25 of 90');
   await expect(card.getByTestId('home-kitchen-week')).toContainText('(Monday to Sunday)');
   await expect(card.getByTestId('home-kitchen-sales')).toContainText('$0 of $110,442');
+  await expect(card.getByTestId('home-kitchen-sales')).toContainText('All paid invoices this year');
+  const counting = card.getByTestId('home-kitchen-counting');
+  await expect(counting).toContainText('Meals count only for sessions marked “Made in my home kitchen”');
+  await expect(counting).toContainText('1 session this week isn’t marked yet.');
   await expectNoSidewaysScroll(page);
 
   // A new session that would go over today's limit: warned, not blocked.
@@ -74,6 +87,9 @@ test('a chef turns on home kitchen limits, sees them on the Dashboard and is war
   await page.getByLabel('Client').selectOption(String(client.id));
   await page.getByRole('button', { name: 'Next →' }).click();
   await page.getByLabel(/^Date/).fill(today);
+  // Made in my home kitchen: shown with the limits on, ticked by default.
+  const atHome = page.getByRole('checkbox', { name: 'Made in my home kitchen' });
+  await expect(atHome).toBeChecked();
   const meals = page.getByLabel('Meals served');
   await expect(meals).toHaveAttribute('placeholder', 'Same as servings (4)');
   // Blank counts the 4 servings: 29, under the limit.
@@ -84,6 +100,13 @@ test('a chef turns on home kitchen limits, sees them on the Dashboard and is war
   await expect(warning).toContainText('over your limit of 30 a day');
   await expect(warning).toContainText('You can still save.');
   await expectNoSidewaysScroll(page);
+  // Cooked in the client's kitchen instead: nothing counts, no warning.
+  await atHome.uncheck();
+  await expect(page.getByTestId('home-kitchen-warning')).toHaveCount(0);
+  await expect(page.getByLabel('Meals served')).toHaveCount(0);
+  await atHome.check();
+  await expect(meals).toHaveValue('6');
+  await expect(warning).toContainText('This makes 31 meals on');
   await page.getByRole('button', { name: 'Next →' }).click();
   await page.getByRole('checkbox', { name: /Market Curry/ }).click();
   await page.getByRole('button', { name: 'Next → (1 dish)' }).click();
@@ -92,7 +115,10 @@ test('a chef turns on home kitchen limits, sees them on the Dashboard and is war
   await page.getByRole('button', { name: 'Create Session' }).click();
   await page.waitForURL(/\/sessions\/\d+$/);
   const id = Number(new URL(page.url()).pathname.split('/').pop());
-  expect((await chef.api('GET', `/api/sessions/${id}`)).body.meals_served).toBe(6);
+  const created = (await chef.api('GET', `/api/sessions/${id}`)).body;
+  expect(created.meals_served).toBe(6);
+  expect(created.prepared_at_home).toBe(1);
+  await expect(page.getByTestId('session-prepared-at-home')).toHaveText('Yes');
 
   await page.goto('/');
   await expect(page.getByTestId('home-kitchen-day')).toContainText('31 of 30');
@@ -112,6 +138,26 @@ test('a chef turns on home kitchen limits, sees them on the Dashboard and is war
   await page.goto('/');
   await expect(page.getByTestId('home-kitchen-day')).toContainText('27 of 30');
 
+  // Marking the older session: unticked until the chef ticks it.
+  await page.goto(`/sessions/${older.body.id}`);
+  await expect(page.getByTestId('session-prepared-at-home')).toHaveText('Not marked (not counted)');
+  await page.getByRole('button', { name: 'Edit costs' }).click();
+  const mark = page.getByRole('checkbox', { name: 'Made in my home kitchen' });
+  await expect(mark).not.toBeChecked();
+  await expect(page.getByLabel('Meals Served')).toHaveCount(0);
+  await mark.check();
+  // Its 4 servings would make 31.
+  await expect(page.getByTestId('home-kitchen-warning')).toContainText('This makes 31 meals on');
+  await page.getByLabel('Meals Served').fill('3');
+  await expect(page.getByTestId('home-kitchen-warning')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Costs updated')).toBeVisible();
+  await expect(page.getByTestId('session-prepared-at-home')).toHaveText('Yes');
+  expect((await chef.api('GET', `/api/sessions/${older.body.id}`)).body.prepared_at_home).toBe(1);
+  await page.goto('/');
+  await expect(page.getByTestId('home-kitchen-day')).toContainText('30 of 30');
+  await expect(page.getByTestId('home-kitchen-counting')).not.toContainText('marked yet');
+
   // Turning it off hides the card and the field.
   await page.goto('/settings');
   await page.getByRole('checkbox', { name: /Track home kitchen limits/ }).uncheck();
@@ -120,5 +166,11 @@ test('a chef turns on home kitchen limits, sees them on the Dashboard and is war
   expect((await chef.api('GET', '/api/settings')).body.home_kitchen.enabled).toBe(false);
   await page.goto('/');
   await expect(page.getByTestId('home-kitchen-card')).toHaveCount(0);
+  await page.goto('/sessions/new');
+  await page.getByLabel('Client').selectOption(String(client.id));
+  await page.getByRole('button', { name: 'Next →' }).click();
+  await expect(page.getByLabel(/^Date/)).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: 'Made in my home kitchen' })).toHaveCount(0);
+  await expect(page.getByLabel('Meals served')).toHaveCount(0);
   expect(errors).toEqual([]);
 });

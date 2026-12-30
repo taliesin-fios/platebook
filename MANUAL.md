@@ -229,7 +229,7 @@ Your home screen. Shows at a glance:
 
 The **Next Session** card shows your next upcoming session. Below that is a list of recent sessions.
 
-**Home kitchen limits** (only when you turn them on in **Settings → Home kitchen limits**) — a card with **Meals today**, **Meals this week** (Monday to Sunday, in your time zone) and **Sales so far** this calendar year, each against your limit with a bar, the numbers and a status in words: **Fine**, **Getting close** (80% of the limit or more) or **Over the limit**, with how many are left or over. Meals are counted from your sessions (see Settings below); sales are your paid invoices for the year, the same revenue as **Costs → Profit & Loss**. It's a guide only: Platebook doesn't check legal compliance.
+**Home kitchen limits** (only when you turn them on in **Settings → Home kitchen limits**) — a card with **Meals today**, **Meals this week** (Monday to Sunday, in your time zone) and **Sales so far** this calendar year, each against your limit with a bar, the numbers and a status in words: **Fine**, **Getting close** (80% of the limit or more) or **Over the limit**, with how many are left or over. Meals are counted only from sessions marked **Made in my home kitchen** (see Settings below), and the card says how many of this week's sessions aren't marked yet; sales are all your paid invoices for the year, the same revenue as **Costs → Profit & Loss**. It's a guide only and doesn't check legal compliance.
 
 ---
 
@@ -348,7 +348,7 @@ Each session card shows: client name, date, time, status badge, dish count, serv
 #### Tab 4: Costing
 - Service fee, ingredient cost, gross margin, margin %
 - Miles driven (round trip), counted in Profit & Loss at your mileage rate for the session's year
-- Meals served (only with **Home kitchen limits** on), for your limits; blank counts the serving size. **Edit costs** warns if the new number would put that day or week over a limit
+- Made in my home kitchen and Meals served (only with **Home kitchen limits** on): tick **Made in my home kitchen** under **Edit costs** for a session you cooked in your own permitted kitchen, so it counts toward your limits; then **Meals served** appears (blank counts the serving size). Sessions from before you turned the limits on show **Not marked (not counted)** until you tick it. **Edit costs** warns if the change would put that day or week over a limit
 - Click any value to edit it inline
 - Margin color: green (≥60%), amber (≥40%), red (<40%)
 
@@ -412,12 +412,13 @@ Configure Platebook to match your business.
 
 **Mileage rates** — your mileage rate in dollars per mile for each year, for **Costs → Profit & Loss**. The card lists this year, any year with a saved rate and any year with sessions that have miles; **Add year** adds another. There's no default: use the rate your tax adviser gives you, or the IRS standard mileage rate for that year. Each year keeps its own rate, so entering a new year's rate leaves past years as they were, and fixing a year's rate updates that year's Profit & Loss. Leave a year blank if you don't track mileage.
 
-**Home kitchen limits** — off until you turn it on. For chefs with a California home kitchen permit (a Microenterprise Home Kitchen Operation, MEHKO), or any permit with similar caps. Turning it on fills in California's 2026 limits (30 meals a day, 90 meals a week and $110,442 in annual gross sales); change them to match your county permit, since counties issue the permits and the sales limit changes every year. Platebook tracks these limits as a guide and doesn't check legal compliance. While it's on:
-- Every session that isn't **Cancelled** counts its **Meals served** on its date, or its serving size when you leave **Meals served** blank. **Meals served** appears in the new-session wizard's Schedule step and under **Edit costs** on a session's page; for meal prep, enter dishes × servings.
+**Home kitchen limits** — off until you turn it on. For chefs with a California home kitchen permit (a Microenterprise Home Kitchen Operation, MEHKO), or any permit with similar caps. Turning it on fills in California's 2026 limits (30 meals a day, 90 meals a week and $110,442 in annual gross sales); change them to match your county permit, since counties issue the permits and the sales limit changes every year. The app tracks these limits as a guide and doesn't check legal compliance. While it's on:
+- Only sessions marked **Made in my home kitchen** count toward the meal limits, because the permit covers meals made in your own kitchen, not meals you cook in a client's kitchen. The checkbox is in the new-session wizard's Schedule step (ticked by default; untick it for a client's kitchen) and under **Edit costs** on a session's page. Sessions from before you turned the limits on aren't marked and don't count: to count one, open it, tap **Edit costs** and tick the box. Duplicated and repeat sessions keep the mark.
+- Every marked session that isn't **Cancelled** counts its **Meals served** on its date, or its serving size when you leave **Meals served** blank. **Meals served** appears next to the checkbox while it's ticked; for meal prep, enter dishes × servings.
 - The week runs Monday to Sunday; days follow your time zone (**Reminder Emails → Your time zone**).
-- Sales are the calendar year's paid invoices (before sales tax), exactly as **Costs → Profit & Loss** counts revenue.
+- Sales are all of the calendar year's paid invoices (before sales tax), exactly as **Costs → Profit & Loss** counts revenue. That includes work in clients' kitchens (it isn't split), so it may read higher than your home kitchen sales alone.
 - The Dashboard shows the card described above, and when a new or edited session would put its day or week over a meal limit, the form shows a warning. You can still save.
-Turning it off hides the card and the field and keeps your numbers for next time.
+Turning it off hides the card and the fields and keeps your numbers and marks for next time.
 
 **Reminder Emails** — off until you turn them on. See [Reminder Emails](#reminder-emails) below.
 
@@ -446,7 +447,7 @@ Pick a client from the dropdown. Their allergens, dietary style, and serving siz
 - Session window in hours (default 3.0)
 - Status (Pending or Confirmed)
 - Recurring (optional): every week, or every 2, 3 or 4 weeks
-- Meals served (only with **Home kitchen limits** on): the meals this session counts toward your limits; blank counts the serving size. A warning appears here, and again on the Review step, if the session would put that day or week over a limit (you can still save)
+- Made in my home kitchen and Meals served (only with **Home kitchen limits** on): the box starts ticked; untick it if you'll cook in the client's kitchen, and the session won't count toward your limits. While it's ticked, **Meals served** is the meals this session counts; blank counts the serving size. A warning appears here, and again on the Review step, if the session would put that day or week over a limit (you can still save)
 
 **Step 3 — Menu**
 This is the most important step.

@@ -205,6 +205,11 @@ pub struct SessionRow {
     /// Meals the session serves, for the home kitchen limits (NULL = not
     /// entered: the limits count `serving_size`).
     pub meals_served: Option<i32>,
+    /// Marked "Made in my home kitchen": only these sessions count toward
+    /// the home kitchen limits (NULL = not marked, doesn't count).
+    #[serde(serialize_with = "opt_bool_as_int::serialize")]
+    #[ts(type = "0 | 1 | null")]
+    pub prepared_at_home: Option<bool>,
 }
 
 /// One `session_templates` row with `recipe_ids` parsed.
