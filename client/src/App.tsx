@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: LicenseRef-PolyForm-Shield-1.0.0
 // Copyright (c) 2026 taliesin-fios. Platebook: https://github.com/taliesin-fios/platebook
 
-import { useState, useEffect, createContext, useContext, Suspense, lazy, type ReactNode } from 'react';
+import { useState, useEffect, useCallback, createContext, useContext, Suspense, lazy, type ReactNode } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router';
 import { ToastProvider } from './components/Toast';
 import BottomNav from './components/BottomNav';
 import SideNav from './components/SideNav';
 import ErrorBoundary from './components/ErrorBoundary';
 import DemoBanner from './components/DemoBanner';
+import UpdateBanner from './components/UpdateBanner';
+import { snapshots } from './offline/snapshotStore';
+import { isNetworkError, isUnreachableStatus, useOnline, useRecheckWhileUnreachable } from './offline/network';
+import { registerServiceWorker, unregisterServiceWorker } from './pwa/register';
 import { APP_NAME } from './constants';
 import type { AppSettings, Chef, Settings } from './types';
 // Login and Welcome are loaded eagerly — they're the first thing an
@@ -15,6 +19,8 @@ import type { AppSettings, Chef, Settings } from './types';
 // than the small extra KB.
 import Login from './pages/Login';
 import Welcome from './pages/Welcome';
+// Loaded eagerly too: it is what opens when there's no connection.
+import OfflineApp, { sessionIdFromPath } from './pages/OfflineSession';
 
 // Every other route is lazy-loaded so its JS (and any heavy library it pulls
 // in, e.g. recharts) only downloads when that page is
@@ -80,29 +86,78 @@ const isBookingPath = (pathname: string) =>
 const isAccountPath = (pathname: string) => ACCOUNT_PATHS.includes(pathname);
 const isPublicPath  = (pathname: string) => isAccountPath(pathname) || isBookingPath(pathname);
 
+/** Signs out, deleting this device's offline copies and the service worker first. */
+export async function signOut(): Promise<void> {
+  await snapshots.clearAll();
+  await unregisterServiceWorker();
+  await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+  window.location.href = '/login';
+}
+
+type AuthState = 'loading' | 'ok' | 'none' | 'offline';
+
 // ── Auth gate — checks /api/auth/me on mount ──────────────────────────────────
 // Signed out → welcome (from /) or sign-in (deep links).
 // Signed in, onboarding unfinished → /onboarding.
+// No connection → the saved offline copies (OfflineApp), until it's back.
 function AuthGate({ children }: { children: ReactNode }) {
   const location = useLocation();
-  const [authState, setAuthState] = useState<'loading' | 'ok' | 'none'>('loading');
+  const [authState, setAuthState] = useState<AuthState>('loading');
   const [chef, setChef] = useState<Chef | null>(null);
+  // Bumped to ask /api/auth/me again. A re-check keeps the offline view on
+  // screen (no "Loading…" in between) until the answer comes.
+  const [check, setCheck] = useState(0);
+  // Checks in a row that couldn't reach the server (sets the retry backoff).
+  const [failedChecks, setFailedChecks] = useState(0);
   const path = location.pathname;
 
   useEffect(() => {
+    let live = true;
+    const unreachable = () => {
+      setFailedChecks(n => n + 1);
+      setAuthState('offline');
+    };
     fetch('/api/auth/me')
-      .then(r => {
-        if (r.ok) return r.json();
-        throw new Error('not authenticated');
+      .then(async r => {
+        if (!live) return;
+        if (r.ok) {
+          const data = (await r.json()) as Chef;
+          // Offline copies are only ever this account's.
+          void snapshots.forgetOtherAccounts(data.id);
+          setChef(data);
+          setFailedChecks(0);
+          setAuthState('ok');
+        } else if (isUnreachableStatus(r.status)) {
+          unreachable();
+        } else {
+          // Signed out (here or by the server): nothing of the account stays on the device.
+          if (r.status === 401) {
+            void snapshots.clearAll();
+            void unregisterServiceWorker();
+          }
+          setAuthState('none');
+        }
       })
-      .then((data: Chef) => { setChef(data); setAuthState('ok'); })
-      .catch(() => setAuthState('none'));
-  }, []);
+      .catch((err: unknown) => {
+        if (!live) return;
+        if (isNetworkError(err)) unreachable();
+        else setAuthState('none');
+      });
+    return () => { live = false; };
+  }, [check]);
 
-  const logout = async () => {
-    await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
-    window.location.href = '/login';
-  };
+  // Offline: check again when the browser is back online, or later on a
+  // backoff while it thinks it is (the server itself may be down), or when
+  // the chef taps "Try again".
+  const recheck = useCallback(() => setCheck(n => n + 1), []);
+  useRecheckWhileUnreachable(authState === 'offline', failedChecks, recheck);
+
+  // The service worker makes the app open with no signal (signed-in chefs only).
+  useEffect(() => {
+    if (authState === 'ok') registerServiceWorker();
+  }, [authState]);
+
+  const logout = signOut;
 
   // Client booking pages never depend on the chef's session
   if (isBookingPath(path)) {
@@ -143,6 +198,15 @@ function AuthGate({ children }: { children: ReactNode }) {
     );
   }
 
+  // No connection: the sessions saved on this device, read-only
+  if (authState === 'offline') {
+    return (
+      <AuthContext.Provider value={{ chef, logout }}>
+        <main className="app-main"><OfflineApp onRetry={recheck} /></main>
+      </AuthContext.Provider>
+    );
+  }
+
   // Not authenticated — first-time visitors see the welcome page
   if (authState === 'none') {
     return <Navigate to={path === '/' ? '/welcome' : '/login'} replace state={{ from: location }} />;
@@ -173,6 +237,19 @@ function PageLoadingFallback() {
   );
 }
 
+// ── A strip while the connection is gone (a session page shows its own) ──────
+function OfflineStrip() {
+  const online = useOnline();
+  const { pathname } = useLocation();
+  if (online || sessionIdFromPath(pathname) !== null) return null;
+  return (
+    <div role="status" className="bg-amber/15 border-b border-amber text-olive px-4 py-2 text-xs sm:text-sm">
+      <strong className="font-semibold">You’re offline.</strong>{' '}
+      Sessions you opened recently still open on this device; other pages need a connection.
+    </div>
+  );
+}
+
 // ── Chef shell — sidebar + bottom nav + main content ─────────────────────────
 function ChefShell({ children }: { children: ReactNode }) {
   const location = useLocation();
@@ -187,6 +264,8 @@ function ChefShell({ children }: { children: ReactNode }) {
     <div className="app-shell">
       <SideNav />
       <div className="app-content-col">
+        <UpdateBanner />
+        <OfflineStrip />
         <DemoBanner />
         <main className="app-main">
           <ErrorBoundary resetKey={location.key}>{children}</ErrorBoundary>

@@ -13,7 +13,7 @@ import { useToast } from '../components/Toast';
 import { apiCall, errorMessage } from '../hooks/useApi';
 import { emailSentMessage, errorCode, isRecordedEmailFailure } from '../utils/emailResult';
 import { useSingleFlight } from '../hooks/useSingleFlight';
-import { STATUS_COLORS, calcFeasibility, FEASIBILITY_COLORS, CATEGORY_BAR_COLORS, marginColor, REPEAT_OPTIONS } from '../constants';
+import { STATUS_COLORS, calcFeasibility, FEASIBILITY_COLORS, marginColor, REPEAT_OPTIONS } from '../constants';
 import { downloadServerPdf, pdfFilename } from '../utils/serverPdf';
 import { parseNum, type NumInput } from '../utils/numbers';
 import { regenerateWarning } from '../utils/groceryList';
@@ -21,25 +21,19 @@ import { fmtMiles, milesError, optionalNumber } from '../utils/mileage';
 import { editCostsHomeFields, isPreparedAtHome, limitWarnings, mealsCounted, mealsServedError, mealsTowardLimits } from '../utils/homeKitchen';
 import { useHomeKitchenSummary } from '../hooks/useHomeKitchenSummary';
 import { HomeKitchenWarning, MadeAtHomeCheckbox } from '../components/HomeKitchenCard';
-import { useAppSettings } from '../App';
-import { sinkTicked } from '../utils/groceryOrder';
+import { useAppSettings, useAuth } from '../App';
+import { groupByStoreSection, sinkTicked } from '../utils/groceryOrder';
+import { generateTimeline } from '../utils/sessionTimeline';
 import type {
-  CompletedSession, EmailSentResponse, Flag, GroceryItem, GroceryListResponse, InvoiceListItem, SessionDetail as SessionDetailData, SessionDish,
+  CompletedSession, EmailSentResponse, Flag, GroceryItem, GroceryListResponse, InvoiceListItem, SessionDetail as SessionDetailData,
 } from '../types';
 import { toggleable } from '../utils/keyboardActivate';
+import { isGroceryFor, snapshots, type SessionSnapshot } from '../offline/snapshotStore';
+import { isNetworkError, isUnreachableStatus, useRecheckWhileUnreachable } from '../offline/network';
+import { OfflineHome, OfflineSessionView, type OfflineTab } from './OfflineSession';
 
 /** uncheckAll passes a boolean is_checked; toggling only reads its truthiness. */
 type GroceryToggle = Omit<GroceryItem, 'is_checked'> & { is_checked?: Flag | boolean };
-
-interface TimelineStep {
-  time: number;
-  label: string;
-  type: 'setup' | 'prep' | 'cook' | 'label' | 'cleanup';
-  dish?: string;
-  color?: string;
-}
-
-const STORE_SECTION_ORDER = ['Produce', 'Meat & Seafood', 'Dairy & Eggs', 'Pantry & Dry Goods', 'Canned & Jarred', 'Herbs & Spices', 'Other'];
 
 export default function SessionDetail() {
   const { id } = useParams();
@@ -65,6 +59,17 @@ export default function SessionDetail() {
   const [costDraft, setCostDraft] = useState<{ service_fee: NumInput; ingredient_cost: NumInput; miles_driven: string; meals_served: string; prepared_at_home: boolean }>({ service_fee: '', ingredient_cost: '', miles_driven: '', meals_served: '', prepared_at_home: false });
   const [savingCosts, setSavingCosts] = useState(false);
   const [notFound, setNotFound] = useState(false);
+  // No connection: this device's saved copy (read-only); with none for this
+  // session, offlineList is what is saved.
+  const [offline, setOffline] = useState<{ snapshot: SessionSnapshot; tab: OfflineTab } | null>(null);
+  const [offlineList, setOfflineList] = useState<SessionSnapshot[] | null>(null);
+  // Checks in a row that couldn't reach the server (sets the retry backoff).
+  const [unreachableChecks, setUnreachableChecks] = useState(0);
+  // The session the grocery items on screen were loaded for. The page stays
+  // mounted when it moves to another session (Clone, "the previous session"),
+  // so a list is only ever saved as its own session's.
+  const [groceryFor, setGroceryFor] = useState<number | null>(null);
+  const { chef } = useAuth();
   // Home kitchen limits: while editing, the other sessions' meals on this
   // date and week, to warn (not block) when the new meal count goes over.
   const limitsOn = !!useAppSettings().home_kitchen?.enabled;
@@ -77,11 +82,26 @@ export default function SessionDetail() {
     ? limitWarnings(homeKitchen, mealsTowardLimits(costDraft.prepared_at_home, costDraft.meals_served, session.serving_size))
     : [];
 
+  // Offline: show the copy saved the last time this session was open here.
+  // Returns false when there's none (and, with `orList`, shows what is saved).
+  const showSavedCopy = useCallback(async (tab: OfflineTab, orList: boolean): Promise<boolean> => {
+    const sessionId = Number(id);
+    const snapshot = chef ? await snapshots.get(chef.id, sessionId) : await snapshots.getForOffline(sessionId);
+    if (snapshot) setOffline({ snapshot, tab });
+    else if (orList) setOfflineList(await snapshots.listForOffline());
+    return !!snapshot;
+  }, [id, chef]);
+
   const load = useCallback(() => {
     fetch(`/api/sessions/${id}`)
-      .then(r => r.ok ? r.json() : Promise.reject(new Error(`Request failed: ${r.status}`)))
-      .then(d => { setSession(d); setNotFound(false); })
-      .catch(() => setNotFound(true));
+      .then(r => r.ok ? r.json()
+        : Promise.reject(isUnreachableStatus(r.status) ? new TypeError('unreachable') : new Error(`Request failed: ${r.status}`)))
+      .then(d => { setSession(d); setNotFound(false); setOffline(null); setOfflineList(null); setUnreachableChecks(0); })
+      .catch((err: unknown) => {
+        if (!isNetworkError(err)) { setNotFound(true); return; }
+        setUnreachableChecks(n => n + 1);
+        void showSavedCopy('overview', true);
+      });
     // Load the most recent non-void invoice for this session
     fetch(`/api/invoices?session_id=${id}`)
       .then(r => r.ok ? r.json() : Promise.resolve([]))
@@ -90,24 +110,49 @@ export default function SessionDetail() {
         setInvoice(list[0] || null);
       })
       .catch(() => {});
-  }, [id]);
+  }, [id, showSavedCopy]);
 
   useEffect(() => { load(); }, [load]);
+
+  // Showing the saved copy: load the live page again when the browser is back
+  // online, or later on a backoff while it thinks it is, or on "Try again".
+  const showingSaved = !!offline || !!offlineList;
+  useRecheckWhileUnreachable(showingSaved, unreachableChecks, load);
+
+  // Keep this device's offline copy current: the details whenever they load
+  // or change, the grocery list once its tab has loaded.
+  const demoResetAt = chef?.demo?.next_reset_at;
+  useEffect(() => {
+    if (session && chef) void snapshots.saveSession(chef.id, session, { demoResetAt });
+  }, [session, chef, demoResetAt]);
+  const sessionId = session?.id;
+  useEffect(() => {
+    if (sessionId !== undefined && chef && isGroceryFor(groceryFor, sessionId)) {
+      void snapshots.saveGrocery(chef.id, sessionId, groceryItems, { demoResetAt });
+    }
+  }, [groceryItems, groceryFor, sessionId, chef, demoResetAt]);
 
   useEffect(() => {
     if (tab === 'grocery' && session) loadGrocery();
   }, [tab, session?.id]);
 
   const loadGrocery = async () => {
+    const forId = Number(id);
     setGroceryLoading(true);
     try {
       const data = await apiCall<GroceryListResponse>(`/api/sessions/${id}/grocery`);
       setGroceryItems(data.items || []);
-    } catch {
+      setGroceryFor(forId);
+    } catch (err) {
+      if (isNetworkError(err)) {
+        if (!(await showSavedCopy('grocery', false))) show('You’re offline: the grocery list needs a connection', 'error');
+        return;
+      }
       // Generate fresh
       try {
         const data = await apiCall<GroceryListResponse>(`/api/sessions/${id}/grocery/generate`, 'POST');
         setGroceryItems(data.items || []);
+        setGroceryFor(forId);
       } catch {
         show('Could not load grocery list', 'error');
       }
@@ -120,8 +165,8 @@ export default function SessionDetail() {
     try {
       const updated = await apiCall<GroceryItem>(`/api/grocery/${item.id}`, 'PUT', { is_checked: item.is_checked ? 0 : 1 });
       setGroceryItems(prev => prev.map(i => i.id === item.id ? { ...i, is_checked: updated.is_checked } : i));
-    } catch {
-      show('Could not update item', 'error');
+    } catch (err) {
+      show(isNetworkError(err) ? 'You’re offline: ticking items off needs a connection' : 'Could not update item', 'error');
     }
   };
 
@@ -328,11 +373,13 @@ export default function SessionDetail() {
   };
 
   const regenerateGrocery = async () => {
+    const forId = Number(id);
     setRegenerateOpen(false);
     setGroceryLoading(true);
     try {
       const data = await apiCall<GroceryListResponse>(`/api/sessions/${id}/grocery/generate`, 'POST');
       setGroceryItems(data.items || []);
+      setGroceryFor(forId);
       show('Grocery list regenerated', 'success');
     } catch {
       show('Could not regenerate', 'error');
@@ -341,61 +388,14 @@ export default function SessionDetail() {
     }
   };
 
-  // Prep timeline generation
-  const generateTimeline = (dishes: SessionDish[]): { steps: TimelineStep[]; ovenConflicts: string[] } => {
-    if (!dishes || dishes.length === 0) return { steps: [], ovenConflicts: [] };
-    const sorted = [...dishes].sort((a, b) => (b.cook_time_min || 0) - (a.cook_time_min || 0));
-    const steps: TimelineStep[] = [{ time: 0, label: 'Setup: review kitchen, organize stations, check pantry, preheat oven', type: 'setup' }];
-    let cursor = 15;
-    const ovenConflicts: string[] = [];
-    const activeWindows: Array<{ start: number; end: number; name: string }> = [];
 
-    for (const dish of sorted) {
-      const prep = dish.prep_time_min || 0;
-      const cook = dish.cook_time_min || 0;
-      const cookStart = cursor + prep;
-      const cookEnd = cookStart + cook;
+  if (offline) {
+    return <OfflineSessionView key={offline.snapshot.key} snapshot={offline.snapshot} initialTab={offline.tab} onRetry={load} />;
+  }
 
-      // Check oven conflict
-      for (const w of activeWindows) {
-        if (cookStart < w.end && cookEnd > w.start) {
-          ovenConflicts.push(`${dish.name} and ${w.name} overlap. Stagger start or use two racks.`);
-        }
-      }
-      activeWindows.push({ start: cookStart, end: cookEnd, name: dish.name });
-
-      const hStart = Math.floor(cursor / 60);
-      const mStart = cursor % 60;
-      steps.push({
-        time: cursor,
-        label: `${hStart}:${String(mStart).padStart(2, '0')} — Begin ${dish.name} prep (${prep} min active)`,
-        type: 'prep',
-        dish: dish.name,
-        color: CATEGORY_BAR_COLORS[dish.category ?? ''] || '#6b7280',
-      });
-      steps.push({
-        time: cookStart,
-        label: `${Math.floor(cookStart / 60)}:${String(cookStart % 60).padStart(2, '0')} — ${dish.name} in oven/stovetop (${cook} min passive)`,
-        type: 'cook',
-        dish: dish.name,
-      });
-      cursor = cookStart;
-    }
-
-    const lastEnd = Math.max(...sorted.map(d => (d.prep_time_min || 0) + (d.cook_time_min || 0))) + 15;
-    steps.push({
-      time: lastEnd,
-      label: `${Math.floor(lastEnd / 60)}:${String(lastEnd % 60).padStart(2, '0')} — Begin labeling and portioning as dishes finish`,
-      type: 'label',
-    });
-    steps.push({
-      time: lastEnd + 15,
-      label: `${Math.floor((lastEnd + 15) / 60)}:${String((lastEnd + 15) % 60).padStart(2, '0')} — Cleanup, pack containers, client handoff`,
-      type: 'cleanup',
-    });
-
-    return { steps, ovenConflicts };
-  };
+  if (!session && offlineList) {
+    return <OfflineHome saved={offlineList} missing onRetry={load} />;
+  }
 
   if (!session && notFound) {
     return (
@@ -419,13 +419,7 @@ export default function SessionDetail() {
 
   const feasibility = calcFeasibility(session.dishes || []);
 
-  const grouped = STORE_SECTION_ORDER.reduce<Record<string, GroceryItem[]>>((acc, section) => {
-    const items = groceryItems.filter(i => i.store_section === section);
-    if (items.length > 0) acc[section] = items;
-    return acc;
-  }, {});
-  const otherItems = groceryItems.filter(i => !STORE_SECTION_ORDER.includes(i.store_section));
-  if (otherItems.length > 0) grouped['Other'] = [...(grouped['Other'] || []), ...otherItems];
+  const grouped = groupByStoreSection(groceryItems);
 
   const { steps: timelineSteps, ovenConflicts } = generateTimeline(session.dishes || []);
 

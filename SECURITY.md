@@ -15,7 +15,8 @@ In scope: the code in this repository, especially:
 - authentication, magic links and password resets;
 - the public booking and intake routes;
 - payments webhooks;
-- server-side requests made by recipe URL import.
+- server-side requests made by recipe URL import;
+- the service worker and the offline copies kept on a device (one account's last few sessions, deleted on sign-out: see the manual's "What's Kept on Your Device").
 
 Out of scope:
 - issues in a particular deployment's configuration, such as a weak `JWT_SECRET`, the app exposed without a reverse proxy, or missing HTTPS;

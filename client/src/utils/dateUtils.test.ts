@@ -2,7 +2,7 @@
 // Copyright (c) 2026 taliesin-fios. Platebook: https://github.com/taliesin-fios/platebook
 
 import { describe, it, expect } from 'vitest';
-import { parseLocalDate, fmtSessionDate, fmtUtcTimestamp, fmtTimeUntilUtc, localTodayStr, localDateStrOffset, fmtSessionTime, clientSessionLabel } from './dateUtils';
+import { parseLocalDate, fmtSessionDate, fmtUtcTimestamp, fmtTimeUntilUtc, parseUtcTimestamp, localTodayStr, localDateStrOffset, fmtSessionTime, clientSessionLabel } from './dateUtils';
 
 describe('parseLocalDate', () => {
   it('anchors a date-only string to local noon, not UTC midnight', () => {
@@ -140,5 +140,17 @@ describe('clientSessionLabel', () => {
   it('shows nothing without a date', () => {
     expect(clientSessionLabel(null, '2026-11-20')).toBe('');
     expect(clientSessionLabel('', '2026-11-20')).toBe('');
+  });
+});
+
+describe('parseUtcTimestamp', () => {
+  it('reads the server’s UTC timestamps as UTC', () => {
+    expect(parseUtcTimestamp('2026-12-30 18:00:00')).toBe(Date.UTC(2026, 11, 30, 18));
+    expect(parseUtcTimestamp('2026-12-30T18:00:00Z')).toBe(Date.UTC(2026, 11, 30, 18));
+  });
+  it('is null when missing or unreadable', () => {
+    expect(parseUtcTimestamp(null)).toBeNull();
+    expect(parseUtcTimestamp('')).toBeNull();
+    expect(parseUtcTimestamp('soon')).toBeNull();
   });
 });

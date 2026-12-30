@@ -39,6 +39,9 @@ platebook/
 │       └── utils/
 │           ├── serverPdf.ts        # download / attach the server-rendered PDFs
 │           └── quantityScale.ts    # Recipe scaling math
+│       ├── offline/                # Offline copies of recent sessions (IndexedDB), network helpers
+│       ├── pwa/                    # Web app manifest, service worker build plugin, registration
+│       └── sw/                     # The service worker (sw.ts) and its routing rules
 │
 ├── server-rs/                      # Rust API (see server-rs/README.md)
 │   ├── src/
@@ -74,7 +77,7 @@ Boot sequence:
 1. Read config from the environment (and `server-rs/.env` via dotenvy)
 2. Connect the Postgres pool and run pending migrations (`db::MIGRATOR`)
 3. Start the SMTP check, the optional `pg_dump` scheduler and hourly pruning of rate-limit / token rows
-4. Build the router (`app::build`): `GET /health` (no database), security headers, CORS (gated to `CLIENT_URL` in production), auth middleware with the public allowlist, the `/api` routes (the Stripe webhook reads the raw body), JSON 404 for unknown `/api/*`, and the React build when `CLIENT_DIST` is set
+4. Build the router (`app::build`): `GET /health` (no database), security headers, CORS (gated to `CLIENT_URL` in production), auth middleware with the public allowlist, the `/api` routes (the Stripe webhook reads the raw body), JSON 404 for unknown `/api/*`, and the React build when `CLIENT_DIST` is set (hashed `/assets/*` cached for a year, everything else `no-cache`; see Offline and the Service Worker)
 5. Listen on `0.0.0.0:PORT`; SIGTERM lets in-flight requests finish
 
 ### Client — `client/src/main.tsx` → `App.tsx`
@@ -261,7 +264,7 @@ Public (no cookie required; `req.account` is still set when signed in):
 | GET | `/api/invoices/:id/public` (invoice-link token only: the invoice as the client sees it) |
 | POST | `/api/invoices/:id/checkout` (invoice-link token only; opens a Stripe Checkout for the invoice; rate-limited per IP) |
 | POST | `/api/payments/webhook` |
-| * | non-`/api/*` paths (SPA + static files) |
+| * | non-`/api/*` paths (SPA + static files, including `/sw.js` and `/manifest.webmanifest`) |
 
 Change the function and this table together.
 
@@ -296,6 +299,45 @@ PAYMENTS_MODE=stripe   → Stripe Checkout; requires STRIPE_SECRET_KEY
 Mode logic is in `server-rs/src/routes/payments.rs`; Stripe REST calls and webhook signature checks are in `server-rs/src/stripe.rs`.
 
 With `stripe`, clients pay from their own pages, never through a chef session: the booking deposit from `/intake/:id?token=…` (intake token) and an invoice from `/invoice/:id?token=…` (invoice token, 180 days, signed over `invoice:<id>`). Each press opens a fresh Checkout session; an earlier one still open is expired first, and one already paid gives `409 ALREADY_PAID`. The session's metadata names `intake_id` or `invoice_id`, and the webhook updates and logs against that record (tenant from one pre-tenant lookup by id). Switching modes requires only an env var change — no code changes.
+
+---
+
+## Offline and the Service Worker
+
+The app installs from its web app manifest and opens with no signal through a hand-written service worker. Nothing about it is in the database, and the server holds no extra route for it.
+
+| Piece | Where | What it does |
+|---|---|---|
+| Manifest | `client/src/pwa/manifest.ts`, emitted as `/manifest.webmanifest` by `client/src/pwa/vitePlugin.ts` | Name from `APP_NAME`, theme colours from the design tokens, icons in `client/public/icons/` |
+| Service worker | `client/src/sw/sw.ts` (routing in `sw/routing.ts`, unit-tested), built to `/sw.js` with this build's file list and a version hash filled in; type-checked by `tsconfig.sw.json` | Precaches the build (hashed assets with the default cache mode; `index.html`, manifest and icons, the Apple touch icon included, with `cache: 'reload'`). Page loads: network first, the cached `index.html` when offline, on 502/503/504, or when the network takes longer than 4.5 s (`NAVIGATION_TIMEOUT_MS`; with no cached shell it keeps waiting). Build files: cache first. **Never** handles `/api/*` or `/health`, so no API response is cached |
+| Registration and updates | `client/src/pwa/register.ts`, `components/UpdateBanner.tsx` | Registered for signed-in chefs in production builds; unregistered, with its `menustead-shell-*` caches, on sign-out, a 401 from `/api/auth/me` and account deletion. A new worker waits; the app shows "A new version is ready — Reload", which posts `SKIP_WAITING` and reloads on `controllerchange` (or at once when the worker is already active: another tab's Reload switches every tab, and those tabs keep the banner, as they still run the old code, and reload on their own Reload). Never reloads a tab by itself. Old caches are deleted on activate. Logic in `createUpdater`, unit-tested with a fake container |
+| Offline copies | `client/src/offline/snapshotStore.ts` (IndexedDB `menustead-offline`) | The session page saves what it shows (no client email, costs, invoices or payment links) for its account; last 3 sessions, 14 days (demo: until its next reset). Deleted on sign-out, a 401 from `/api/auth/me`, another account signing in, and account deletion |
+| Offline views | `client/src/pages/OfflineSession.tsx`, `AuthGate` in `App.tsx` | A network error (or 502/503/504) on `/api/auth/me` puts the app in offline mode: saved sessions read-only with a banner, other pages "You're offline". It asks again on the browser's `online` event, on "Try again", and, while the browser thinks it's online (a deploy, Wi-Fi with no internet), after 15 s, 30 s, then every 60 s (`retryDelayMs` in `offline/network.ts`), keeping the saved copy on screen meanwhile; never in a loop |
+
+Caching headers (`app.rs` `fallback`): `/assets/*` (content-hashed) is `public, max-age=31536000, immutable`; everything else from the client build is `no-cache`, so a deploy's `index.html` and `sw.js` are picked up on the next load and pages are never stuck on old chunks. A missing `/assets/*` file is a 404, not `index.html`. The CSP needs nothing new: `worker-src 'self' blob:` and `default-src 'self'` (manifest) already cover it.
+
+### Replacing or removing the service worker
+
+A broken worker can keep serving an old app to installed phones, so keep this way out working:
+
+1. **Keep the path.** The worker is always `/sw.js`, served `no-cache` (browsers also re-check it at least daily). Never rename or move it: a browser only updates the worker at the URL it registered.
+2. **To remove it**, deploy a `/sw.js` (in place of the built one, e.g. by building with a tiny `src/sw/sw.ts`) that takes over at once and cleans up:
+
+   ```js
+   self.addEventListener('install', () => self.skipWaiting());
+   self.addEventListener('activate', (event) => event.waitUntil((async () => {
+     for (const key of await caches.keys()) if (key.startsWith('menustead-shell-')) await caches.delete(key);
+     await self.clients.claim();
+     await self.registration.unregister();
+     for (const client of await self.clients.matchAll({ type: 'window' })) client.navigate(client.url);
+   })()));
+   ```
+
+   It has no fetch handler, so pages load straight from the server, and it reloads every open tab once. Also stop registering a worker (`registerServiceWorker` in `pwa/register.ts`), or the app installs one again; keep this `/sw.js` deployed for months, as an installed app may not open for weeks.
+3. **To replace it with a fixed one**, just deploy: the new worker waits, and open tabs show "A new version is ready — Reload". To skip the wait for a bad release, add `self.skipWaiting()` to its `install` handler for that one release.
+4. **Optionally**, the server can send `Clear-Site-Data: "cache", "storage"` on one response (for example `/api/auth/logout`): the browser then unregisters the worker and deletes its caches, but also the offline copies and everything in local storage (the tour flag, the cake calculator's inputs), so use it only for a one-off clean-up.
+
+The offline copies (`menustead-offline` in IndexedDB) are separate from the worker: removing the worker doesn't delete them, and sign-out does.
 
 ---
 

@@ -3,6 +3,8 @@
 
 import { useState, type FormEvent } from 'react';
 import { apiCall, errorMessage } from '../hooks/useApi';
+import { snapshots } from '../offline/snapshotStore';
+import { unregisterServiceWorker } from '../pwa/register';
 
 interface Props {
   /** The signed-in account's email: typing it back is the confirmation. */
@@ -31,6 +33,9 @@ export default function DeleteAccount({ email }: Props) {
     setError('');
     try {
       await apiCall('/api/auth/account', 'DELETE', { confirm_email: typed.trim(), password });
+      // The account is gone: so are its offline copies and the offline app on this device.
+      await snapshots.clearAll();
+      await unregisterServiceWorker();
       window.location.assign('/welcome');
     } catch (err) {
       setError(errorMessage(err));
