@@ -586,7 +586,7 @@ export default function SessionDetail() {
                       <div className="flex justify-between text-sm gap-2">
                         <span className="text-gray-500">Miles Driven</span>
                         <span className="text-right">
-                          {fmtMiles(session.miles_driven)}
+                          <span>{fmtMiles(session.miles_driven)}</span>
                           {session.mileage_rate !== null ? (
                             <span className="block text-xs text-gray-500">
                               {fmtCents(mileageCents(session.miles_driven, session.mileage_rate))} mileage at {fmtRate(session.mileage_rate)}
