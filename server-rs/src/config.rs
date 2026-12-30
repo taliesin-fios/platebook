@@ -283,7 +283,7 @@ impl Config {
                 EmailProvider::Resend => var("EMAIL_FROM").unwrap_or_default(),
                 EmailProvider::Smtp => var("EMAIL_FROM")
                     .or_else(|| var("EMAIL_USER"))
-                    .unwrap_or_else(|| "Platebook <noreply@example.com>".to_string()),
+                    .unwrap_or_else(|| "Menustead <noreply@example.com>".to_string()),
             },
             email_tls,
             email_timeout,
@@ -339,7 +339,7 @@ impl Config {
             email_port: 587,
             email_user: String::new(),
             email_pass: String::new(),
-            email_from: "Platebook <noreply@example.com>".to_string(),
+            email_from: "Menustead <noreply@example.com>".to_string(),
             email_tls: EmailTls::Starttls,
             email_timeout: DEFAULT_EMAIL_TIMEOUT,
             email_capture: true,
@@ -751,10 +751,10 @@ mod tests {
             ..Config::for_tests("t")
         };
         assert_eq!(
-            resend("re_123", "Platebook <mail@chef.example>").email_mode(),
+            resend("re_123", "Menustead <mail@chef.example>").email_mode(),
             Resend
         );
-        let missing_key = resend("", "Platebook <mail@chef.example>").email_mode();
+        let missing_key = resend("", "Menustead <mail@chef.example>").email_mode();
         assert!(
             matches!(missing_key, Disabled(r) if r.contains("RESEND_API_KEY")),
             "{missing_key:?}"
@@ -765,7 +765,7 @@ mod tests {
         // SMTP settings left in place are not a fallback for a broken Resend setup.
         let with_smtp = Config {
             email_host: "smtp.example.com".into(),
-            ..resend("", "Platebook <mail@chef.example>")
+            ..resend("", "Menustead <mail@chef.example>")
         };
         assert!(matches!(with_smtp.email_mode(), Disabled(_)));
         assert!(!with_smtp.email_available());

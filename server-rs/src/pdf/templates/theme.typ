@@ -18,9 +18,9 @@
 #let row-alt       = rgb("#F6F4EE")
 #let card-border   = rgb("#EADFD1")
 
-// Letter page, warm background, website + date footer, Platebook credit.
+// Letter page, warm background, website + date footer, Menustead credit.
 #let doc-page(website: "", footer-right: "", body) = {
-  set document(title: none, keywords: ("Platebook",))
+  set document(title: none, keywords: ("Menustead",))
   set text(font: "Liberation Sans", size: 9pt, fill: primary)
   set page(
     paper: "us-letter",
@@ -28,7 +28,7 @@
     margin: (x: 14mm, top: 9mm, bottom: 18mm),
     footer: context {
       set text(size: 7.5pt, fill: footer-text)
-      grid(columns: (1fr, auto, 1fr), website, [Made with Platebook], align(right, footer-right))
+      grid(columns: (1fr, auto, 1fr), website, [Made with Menustead], align(right, footer-right))
     },
     footer-descent: 40%,
   )

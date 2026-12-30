@@ -28,7 +28,7 @@ export default function EmailFailedBanner({ what, failedAt, onRetry, retrying, o
     <div role="alert" className={`${className} flex items-center gap-3 rounded-xl border border-red-200 bg-red-50 px-3.5 py-3 text-sm text-red-700`}>
       <span className="flex-1">
         ⚠ The {what} email wasn’t sent ({fmtUtcTimestamp(failedAt, "MMM d 'at' h:mm a")}).
-        {!canSend && ' Email isn’t set up on this Platebook server.'}
+        {!canSend && ' Email isn’t set up on this Menustead server.'}
         {onDownload && ' You can download the PDF and send it yourself.'}
       </span>
       <div className="flex shrink-0 flex-wrap justify-end gap-2">

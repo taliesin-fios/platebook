@@ -31,7 +31,7 @@ use crate::state::AppState;
 
 /// The product name, used when a chef hasn't set a business name yet
 /// (`APP_NAME` in `client/src/constants.ts`).
-pub const APP_NAME: &str = "Platebook";
+pub const APP_NAME: &str = "Menustead";
 
 const THEME: &str = include_str!("templates/theme.typ");
 

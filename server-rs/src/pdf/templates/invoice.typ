@@ -17,7 +17,7 @@
 #let white60    = rgb(255, 255, 255, 153)
 #let white80    = rgb(255, 255, 255, 204)
 
-#set document(title: none, keywords: ("Platebook",))
+#set document(title: none, keywords: ("Menustead",))
 #set page(paper: "us-letter", margin: 12mm, fill: white)
 #set text(font: "Liberation Sans", size: 10pt, fill: navy)
 #set par(leading: 0.5em, spacing: 0pt)
@@ -141,4 +141,4 @@
 })
 
 #v(3mm)
-#align(center, text(size: 7pt, fill: gray-400)[Made with Platebook])
+#align(center, text(size: 7pt, fill: gray-400)[Made with Menustead])

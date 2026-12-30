@@ -1613,12 +1613,12 @@ async fn the_cake_calculator_has_its_own_link_preview(pool: PgPool) {
         assert_eq!(page.status, StatusCode::OK, "{path}");
         assert!(
             page.text
-                .contains("<title>Free cake price calculator | Platebook</title>"),
+                .contains("<title>Free cake price calculator | Menustead</title>"),
             "{path}: {}",
             page.text
         );
         assert!(page.text.contains(
-            r#"<meta property="og:title" content="Free cake price calculator | Platebook" />"#
+            r#"<meta property="og:title" content="Free cake price calculator | Menustead" />"#
         ));
         assert!(
             page.text

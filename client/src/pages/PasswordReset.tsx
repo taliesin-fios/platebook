@@ -47,7 +47,7 @@ export function ForgotPassword() {
           {emailAvailable ? (
             <Alert tone="info">If an account exists for <strong>{email}</strong>, we’ve asked the mail server to send it a reset link. It expires in 30 minutes. If nothing arrives, check your spam folder.</Alert>
           ) : (
-            <Alert>This Platebook server isn’t set up to send email, so no reset link was sent. Ask whoever runs this server to configure email.</Alert>
+            <Alert>This Menustead server isn’t set up to send email, so no reset link was sent. Ask whoever runs this server to configure email.</Alert>
           )}
           {devLink && <a href={devLink} className="text-sm text-green-dark break-all">Dev mode: open reset link →</a>}
         </>
