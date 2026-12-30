@@ -15,11 +15,12 @@
 //! counts. Booking deposits are a memo
 //! line, not part of the totals: a chef may already have put one on an invoice.
 //!
-//! Mileage: the same sessions' round-trip miles, by session date, each at the
-//! rate saved on the session (the account's rate when it was first priced),
-//! rounded to cents per session. Miles with no rate count at $0 and are
-//! reported apart so the chef can set one. `net` stays revenue less
-//! ingredient costs, as before; `net_after_mileage` also takes off mileage.
+//! Mileage: the same sessions' round-trip miles, by session date, at the
+//! account's mileage rate for the report's year (`settings.mileage_rates`),
+//! rounded to cents per session. With no rate for the year its miles count
+//! at $0 and are reported apart so the chef can set one. `net` stays revenue
+//! less ingredient costs, as before; `net_after_mileage` also takes off
+//! mileage.
 
 use std::collections::HashMap;
 
@@ -72,10 +73,10 @@ pub struct PnlMonth {
     /// Round-trip miles of the month's sessions.
     #[ts(type = "number")]
     pub miles: Decimal,
-    /// Those miles at each session's rate, in dollars.
+    /// Those miles at the year's rate, in dollars.
     #[ts(type = "number")]
     pub mileage: Decimal,
-    /// Miles of sessions with no rate (counted at $0 in `mileage`).
+    /// Miles counted at $0 in `mileage` because the year has no rate.
     #[ts(type = "number")]
     pub miles_without_rate: Decimal,
     /// `net` less `mileage`.
@@ -112,10 +113,10 @@ pub struct PnlReport {
     /// Booking deposits received in the year. Not in the totals.
     #[ts(type = "number")]
     pub deposits_received: Decimal,
-    /// The account's current mileage rate in dollars per mile (`null` = not
-    /// set), for the prompt when some miles have no rate.
+    /// The account's mileage rate for this year in dollars per mile (`null`
+    /// = not set for the year; its miles then count at $0).
     #[ts(type = "number | null")]
-    pub mileage_rate: Option<Decimal>,
+    pub year_mileage_rate: Option<Decimal>,
 }
 
 #[derive(FromRow)]
@@ -127,12 +128,11 @@ struct RevenueRow {
     invoices_paid: i64,
 }
 
-/// One session with miles: its month, miles and saved rate.
+/// One session with miles: its month and miles.
 #[derive(FromRow)]
 struct MileageRow {
     month: i32,
     miles: Decimal,
-    rate: Option<Decimal>,
 }
 
 #[derive(FromRow)]
@@ -208,7 +208,7 @@ async fn build(t: &mut Tenant, q: &HashMap<String, String>) -> DbResult<PnlRepor
     // Same sessions as the costs above.
     let mileage = sqlx::query_as::<_, MileageRow>(
         "SELECT EXTRACT(MONTH FROM session_date)::int AS month,
-                miles_driven AS miles, mileage_rate AS rate
+                miles_driven AS miles
          FROM sessions
          WHERE account_id = $1 AND status != 'Cancelled'
            AND session_date <= $2
@@ -221,7 +221,9 @@ async fn build(t: &mut Tenant, q: &HashMap<String, String>) -> DbResult<PnlRepor
     .bind(year)
     .fetch_all(&mut *t.tx)
     .await?;
-    let mileage_rate = accounts::get_settings(&mut t.tx, id).await?.mileage_rate;
+    let year_mileage_rate = accounts::get_settings(&mut t.tx, id)
+        .await?
+        .mileage_rate_for(year);
 
     let mut months: Vec<PnlMonth> = (1..=12).map(PnlMonth::empty).collect();
     for r in revenue {
@@ -236,7 +238,7 @@ async fn build(t: &mut Tenant, q: &HashMap<String, String>) -> DbResult<PnlRepor
         m.ingredient_costs += r.ingredient_costs;
         m.sessions = r.sessions;
     }
-    add_mileage(&mut months, &mileage);
+    add_mileage(&mut months, &mileage, year_mileage_rate);
     let mut totals = PnlMonth::empty(0);
     for m in &mut months {
         m.net = m.revenue - m.ingredient_costs;
@@ -257,18 +259,18 @@ async fn build(t: &mut Tenant, q: &HashMap<String, String>) -> DbResult<PnlRepor
         months,
         totals,
         deposits_received,
-        mileage_rate,
+        year_mileage_rate,
     })
 }
 
-/// Adds each session's miles and mileage (miles × its rate, rounded to cents
-/// per session) to its month. Miles with no rate add $0 and are counted in
-/// `miles_without_rate`.
-fn add_mileage(months: &mut [PnlMonth], rows: &[MileageRow]) {
+/// Adds each session's miles and mileage (miles × the year's rate, rounded
+/// to cents per session) to its month. With no rate, miles add $0 and are
+/// counted in `miles_without_rate`.
+fn add_mileage(months: &mut [PnlMonth], rows: &[MileageRow], rate: Option<Decimal>) {
     for r in rows {
         let m = &mut months[(r.month - 1) as usize];
         m.miles += r.miles;
-        match r.rate {
+        match rate {
             Some(rate) => {
                 let cost = money::quantity_times_rate(r.miles, rate);
                 m.mileage = money::add_money(&[m.mileage, cost]);

@@ -2,27 +2,38 @@
 // Copyright (c) 2026 taliesin-fios. Platebook: https://github.com/taliesin-fios/platebook
 
 import { describe, expect, it } from 'vitest';
-import { fmtMiles, fmtRate, mileageCents, mileageRateError, milesError, optionalNumber } from './mileage';
+import {
+  fmtMiles, fmtRate, MAX_MILEAGE_RATE, MAX_MILES, mileageRateError, mileageYearError, mileageYears, milesError, milesHave,
+  optionalNumber,
+} from './mileage';
 
 describe('mileage inputs', () => {
   it('treats blank as "not recorded" and sends it as null', () => {
     expect(milesError('')).toBeNull();
     expect(milesError('  ')).toBeNull();
+    expect(mileageRateError(2025, '')).toBeNull();
     expect(optionalNumber('')).toBeNull();
     expect(optionalNumber(' 12.5 ')).toBe('12.5');
   });
 
   it('takes plain numbers within the server limits', () => {
-    for (const ok of ['0', '12', '12.5', '.5', '10000']) expect(milesError(ok)).toBeNull();
-    for (const ok of ['0', '0.655', '0.70', '10']) expect(mileageRateError(ok)).toBeNull();
+    for (const ok of ['0', '12', '12.5', '.5', String(MAX_MILES)]) expect(milesError(ok)).toBeNull();
+    for (const ok of ['0', '0.655', '0.70', String(MAX_MILEAGE_RATE)]) expect(mileageRateError(2025, ok)).toBeNull();
   });
 
-  it('refuses what the server would refuse, naming the field and range', () => {
+  it('refuses what the server would refuse, naming the field, year and range', () => {
     for (const bad of ['-1', '10000.5', '12 miles', '1e3', 'abc']) {
       expect(milesError(bad)).toBe('Miles driven must be a number from 0 to 10,000');
     }
-    for (const bad of ['-0.1', '10.01', '70 cents']) {
-      expect(mileageRateError(bad)).toBe('Mileage rate must be a number from 0 to 10');
+    for (const bad of ['-0.1', '10.01', '70 cents', '6.55e-1']) {
+      expect(mileageRateError(2025, bad)).toBe('The 2025 mileage rate must be a number from 0 to 10');
+    }
+  });
+
+  it('adds only years the server takes', () => {
+    for (const ok of ['2000', '2026', ' 2100 ']) expect(mileageYearError(ok)).toBeNull();
+    for (const bad of ['', '1999', '2101', '26', '20x6', '02026']) {
+      expect(mileageYearError(bad)).toBe('Enter a year from 2000 to 2100');
     }
   });
 });
@@ -35,12 +46,17 @@ describe('mileage display', () => {
     expect(fmtRate(0.7)).toBe('$0.70/mi');
   });
 
-  it('rounds miles × rate once, to cents, half up, like the server', () => {
-    expect(mileageCents(42.5, 0.655)).toBe(2784); // $27.8375
-    expect(mileageCents(40, 0.655)).toBe(2620);
-    expect(mileageCents(0.5, 0.01)).toBe(1); // half a cent rounds up
-    expect(mileageCents(0.4, 0.01)).toBe(0);
-    expect(mileageCents(0.1, 0.7)).toBe(7); // float 0.1 × 0.7 doesn't drift
-    expect(mileageCents(0, 0.7)).toBe(0);
+  it('says "1 mile has" but "N miles have"', () => {
+    expect(milesHave(1)).toBe('1 mile has');
+    expect(milesHave(1, 'in 2026')).toBe('1 mile in 2026 has');
+    expect(milesHave(30, 'in 2026')).toBe('30 miles in 2026 have');
+    expect(milesHave(0.5)).toBe('0.5 miles have');
+    expect(milesHave(1234.5)).toBe('1,234.5 miles have');
+  });
+
+  it('lists this year, years with a rate and years with miles, newest first', () => {
+    expect(mileageYears(2026, {}, [])).toEqual([2026]);
+    expect(mileageYears(2026, { 2024: 0.67, 2026: 0.7 }, [2025, 2024])).toEqual([2026, 2025, 2024]);
+    expect(mileageYears(2026, { 2027: 0.8 }, [2019])).toEqual([2027, 2026, 2019]);
   });
 });

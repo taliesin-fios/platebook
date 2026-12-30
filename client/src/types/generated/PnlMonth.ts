@@ -21,11 +21,11 @@ net: number, invoices_paid: number, sessions: number,
  */
 miles: number, 
 /**
- * Those miles at each session's rate, in dollars.
+ * Those miles at the year's rate, in dollars.
  */
 mileage: number, 
 /**
- * Miles of sessions with no rate (counted at $0 in `mileage`).
+ * Miles counted at $0 in `mileage` because the year has no rate.
  */
 miles_without_rate: number, 
 /**

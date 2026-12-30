@@ -509,9 +509,9 @@ async fn lists_and_aggregates_only_show_own_rows(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
-async fn mileage_rate_and_miles_stay_in_their_own_account(pool: PgPool) {
+async fn mileage_rates_and_miles_stay_in_their_own_account(pool: PgPool) {
     let (a, b, i) = two_chefs(&pool).await;
-    // A records miles with no rate set; then B sets a rate.
+    // A records miles with no rate set; then B sets a rate for that year.
     let url = format!("/api/sessions/{}", i.session);
     let s = a
         .put(
@@ -520,24 +520,28 @@ async fn mileage_rate_and_miles_stay_in_their_own_account(pool: PgPool) {
         )
         .await;
     assert_eq!(s.status, StatusCode::OK, "{}", s.body);
-    assert_eq!(s.body["mileage_rate"], Value::Null);
-    let set = b.put("/api/settings", json!({ "mileage_rate": 0.5 })).await;
+    let set = b
+        .put("/api/settings", json!({ "mileage_rates": { "2025": 0.5 } }))
+        .await;
     assert_eq!(set.status, StatusCode::OK, "{}", set.body);
+    assert_eq!(set.body["mileage_rates"], json!({ "2025": 0.5 }));
 
-    // B's rate didn't price A's session, and A's settings are untouched.
-    let mine = a.get(&url).await.body;
+    // B's rate isn't A's: A's settings and P&L are untouched.
     assert_eq!(
-        mine["mileage_rate"],
-        Value::Null,
-        "B's rate priced A's session"
-    );
-    assert_eq!(
-        a.get("/api/settings").await.body["mileage_rate"],
-        Value::Null
+        a.get("/api/settings").await.body["mileage_rates"],
+        json!({})
     );
     let pnl = a.get("/api/costs/pnl?year=2025").await.body;
     assert_eq!(pnl["totals"]["miles_without_rate"], 30.0, "{pnl}");
-    assert_eq!(pnl["mileage_rate"], Value::Null);
+    assert_eq!(pnl["totals"]["mileage"], 0.0, "B's rate priced A's miles");
+    assert_eq!(pnl["year_mileage_rate"], Value::Null);
+    // A's own rate doesn't change B's.
+    a.put("/api/settings", json!({ "mileage_rates": { "2025": 0.9 } }))
+        .await;
+    assert_eq!(
+        b.get("/api/settings").await.body["mileage_rates"],
+        json!({ "2025": 0.5 })
+    );
 
     // B can't set miles on A's session, and sees none of A's miles.
     let theirs = b.put(&url, json!({ "miles_driven": 999 })).await;
@@ -546,7 +550,7 @@ async fn mileage_rate_and_miles_stay_in_their_own_account(pool: PgPool) {
     let pnl = b.get("/api/costs/pnl?year=2025").await.body;
     assert_eq!(pnl["totals"]["miles"], 0.0, "B sees A's miles");
     assert_eq!(pnl["totals"]["miles_without_rate"], 0.0);
-    assert_eq!(pnl["mileage_rate"], 0.5);
+    assert_eq!(pnl["year_mileage_rate"], 0.5);
     let csv = b.get("/api/costs/pnl/export-csv?year=2025").await.text;
     assert!(
         !csv.contains("no mileage rate"),

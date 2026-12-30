@@ -198,14 +198,10 @@ pub struct SessionRow {
     #[serde(serialize_with = "ts::serialize")]
     #[ts(type = "string | null")]
     pub pdf_email_failed_at: Option<DateTime<Utc>>,
-    /// Round-trip miles driven for the session (NULL = not recorded).
+    /// Round-trip miles driven for the session (NULL = not recorded). Profit
+    /// & Loss counts them at the account's rate for the session's year.
     #[ts(type = "number | null")]
     pub miles_driven: Option<Decimal>,
-    /// Dollars per mile this session's miles are counted at in Profit & Loss:
-    /// the account's rate when the session was first priced. NULL while it
-    /// has no miles or the account had no rate (counted at $0).
-    #[ts(type = "number | null")]
-    pub mileage_rate: Option<Decimal>,
 }
 
 /// One `session_templates` row with `recipe_ids` parsed.

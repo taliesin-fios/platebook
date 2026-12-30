@@ -17,7 +17,7 @@ import type {
 } from '../types';
 import { toggleable } from '../utils/keyboardActivate';
 import { dishes, plural } from '../utils/plural';
-import { fmtMiles, MAX_MILES, milesError, optionalNumber } from '../utils/mileage';
+import { fmtMiles, milesError, optionalNumber } from '../utils/mileage';
 
 /** The new session being built across the wizard steps. */
 interface SessionDraft {
@@ -640,18 +640,16 @@ export default function SessionNew() {
               <div>
                 <label htmlFor="sessionnew-miles-driven" className="block text-sm font-medium text-gray-700 mb-1.5">Miles Driven (round trip)</label>
                 <input id="sessionnew-miles-driven"
-                  type="number"
+                  type="text"
                   inputMode="decimal"
-                  min="0"
-                  max={MAX_MILES}
-                  step="0.1"
+                  autoComplete="off"
                   placeholder="Optional"
                   aria-describedby="sessionnew-miles-help"
                   value={session.miles_driven}
                   onChange={e => setSession(prev => ({ ...prev, miles_driven: e.target.value }))}
                 />
                 <p id="sessionnew-miles-help" className="text-xs text-gray-500 mt-1">
-                  For Profit &amp; Loss, at the mileage rate in Settings.
+                  For Profit &amp; Loss, at your mileage rate for the session&apos;s year (Settings).
                 </p>
               </div>
 

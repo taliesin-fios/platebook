@@ -244,10 +244,21 @@ pub struct Settings {
     /// validated by PUT /api/settings, see `routes::settings::cake_pricing`.
     #[ts(type = "Record<string, unknown> | null")]
     pub cake_pricing: Option<serde_json::Value>,
-    /// Dollars per mile for Profit & Loss (NULL = not set; there is no
-    /// default). See `routes::settings::mileage_rate`.
-    #[ts(type = "number | null")]
-    pub mileage_rate: Option<Decimal>,
+    /// Dollars per mile for Profit & Loss, by year: `{"2025": 0.7}`. A year
+    /// with no entry has no rate (there is no default). Validated by PUT
+    /// /api/settings, see `routes::settings::mileage_rates`; read one year's
+    /// with [`Settings::mileage_rate_for`].
+    #[serde(serialize_with = "crate::serde_util::json_object::serialize")]
+    #[ts(type = "Record<string, number>")]
+    pub mileage_rates: serde_json::Value,
+}
+
+impl Settings {
+    /// The account's mileage rate for `year`, in dollars per mile (`None` =
+    /// not set for that year).
+    pub fn mileage_rate_for(&self, year: i32) -> Option<Decimal> {
+        crate::serde_util::json_decimal(self.mileage_rates.get(year.to_string())?)
+    }
 }
 
 /// Port of `getSettings(db, accountId)`: always returns a value (all fields
@@ -263,7 +274,7 @@ pub async fn get_settings(
                   default_session_window, default_serving_size, default_service_fee, logo_base64,
                   invoice_prefix, deposit_cents, cancellation_hours, payment_methods, booking_terms,
                   response_time_text, service_types, updated_at,
-                  remind_client, remind_chef, timezone, cake_pricing, mileage_rate
+                  remind_client, remind_chef, timezone, cake_pricing, mileage_rates
            FROM settings WHERE account_id = $1"#,
         account_id
     )

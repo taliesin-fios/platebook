@@ -18,12 +18,7 @@ repeat_of: number | null, client_reminder_sent_at: string | null, chef_reminder_
  */
 pdf_email_failed_at: string | null, 
 /**
- * Round-trip miles driven for the session (NULL = not recorded).
+ * Round-trip miles driven for the session (NULL = not recorded). Profit
+ * & Loss counts them at the account's rate for the session's year.
  */
-miles_driven: number | null, 
-/**
- * Dollars per mile this session's miles are counted at in Profit & Loss:
- * the account's rate when the session was first priced. NULL while it
- * has no miles or the account had no rate (counted at $0).
- */
-mileage_rate: number | null, };
+miles_driven: number | null, };

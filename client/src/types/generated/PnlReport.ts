@@ -10,7 +10,7 @@ export type PnlReport = { year: number, months: Array<PnlMonth>, totals: PnlMont
  */
 deposits_received: number, 
 /**
- * The account's current mileage rate in dollars per mile (`null` = not
- * set), for the prompt when some miles have no rate.
+ * The account's mileage rate for this year in dollars per mile (`null`
+ * = not set for the year; its miles then count at $0).
  */
-mileage_rate: number | null, };
+year_mileage_rate: number | null, };

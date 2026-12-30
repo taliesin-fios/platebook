@@ -22,7 +22,9 @@ timezone: string | null,
  */
 cake_pricing: Record<string, unknown> | null, 
 /**
- * Dollars per mile for Profit & Loss (NULL = not set; there is no
- * default). See `routes::settings::mileage_rate`.
+ * Dollars per mile for Profit & Loss, by year: `{"2025": 0.7}`. A year
+ * with no entry has no rate (there is no default). Validated by PUT
+ * /api/settings, see `routes::settings::mileage_rates`; read one year's
+ * with [`Settings::mileage_rate_for`].
  */
-mileage_rate: number | null, };
+mileage_rates: Record<string, number>, };

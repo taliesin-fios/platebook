@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: LicenseRef-PolyForm-Shield-1.0.0
 // Copyright (c) 2026 taliesin-fios. Platebook: https://github.com/taliesin-fios/platebook
 
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
-import { useApi } from '../hooks/useApi';
+import { apiCall, errorMessage, useApi } from '../hooks/useApi';
 import type { PnlReport } from '../types';
-import { fmtMiles, fmtRate } from '../utils/mileage';
+import { fmtMiles, fmtRate, mileageRateError, milesHave } from '../utils/mileage';
 
 /** The server accepts years from 2000. */
 const MIN_YEAR = 2000;
@@ -20,7 +20,7 @@ export default function ProfitLoss() {
   // null until the first answer, so the server picks "this year" in the account's time zone
   const [year, setYear] = useState<number | null>(null);
   const [thisYear, setThisYear] = useState<number | null>(null);
-  const { data, loading, error } = useApi<PnlReport>(
+  const { data, loading, error, refetch } = useApi<PnlReport>(
     `/api/costs/pnl${year ? `?year=${year}` : ''}`,
     [year],
   );
@@ -50,14 +50,14 @@ export default function ProfitLoss() {
       <p className="text-xs text-gray-400 mb-3">
         Paid invoices by the month they were paid, less ingredient costs of sessions held that month
         and the materials cost of paid invoices without a session, such as cake orders.
-        Mileage is each session&apos;s miles at your mileage rate. Sales tax collected is shown apart
-        and isn&apos;t income.
+        Mileage is each session&apos;s miles at your mileage rate for the year. Sales tax collected is
+        shown apart and isn&apos;t income.
       </p>
 
       {loading && !report && <div className="text-sm text-gray-400">Loading…</div>}
       {error && !loading && <div className="text-sm text-red-600">Couldn&apos;t load the report.</div>}
 
-      {report && <PnlTable report={report} />}
+      {report && <PnlTable report={report} onRateSaved={() => { void refetch(); }} />}
     </div>
   );
 }
@@ -65,9 +65,10 @@ export default function ProfitLoss() {
 /**
  * One year's report: the monthly table, the notes under it and the CSV link.
  * The Mileage column shows once the year has miles; Net is then after mileage,
- * and the net before mileage is listed under the table.
+ * and the net before mileage is listed under the table. When the year has
+ * miles but no mileage rate, it offers to set that year's rate.
  */
-export function PnlTable({ report }: { report: PnlReport }) {
+export function PnlTable({ report, onRateSaved }: { report: PnlReport; onRateSaved?: () => void }) {
   const { totals } = report;
   const hasMiles = totals.miles > 0;
   const net = (m: PnlReport['totals']) => (hasMiles ? m.net_after_mileage : m.net);
@@ -81,7 +82,7 @@ export function PnlTable({ report }: { report: PnlReport }) {
               <th className="font-medium py-1">Revenue</th>
               <th className="font-medium py-1">Costs</th>
               {hasMiles && <th className="font-medium py-1">Mileage</th>}
-              <th className="font-medium py-1">Net</th>
+              <th className="font-medium py-1">{hasMiles ? 'Net after mileage' : 'Net'}</th>
             </tr>
           </thead>
           <tbody>
@@ -107,18 +108,14 @@ export function PnlTable({ report }: { report: PnlReport }) {
         </table>
       </div>
       {totals.miles_without_rate > 0 && (
-        <div role="note" className="mt-3 p-2.5 rounded-lg bg-warm-white border border-amber text-xs text-gray-700">
-          {fmtMiles(totals.miles_without_rate)} have no mileage rate, so they count as $0.{' '}
-          <Link to="/settings#mileage" className="font-semibold text-green-dark underline">Set your mileage rate in Settings</Link>
-          {' '}and they&apos;ll be counted at it.
-        </div>
+        <SetYearRate key={report.year} year={report.year} miles={totals.miles_without_rate} onSaved={onRateSaved} />
       )}
       <div className="text-xs text-gray-500 mt-3 space-y-1">
         {hasMiles && (
           <>
             <div>
               Miles driven: {fmtMiles(totals.miles)}, mileage {money(totals.mileage)}
-              {report.mileage_rate !== null && ` (your rate now: ${fmtRate(report.mileage_rate)})`}
+              {report.year_mileage_rate !== null && ` at your ${report.year} rate of ${fmtRate(report.year_mileage_rate)}`}
             </div>
             <div>Net before mileage: {money(totals.net)}</div>
           </>
@@ -134,5 +131,57 @@ export function PnlTable({ report }: { report: PnlReport }) {
         className="mt-3 text-xs text-navy-mid font-medium border border-navy-mid px-2 py-1 rounded-lg"
         style={{ minHeight: 'auto' }}>Export CSV</button>
     </>
+  );
+}
+
+/**
+ * The year has miles but no mileage rate: says so, and takes that year's rate
+ * right here (saved like the Settings card, only for this year).
+ */
+function SetYearRate({ year, miles, onSaved }: { year: number; miles: number; onSaved?: () => void }) {
+  const [rate, setRate] = useState('');
+  const [problem, setProblem] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const inputId = `pnl-mileage-rate-${year}`;
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    const bad = rate.trim() === '' ? `Enter your ${year} mileage rate` : mileageRateError(year, rate);
+    setProblem(bad);
+    if (bad) return;
+    setSaving(true);
+    try {
+      await apiCall('/api/settings', 'PUT', { mileage_rates: { [year]: rate.trim() } });
+      setRate('');
+      onSaved?.();
+    } catch (err) {
+      setProblem(errorMessage(err) || "Couldn't save the rate");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div role="note" className="mt-3 p-2.5 rounded-lg bg-warm-white border border-amber text-xs text-gray-700">
+      <p>
+        {milesHave(miles, `in ${year}`)} no mileage rate, so {miles === 1 ? 'it counts' : 'they count'} as $0.
+        Set your {year} mileage rate here, or manage every year&apos;s rate
+        in <Link to="/settings#mileage" className="font-semibold text-green-dark underline">Settings</Link>.
+      </p>
+      <form onSubmit={e => { void save(e); }} className="flex items-end gap-2 mt-2">
+        <div>
+          <label htmlFor={inputId} className="block font-medium text-gray-700 mb-1">Your {year} rate ($ per mile)</label>
+          <input id={inputId} type="text" inputMode="decimal" autoComplete="off" placeholder="Not set"
+            value={rate} onChange={e => setRate(e.target.value)}
+            aria-invalid={problem ? true : undefined}
+            aria-describedby={problem ? `${inputId}-error` : undefined}
+            className="w-28 px-2 py-1.5 text-sm rounded-lg border border-gray-200" />
+        </div>
+        <button type="submit" disabled={saving}
+          className="px-3 py-1.5 text-xs font-medium text-white bg-navy rounded-lg disabled:opacity-50"
+          style={{ minHeight: 'auto' }}>{saving ? 'Saving…' : `Save ${year} rate`}</button>
+      </form>
+      {problem && <p id={`${inputId}-error`} role="alert" className="mt-1 text-red-600">{problem}</p>}
+    </div>
   );
 }

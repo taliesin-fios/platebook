@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT account_id, business_name, chef_name, phone, email, website, location,\n                  default_session_window, default_serving_size, default_service_fee, logo_base64,\n                  invoice_prefix, deposit_cents, cancellation_hours, payment_methods, booking_terms,\n                  response_time_text, service_types, updated_at,\n                  remind_client, remind_chef, timezone, cake_pricing, mileage_rate\n           FROM settings WHERE account_id = $1",
+  "query": "SELECT account_id, business_name, chef_name, phone, email, website, location,\n                  default_session_window, default_serving_size, default_service_fee, logo_base64,\n                  invoice_prefix, deposit_cents, cancellation_hours, payment_methods, booking_terms,\n                  response_time_text, service_types, updated_at,\n                  remind_client, remind_chef, timezone, cake_pricing, mileage_rates\n           FROM settings WHERE account_id = $1",
   "describe": {
     "columns": [
       {
@@ -120,8 +120,8 @@
       },
       {
         "ordinal": 23,
-        "name": "mileage_rate",
-        "type_info": "Numeric"
+        "name": "mileage_rates",
+        "type_info": "Jsonb"
       }
     ],
     "parameters": {
@@ -153,8 +153,8 @@
       false,
       true,
       true,
-      true
+      false
     ]
   },
-  "hash": "51ddd21853d7d5d04d60d5d99206dcb2c4ba7b49a9814abb75dc20e8752866e6"
+  "hash": "bfe39be596cedede9ecd21d09f12e723d681c785873eaa184be0d0be9b625d23"
 }
