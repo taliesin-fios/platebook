@@ -128,10 +128,12 @@ pub struct QuoteListItem {
     pub event_name: String,
     #[ts(type = "string | null")]
     pub event_date: Option<NaiveDate>,
-    #[ts(type = "number")]
-    pub guests: i64,
-    #[ts(type = "number")]
-    pub total_cents: i64,
+    /// Null (with `total_cents`) for a stored quote that can't be read or
+    /// priced: it is still listed, so one bad row doesn't hide the rest.
+    #[ts(type = "number | null")]
+    pub guests: Option<i64>,
+    #[ts(type = "number | null")]
+    pub total_cents: Option<i64>,
     #[ts(type = "number | null")]
     pub invoice_id: Option<i64>,
     #[serde(serialize_with = "crate::serde_util::ts::serialize")]
@@ -187,13 +189,17 @@ fn quote_not_found() -> AppError {
     AppError::not_found_msg("Quote not found")
 }
 
+/// Stored inputs, priced, or why they can't be.
+fn try_price(inputs: &Value) -> Result<(QuoteInputs, QuotePricing), String> {
+    let inputs = QuoteInputs::parse(inputs).map_err(|e| e.message)?;
+    let pricing = quotes::price(&inputs).map_err(|_| "stored quote too large".to_string())?;
+    Ok((inputs, pricing))
+}
+
 /// Stored inputs, priced. They were checked on the way in, so a failure here
 /// is a server fault.
 fn priced(inputs: &Value) -> Result<(QuoteInputs, QuotePricing), AppError> {
-    let inputs = QuoteInputs::parse(inputs).map_err(|e| AppError::internal(e.message))?;
-    let pricing =
-        quotes::price(&inputs).map_err(|_| AppError::internal("stored quote too large"))?;
-    Ok((inputs, pricing))
+    try_price(inputs).map_err(AppError::internal)
 }
 
 /// The quote `id` (already checked to be the account's), with its pricing.
@@ -353,21 +359,33 @@ async fn list(
     let items = rows
         .into_iter()
         .map(|r| {
-            let (inputs, pricing) = priced(&r.inputs)?;
-            Ok(QuoteListItem {
+            // A stored quote that can't be priced is listed without its
+            // numbers (and logged) rather than failing the whole list.
+            let (guests, total_cents) = match try_price(&r.inputs) {
+                Ok((inputs, pricing)) => (Some(inputs.guests), Some(pricing.total_cents)),
+                Err(error) => {
+                    tracing::warn!(
+                        quote_id = r.id,
+                        error = %error,
+                        "stored quote can't be priced; listed without a total"
+                    );
+                    (None, None)
+                }
+            };
+            QuoteListItem {
                 id: r.id,
                 client_id: r.client_id,
                 client_name: r.client_name,
                 status: r.status,
                 event_name: r.event_name,
                 event_date: r.event_date,
-                guests: inputs.guests,
-                total_cents: pricing.total_cents,
+                guests,
+                total_cents,
                 invoice_id: r.invoice_id,
                 updated_at: r.updated_at,
-            })
+            }
         })
-        .collect::<Result<Vec<_>, AppError>>()?;
+        .collect();
     Ok(Json(items))
 }
 

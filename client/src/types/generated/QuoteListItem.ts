@@ -4,4 +4,9 @@ import type { QuoteStatus } from "./QuoteStatus";
 /**
  * GET /api/quotes row.
  */
-export type QuoteListItem = { id: number, client_id: number | null, client_name: string | null, status: QuoteStatus, event_name: string, event_date: string | null, guests: number, total_cents: number, invoice_id: number | null, updated_at: string, };
+export type QuoteListItem = { id: number, client_id: number | null, client_name: string | null, status: QuoteStatus, event_name: string, event_date: string | null, 
+/**
+ * Null (with `total_cents`) for a stored quote that can't be read or
+ * priced: it is still listed, so one bad row doesn't hide the rest.
+ */
+guests: number | null, total_cents: number | null, invoice_id: number | null, updated_at: string, };

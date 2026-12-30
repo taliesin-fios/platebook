@@ -2298,6 +2298,19 @@ async fn clients_pay_invoices_from_their_invoice_link(pool: PgPool) {
     .await
     .unwrap();
     assert_eq!(logged, (Some(id), None));
+    // The accountant export says it was paid online (the checkout is logged
+    // at the moment the invoice is marked paid). The year it was paid in,
+    // UTC (the account's default zone), so this holds across New Year.
+    let paid_year = &paid["paid_at"].as_str().unwrap()[..4];
+    let income = c
+        .get(&format!("/api/costs/accountant/income?year={paid_year}"))
+        .await;
+    assert_eq!(income.status, StatusCode::OK, "{}", income.text);
+    assert!(
+        income.text.contains("\"Online (Stripe)\""),
+        "{}",
+        income.text
+    );
     assert_eq!(
         send_webhook(&app, &event, WHSEC).await.body,
         json!({ "received": true, "skipped": "already processed" })

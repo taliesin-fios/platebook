@@ -224,15 +224,23 @@ describe('lists only show the account\'s own rows', () => {
     assert.equal(csv.status, 200);
     assert.ok(!csv.text.includes('"200"'), "B's CSV shows A's revenue");
 
-    // The accountant export: A's income file lists the payment, B's has only its header.
+    // The accountant export: A's files list the payment (the year it was
+    // paid) and the ingredient cost (2025); B's have only their header, in
+    // both years, for every file. (With the P&L CSV above, that is 9 of B's
+    // 10 exports in 15 minutes.)
+    const lines = (res) => res.text.trim().split('\r\n').length;
     const mineIncome = await a.get(`/api/costs/accountant/income?year=${paidYear}`);
     assert.equal(mineIncome.status, 200);
-    assert.ok(mineIncome.text.trim().split('\r\n').length > 1, 'A should see its payment');
-    for (const file of ['income', 'expenses', 'mileage', 'quickbooks']) {
-      const year = file === 'expenses' ? 2025 : paidYear;
-      const theirs = await b.get(`/api/costs/accountant/${file}?year=${year}`);
-      assert.equal(theirs.status, 200, file);
-      assert.equal(theirs.text.trim().split('\r\n').length, 1, `B's ${file} export shows A's rows: ${theirs.text}`);
+    assert.ok(lines(mineIncome) > 1, 'A should see its payment');
+    const mineExpenses = await a.get('/api/costs/accountant/expenses?year=2025');
+    assert.equal(mineExpenses.status, 200);
+    assert.ok(lines(mineExpenses) > 1, 'A should see its ingredient cost');
+    for (const year of new Set([2025, paidYear])) {
+      for (const file of ['income', 'expenses', 'mileage', 'quickbooks']) {
+        const theirs = await b.get(`/api/costs/accountant/${file}?year=${year}`);
+        assert.equal(theirs.status, 200, `${file} ${year}`);
+        assert.equal(lines(theirs), 1, `B's ${file} export for ${year} shows A's rows: ${theirs.text}`);
+      }
     }
   });
 

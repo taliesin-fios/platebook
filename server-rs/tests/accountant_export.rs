@@ -680,12 +680,42 @@ async fn names_are_defused_and_online_payments_say_so(pool: PgPool) {
         false,
     )
     .await;
+    // The webhook marks the invoice paid and logs the checkout in one
+    // transaction, so both carry the same time.
     sqlx::query(
-        "INSERT INTO payment_events (account_id, invoice_id, event_type, stripe_event_id, amount, status)
-         SELECT account_id, id, 'checkout.session.completed', 'evt_test_1', total, 'paid'
+        "INSERT INTO payment_events
+           (account_id, invoice_id, event_type, stripe_event_id, amount, status, created_at)
+         SELECT account_id, id, 'checkout.session.completed', 'evt_test_1', total, 'paid', paid_at
            FROM invoices WHERE invoice_number = $1 AND account_id = $2",
     )
     .bind(&number)
+    .bind(c.id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    // Marked paid by hand, then a checkout that completed afterwards (the
+    // webhook leaves a paid invoice as it is): not an online payment.
+    let by_hand = invoice(
+        &pool,
+        &c,
+        Some(evil),
+        None,
+        "paid",
+        "2024-03-20 12:00:00+00",
+        50,
+        0,
+        None,
+        false,
+    )
+    .await;
+    sqlx::query(
+        "INSERT INTO payment_events
+           (account_id, invoice_id, event_type, stripe_event_id, amount, status, created_at)
+         SELECT account_id, id, 'checkout.session.completed', 'evt_test_2', total, 'paid',
+                paid_at + interval '1 day'
+           FROM invoices WHERE invoice_number = $1 AND account_id = $2",
+    )
+    .bind(&by_hand)
     .bind(c.id)
     .execute(&pool)
     .await
@@ -695,8 +725,11 @@ async fn names_are_defused_and_online_payments_say_so(pool: PgPool) {
         &c.get("/api/costs/accountant/income?year=2024").await,
         INCOME,
     );
+    assert_eq!(income.len(), 2, "{income:?}");
     assert_eq!(income[0][2], name);
     assert_eq!(income[0][6], "Online (Stripe)");
+    assert_eq!(income[1][1], by_hand);
+    assert_eq!(income[1][6], "Not recorded");
     let expenses = rows_of(
         &c.get("/api/costs/accountant/expenses?year=2024").await,
         EXPENSES,

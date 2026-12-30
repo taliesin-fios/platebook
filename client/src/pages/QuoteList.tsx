@@ -60,12 +60,16 @@ export default function QuoteList() {
                         {[
                           q.client_name,
                           q.event_date ? fmtSessionDate(q.event_date, 'MMM d, yyyy') : null,
-                          `${q.guests} ${q.guests === 1 ? 'guest' : 'guests'}`,
+                          q.guests === null ? null : `${q.guests} ${q.guests === 1 ? 'guest' : 'guests'}`,
                           q.invoice_id ? 'Invoiced' : null,
                         ].filter(Boolean).join(' · ')}
                       </div>
                     </div>
-                    <div className="text-base font-bold text-navy shrink-0">{fmtCents(q.total_cents)}</div>
+                    {q.total_cents === null ? (
+                      <div className="text-xs text-danger shrink-0">Can&apos;t price this quote</div>
+                    ) : (
+                      <div className="text-base font-bold text-navy shrink-0">{fmtCents(q.total_cents)}</div>
+                    )}
                   </div>
                 </Link>
               </li>

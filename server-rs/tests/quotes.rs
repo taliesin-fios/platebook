@@ -166,6 +166,43 @@ async fn a_quote_is_saved_priced_listed_and_edited(pool: PgPool) {
     assert_eq!(c.delete(&url).await.status, StatusCode::NOT_FOUND);
 }
 
+/// A stored quote that can no longer be read or priced is listed without its
+/// guests and total; the rest of the list still loads.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn one_unpriceable_quote_does_not_break_the_list(pool: PgPool) {
+    let c = chef(&pool, "Broken Row Kitchen").await;
+    let good = c
+        .post(
+            "/api/quotes",
+            json!({ "event_name": "Good one", "inputs": dinner(&[]) }),
+        )
+        .await;
+    assert_eq!(good.status, StatusCode::CREATED, "{}", good.body);
+    let bad = c
+        .post(
+            "/api/quotes",
+            json!({ "event_name": "Bad one", "inputs": dinner(&[]) }),
+        )
+        .await;
+    assert_eq!(bad.status, StatusCode::CREATED, "{}", bad.body);
+    sqlx::query("UPDATE event_quotes SET inputs = '{\"guests\": \"lots\"}' WHERE id = $1")
+        .bind(id(&bad.body))
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let list = c.get("/api/quotes").await;
+    assert_eq!(list.status, StatusCode::OK, "{}", list.body);
+    let rows = list.body.as_array().unwrap();
+    assert_eq!(rows.len(), 2, "{}", list.body);
+    let row = |name: &str| rows.iter().find(|r| r["event_name"] == name).unwrap();
+    assert_eq!(row("Good one")["total_cents"], 100_442);
+    assert_eq!(row("Good one")["guests"], 12);
+    assert_eq!(row("Bad one")["id"], id(&bad.body));
+    assert_eq!(row("Bad one")["total_cents"], Value::Null);
+    assert_eq!(row("Bad one")["guests"], Value::Null);
+}
+
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn quote_writes_are_validated(pool: PgPool) {
     let c = chef(&pool, "Supper Club").await;

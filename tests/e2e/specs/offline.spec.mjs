@@ -207,6 +207,28 @@ test.describe('server unreachable while the browser is online', () => {
     await expect(page.getByRole('heading', { name: 'You’re offline' })).toHaveCount(0);
   });
 
+  test('the saved copy gives way to "Session not found" once the server answers that it is gone', async ({ page, chef }) => {
+    const session = await openOnce(page, chef);
+    const url = `**/api/sessions/${session.id}`;
+
+    // The session can't be reached: its saved copy shows.
+    await page.route(url, (route) => route.abort('namenotresolved'));
+    await page.reload();
+    await expect(page.getByText(/Offline — showing what you last saw/)).toBeVisible();
+    await expect(page.getByText(NOTE)).toBeVisible();
+
+    // The server answers now, and the session is gone: no copy, no banner.
+    await page.unroute(url);
+    await page.route(url, (route) => route.fulfill({
+      status: 404, contentType: 'application/json',
+      body: JSON.stringify({ error: 'Session not found', code: 'NOT_FOUND' }),
+    }));
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByText('Session not found', { exact: true })).toBeVisible();
+    await expect(page.getByText(/Offline — showing/)).toHaveCount(0);
+    await expect(page.getByText(NOTE)).toHaveCount(0);
+  });
+
   test('moving to another session (Clone) never saves the first one’s grocery list as the new one’s', async ({ page, chef }) => {
     const session = await openOnce(page, chef);
     await page.getByRole('button', { name: 'Grocery', exact: true }).click();

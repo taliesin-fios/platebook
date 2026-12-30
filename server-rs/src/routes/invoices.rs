@@ -8,8 +8,11 @@
 //! POST   /api/invoices                          — blank invoice
 //! POST   /api/invoices/from-session/:session_id
 //! POST   /api/invoices/from-client/:client_id
-//! PUT    /api/invoices/:id                      — with line_items: the whole invoice; without: only
-//!                                                 the fields sent (paid/void are terminal)
+//! PUT    /api/invoices/:id                      — with a line_items list: the whole invoice; without
+//!                                                 line_items: only the fields sent (a line_items
+//!                                                 that isn't a list is a 400; paid/void are terminal;
+//!                                                 with line items, service_fee / grocery_total
+//!                                                 alone don't change the totals)
 //! POST   /api/invoices/:id/email                — email the PDF; draft → sent
 //! DELETE /api/invoices/:id                      — paid: refused; void: soft delete
 //! GET    /api/invoices/:id/pdf                  — the invoice as a PDF
@@ -924,6 +927,14 @@ async fn update(
 
     let status = body_status(&body)?;
     let materials_cost = body_materials_cost(&body)?;
+    // A `line_items` list makes the body the full form; with no `line_items`
+    // it is a partial update. Anything else (null, an object) is refused, so
+    // it can't wipe the invoice's lines.
+    let full_form = match body.get("line_items") {
+        None => false,
+        Some(Value::Array(_)) => true,
+        Some(_) => return Err(AppError::validation("line_items must be a list").into()),
+    };
     // paid and void are terminal: the status can't change once reached
     if let (Some(new), Some(old)) = (&status, &existing_status)
         && new != old
@@ -942,8 +953,7 @@ async fn update(
     // fields (internal notes, materials cost) may change. A body whose amounts differ is refused; other fields
     // are left as they are.
     if let Some(old @ ("paid" | "void")) = existing_status.as_deref() {
-        let full_body = body.0.contains_key("line_items");
-        if full_body
+        if full_form
             && existing_total.map(money::to_cents).unwrap_or(0) != money::to_cents(totals.total)
         {
             return Err(AppError::new(
@@ -989,8 +999,11 @@ async fn update(
     // Without `line_items` the body is a partial update (a status change, a
     // new due date): only the fields it carries change and the line items
     // stay. The invoice builder always sends the whole invoice, line items
-    // included, and that replaces it as below.
-    if !body.has("line_items") {
+    // included, and that replaces it as below. On an invoice with line items
+    // the totals come from those lines, so a partial `service_fee` or
+    // `grocery_total` is saved but doesn't change the totals (`tax_rate`
+    // does). If any field is refused, nothing is saved.
+    if !full_form {
         let money_field = |k: &str, old: Option<Decimal>| {
             if body.has(k) {
                 money_val(body.get(k))

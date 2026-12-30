@@ -8,6 +8,7 @@ import ConfirmModal from '../components/ConfirmModal';
 import { useToast } from '../components/Toast';
 import { Choice, Label, Money, Section, Unit } from '../components/CakeCalculatorForm';
 import { useAppSettings } from '../App';
+import { APP_NAME } from '../constants';
 import { apiCall, errorMessage, useApi } from '../hooks/useApi';
 import { fmtCents } from '../utils/money';
 import { downloadServerPdf } from '../utils/serverPdf';
@@ -24,6 +25,7 @@ import {
   QUOTE_STATUS_LABEL,
   STARTING_QUOTE,
   fromDetail,
+  newRowKey,
   quoteErrors,
   quoteFilename,
   quoteText,
@@ -235,17 +237,22 @@ export default function QuoteBuilder() {
 
       <div className="px-4 pt-4 pb-28 md:grid md:grid-cols-[minmax(0,1fr)_320px] md:gap-4 md:items-start">
         <aside className="card mb-4 md:mb-0 md:order-2 md:sticky md:top-20" aria-label="Quote total">
-          <div aria-live="polite">
-            <div className="text-xs uppercase tracking-wide text-gray-500">Price per guest</div>
-            <div className="text-3xl font-bold text-navy" data-testid="quote-per-guest">
-              {shown ? fmtCents(shown.per_guest_cents) : '—'}
-            </div>
-            {shown ? (
-              <div className="text-sm text-gray-600 mt-1 space-y-0.5">
-                <div>
+          <div>
+            {/* Read out as prices change: the price per guest and the total only. */}
+            <div aria-live="polite" aria-atomic="true">
+              <div className="text-xs uppercase tracking-wide text-gray-500">Price per guest</div>
+              <div className="text-3xl font-bold text-navy" data-testid="quote-per-guest">
+                {shown ? fmtCents(shown.per_guest_cents) : '—'}
+              </div>
+              {shown && (
+                <div className="text-sm text-gray-600 mt-1">
                   Total <span className="font-semibold text-navy" data-testid="quote-total">{fmtCents(shown.total_cents)}</span>
                   {' '}for {shown.guests} {shown.guests === 1 ? 'guest' : 'guests'}
                 </div>
+              )}
+            </div>
+            {shown ? (
+              <div className="text-sm text-gray-600 mt-0.5 space-y-0.5">
                 <div>{fmtCents(shown.total_per_guest_cents)} a guest with fees and tax</div>
                 {shown.deposit_cents > 0 && (
                   <div>
@@ -386,7 +393,7 @@ export default function QuoteBuilder() {
                   onChange={e => onChange({ status: e.target.value as QuoteStatus })}>
                   {STATUSES.map(st => <option key={st} value={st}>{QUOTE_STATUS_LABEL[st]}</option>)}
                 </select>
-                <p className="text-xs text-gray-500 mt-1">Menustead doesn&apos;t send quotes: mark it sent once you have.</p>
+                <p className="text-xs text-gray-500 mt-1">{APP_NAME} doesn&apos;t send quotes: mark it sent once you have.</p>
               </div>
             </div>
           </Section>
@@ -397,7 +404,7 @@ export default function QuoteBuilder() {
                 const label = c.name || `Course ${i + 1}`;
                 const available = (recipes ?? []).filter(r => !c.recipeIds.includes(r.id));
                 return (
-                  <div key={i} className="rounded-xl border border-gray-100 p-3 space-y-2">
+                  <div key={c.rowKey} className="rounded-xl border border-gray-100 p-3 space-y-2">
                     <div className="flex items-center gap-2">
                       <input aria-label={`Course ${i + 1} name`} className="input-field flex-1 min-w-0" value={c.name}
                         placeholder={`Course ${i + 1}`} maxLength={200}
@@ -444,7 +451,7 @@ export default function QuoteBuilder() {
               })}
               {s.courses.length < MAX_COURSES && (
                 <button type="button" className="text-sm font-medium text-green-dark" style={{ minHeight: 'auto' }}
-                  onClick={() => onChange({ courses: [...s.courses, { name: '', recipeIds: [], foodCost: '' }] })}>
+                  onClick={() => onChange({ courses: [...s.courses, { rowKey: newRowKey(), name: '', recipeIds: [], foodCost: '' }] })}>
                   + Add a course
                 </button>
               )}
@@ -469,7 +476,7 @@ export default function QuoteBuilder() {
               {s.extras.map((e, i) => {
                 const label = e.description || `Extra ${i + 1}`;
                 return (
-                  <div key={i} className="flex items-center gap-2">
+                  <div key={e.rowKey} className="flex items-center gap-2">
                     <input aria-label={`Extra ${i + 1} description`} className="input-field flex-1 min-w-0" value={e.description}
                       placeholder="Rentals" maxLength={200} onChange={ev => updateExtra(i, { description: ev.target.value })} />
                     <div className="w-28 shrink-0">
@@ -486,7 +493,7 @@ export default function QuoteBuilder() {
               })}
               {s.extras.length < MAX_EXTRAS && (
                 <button type="button" className="text-sm font-medium text-green-dark" style={{ minHeight: 'auto' }}
-                  onClick={() => onChange({ extras: [...s.extras, { description: '', amount: '' }] })}>
+                  onClick={() => onChange({ extras: [...s.extras, { rowKey: newRowKey(), description: '', amount: '' }] })}>
                   + Add an extra
                 </button>
               )}
