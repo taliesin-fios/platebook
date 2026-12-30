@@ -18,7 +18,7 @@ import { downloadServerPdf, pdfFilename } from '../utils/serverPdf';
 import { parseNum, type NumInput } from '../utils/numbers';
 import { regenerateWarning } from '../utils/groceryList';
 import { fmtMiles, milesError, optionalNumber } from '../utils/mileage';
-import { isPreparedAtHome, limitWarnings, mealsCounted, mealsServedError, mealsTowardLimits, wholeOrNull } from '../utils/homeKitchen';
+import { editCostsHomeFields, isPreparedAtHome, limitWarnings, mealsCounted, mealsServedError, mealsTowardLimits } from '../utils/homeKitchen';
 import { useHomeKitchenSummary } from '../hooks/useHomeKitchenSummary';
 import { HomeKitchenWarning, MadeAtHomeCheckbox } from '../components/HomeKitchenCard';
 import { useAppSettings } from '../App';
@@ -292,7 +292,7 @@ export default function SessionDetail() {
         service_fee: fee,
         ingredient_cost: cost,
         miles_driven: optionalNumber(costDraft.miles_driven),
-        ...(limitsOn ? { meals_served: wholeOrNull(costDraft.meals_served), prepared_at_home: costDraft.prepared_at_home } : {}),
+        ...editCostsHomeFields(limitsOn, session?.prepared_at_home, costDraft),
       });
       setSession(prev => ({
         ...prev!,
