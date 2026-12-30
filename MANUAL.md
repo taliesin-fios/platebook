@@ -229,6 +229,8 @@ Your home screen. Shows at a glance:
 
 The **Next Session** card shows your next upcoming session. Below that is a list of recent sessions.
 
+**Home kitchen limits** (only when you turn them on in **Settings → Home kitchen limits**) — a card with **Meals today**, **Meals this week** (Monday to Sunday, in your time zone) and **Sales so far** this calendar year, each against your limit with a bar, the numbers and a status in words: **Fine**, **Getting close** (80% of the limit or more) or **Over the limit**, with how many are left or over. Meals are counted from your sessions (see Settings below); sales are your paid invoices for the year, the same revenue as **Costs → Profit & Loss**. It's a guide only: Platebook doesn't check legal compliance.
+
 ---
 
 ### Clients
@@ -346,6 +348,7 @@ Each session card shows: client name, date, time, status badge, dish count, serv
 #### Tab 4: Costing
 - Service fee, ingredient cost, gross margin, margin %
 - Miles driven (round trip), counted in Profit & Loss at your mileage rate for the session's year
+- Meals served (only with **Home kitchen limits** on), for your limits; blank counts the serving size. **Edit costs** warns if the new number would put that day or week over a limit
 - Click any value to edit it inline
 - Margin color: green (≥60%), amber (≥40%), red (<40%)
 
@@ -409,6 +412,13 @@ Configure Platebook to match your business.
 
 **Mileage rates** — your mileage rate in dollars per mile for each year, for **Costs → Profit & Loss**. The card lists this year, any year with a saved rate and any year with sessions that have miles; **Add year** adds another. There's no default: use the rate your tax adviser gives you, or the IRS standard mileage rate for that year. Each year keeps its own rate, so entering a new year's rate leaves past years as they were, and fixing a year's rate updates that year's Profit & Loss. Leave a year blank if you don't track mileage.
 
+**Home kitchen limits** — off until you turn it on. For chefs with a California home kitchen permit (a Microenterprise Home Kitchen Operation, MEHKO), or any permit with similar caps. Turning it on fills in California's 2026 limits (30 meals a day, 90 meals a week and $110,442 in annual gross sales); change them to match your county permit, since counties issue the permits and the sales limit changes every year. Platebook tracks these limits as a guide and doesn't check legal compliance. While it's on:
+- Every session that isn't **Cancelled** counts its **Meals served** on its date, or its serving size when you leave **Meals served** blank. **Meals served** appears in the new-session wizard's Schedule step and under **Edit costs** on a session's page; for meal prep, enter dishes × servings.
+- The week runs Monday to Sunday; days follow your time zone (**Reminder Emails → Your time zone**).
+- Sales are the calendar year's paid invoices (before sales tax), exactly as **Costs → Profit & Loss** counts revenue.
+- The Dashboard shows the card described above, and when a new or edited session would put its day or week over a meal limit, the form shows a warning. You can still save.
+Turning it off hides the card and the field and keeps your numbers for next time.
+
 **Reminder Emails** — off until you turn them on. See [Reminder Emails](#reminder-emails) below.
 
 **AI Assistant** — choose the AI provider for your account (Anthropic Claude, OpenAI, Google Gemini, OpenRouter, Mistral, Groq, or any OpenAI-compatible service), a model and your own API key. See [AI Features](#6-ai-features).
@@ -436,6 +446,7 @@ Pick a client from the dropdown. Their allergens, dietary style, and serving siz
 - Session window in hours (default 3.0)
 - Status (Pending or Confirmed)
 - Recurring (optional): every week, or every 2, 3 or 4 weeks
+- Meals served (only with **Home kitchen limits** on): the meals this session counts toward your limits; blank counts the serving size. A warning appears here, and again on the Review step, if the session would put that day or week over a limit (you can still save)
 
 **Step 3 — Menu**
 This is the most important step.

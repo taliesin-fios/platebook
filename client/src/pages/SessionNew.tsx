@@ -18,6 +18,9 @@ import type {
 import { toggleable } from '../utils/keyboardActivate';
 import { dishes, plural } from '../utils/plural';
 import { fmtMiles, milesError, optionalNumber } from '../utils/mileage';
+import { limitWarnings, mealsCounted, mealsServedError, wholeOrNull } from '../utils/homeKitchen';
+import { useHomeKitchenSummary } from '../hooks/useHomeKitchenSummary';
+import { HomeKitchenWarning } from '../components/HomeKitchenCard';
 
 /** The new session being built across the wizard steps. */
 interface SessionDraft {
@@ -32,6 +35,8 @@ interface SessionDraft {
   ingredient_cost: number;
   /** Round-trip miles as typed ('' = not recorded). */
   miles_driven: string;
+  /** Meals served as typed ('' = count the servings), for the home kitchen limits. */
+  meals_served: string;
   chef_notes: string;
   recipe_ids: Id[];
   repeat_every_weeks: number | null;
@@ -85,6 +90,7 @@ export default function SessionNew() {
     service_fee: 0,
     ingredient_cost: 0,
     miles_driven: '',
+    meals_served: '',
     chef_notes: '',
     recipe_ids: [],
     repeat_every_weeks: null,
@@ -197,6 +203,15 @@ export default function SessionNew() {
     ? recipes.filter(r => checkAllergenConflict(r, clientAllergens).length > 0).length
     : 0;
 
+  // Home kitchen limits: the meals already on this date and week, to warn
+  // (not block) when this session would go over.
+  const limitsOn = !!settings.home_kitchen?.enabled;
+  const homeKitchen = useHomeKitchenSummary({ enabled: limitsOn && !!session.session_date, date: session.session_date });
+  const mealsThisSession = mealsCounted(session.meals_served, session.serving_size);
+  const limitProblems = homeKitchen && homeKitchen.date === session.session_date
+    ? limitWarnings(homeKitchen, mealsThisSession)
+    : [];
+
   const margin = session.service_fee - session.ingredient_cost;
   // C20: when no fee entered yet, show neutral (not red) margin
   const marginPct = session.service_fee > 0 ? ((margin / session.service_fee) * 100).toFixed(1) : null;
@@ -241,6 +256,8 @@ export default function SessionNew() {
     if (!session.client_id) { show('Select a client', 'error'); return; }
     const milesProblem = milesError(session.miles_driven);
     if (milesProblem) { show(milesProblem, 'error'); return; }
+    const mealsProblem = mealsServedError(session.meals_served);
+    if (mealsProblem) { show(mealsProblem, 'error'); return; }
 
     // Check for allergen conflicts in selection
     const hasConflicts = selectedRecipes.some(r => checkAllergenConflict(r, clientAllergens).length > 0);
@@ -256,6 +273,7 @@ export default function SessionNew() {
         ...session,
         client_id: parseInt(session.client_id, 10),
         miles_driven: optionalNumber(session.miles_driven),
+        meals_served: wholeOrNull(session.meals_served),
         // The server re-checks allergens and refuses an unacknowledged conflict.
         allergen_acknowledged: hasConflicts && allergenAcknowledged,
       };
@@ -422,6 +440,25 @@ export default function SessionNew() {
                 </div>
                 <p className="text-xs text-gray-500 mt-1.5">Grocery amounts scale from each recipe’s own servings to this number.</p>
               </div>
+              {limitsOn && (
+                <div>
+                  <label htmlFor="sessionnew-meals-served" className="block text-sm font-medium text-gray-700 mb-1.5">Meals served</label>
+                  <input id="sessionnew-meals-served"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    placeholder={`Same as servings (${session.serving_size})`}
+                    aria-describedby="sessionnew-meals-help"
+                    value={session.meals_served}
+                    onChange={e => setSession(prev => ({ ...prev, meals_served: e.target.value }))}
+                    className="w-full"
+                  />
+                  <p id="sessionnew-meals-help" className="text-xs text-gray-500 mt-1.5">
+                    For your home kitchen limits, e.g. dishes × servings for meal prep. Leave blank to count the servings.
+                  </p>
+                </div>
+              )}
+              <HomeKitchenWarning warnings={limitProblems} />
               <div>
                 <label htmlFor="sessionnew-session-window-hours" className="block text-sm font-medium text-gray-700 mb-1.5">Session Window (hours)</label>
                 <input id="sessionnew-session-window-hours" type="number" step="0.5" min="0.5" max="24" value={session.session_window_hours}
@@ -684,6 +721,9 @@ export default function SessionNew() {
                 <div className="flex justify-between"><span className="text-sm text-gray-500">Date</span><span className="text-sm font-medium">{session.session_date ? fmtSessionDate(session.session_date, 'EEE, MMM d, yyyy') : '—'}</span></div>
                 <div className="flex justify-between"><span className="text-sm text-gray-500">Time</span><span className="text-sm font-medium">{fmtSessionTime(session.session_time)}</span></div>
                 <div className="flex justify-between"><span className="text-sm text-gray-500">Serving Size</span><span className="text-sm font-medium">{session.serving_size}</span></div>
+                {limitsOn && (
+                  <div className="flex justify-between"><span className="text-sm text-gray-500">Meals served</span><span className="text-sm font-medium">{mealsThisSession}</span></div>
+                )}
                 <div className="flex justify-between"><span className="text-sm text-gray-500">Status</span><span className="text-sm font-medium">{session.status}</span></div>
                 <div className="flex justify-between"><span className="text-sm text-gray-500">Recurring</span><span className="text-sm font-medium">{repeatLabel(session.repeat_every_weeks)}</span></div>
                 <div className="flex justify-between"><span className="text-sm text-gray-500">Service Fee</span><span className="text-sm font-medium">${session.service_fee}</span></div>
@@ -706,6 +746,8 @@ export default function SessionNew() {
                 </div>
               ))}
             </div>
+
+            <HomeKitchenWarning warnings={limitProblems} />
 
             {hasAllergenConflicts && (
               <div className="p-3 bg-red-50 border border-danger rounded-xl">

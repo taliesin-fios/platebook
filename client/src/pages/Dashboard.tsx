@@ -16,6 +16,8 @@ import type { ClientListItem, CostSummary, IntakeRow, SessionListItem } from '..
 import { pressable } from '../utils/keyboardActivate';
 import { apiCall } from '../hooks/useApi';
 import { dishes } from '../utils/plural';
+import { HomeKitchenCard } from '../components/HomeKitchenCard';
+import { useHomeKitchenSummary } from '../hooks/useHomeKitchenSummary';
 
 function IntakeLinkCard() {
   const navigate = useNavigate();
@@ -99,6 +101,8 @@ export default function Dashboard() {
   const [recent, setRecent] = useState<SessionListItem[]>([]);
   const [clients, setClients] = useState<ClientListItem[]>([]);
   const [loading, setLoading] = useState(true);
+  // Today's meals, this week's and the year's sales, while the home kitchen limits are on.
+  const homeKitchen = useHomeKitchenSummary({ enabled: !!appSettings.home_kitchen?.enabled });
 
   useEffect(() => {
     const safeJson = (r: Response) => r.ok ? r.text().then(t => t ? JSON.parse(t) : {}) : Promise.resolve(null);
@@ -230,6 +234,13 @@ export default function Dashboard() {
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {/* Home kitchen limits (opt-in, Settings) */}
+      {homeKitchen && appSettings.home_kitchen?.enabled && (
+        <div className="px-4 mb-4">
+          <HomeKitchenCard summary={homeKitchen} />
         </div>
       )}
 

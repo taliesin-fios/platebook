@@ -251,6 +251,11 @@ pub struct Settings {
     #[serde(serialize_with = "crate::serde_util::json_object::serialize")]
     #[ts(type = "Record<string, number>")]
     pub mileage_rates: serde_json::Value,
+    /// Home kitchen limits (California MEHKO mode); NULL = never turned on.
+    /// Validated by PUT /api/settings, see `routes::home_kitchen::setting`.
+    #[serde(serialize_with = "crate::routes::home_kitchen::serialize_setting")]
+    #[ts(as = "Option<crate::routes::home_kitchen::HomeKitchenLimits>")]
+    pub home_kitchen: Option<serde_json::Value>,
 }
 
 impl Settings {
@@ -274,7 +279,8 @@ pub async fn get_settings(
                   default_session_window, default_serving_size, default_service_fee, logo_base64,
                   invoice_prefix, deposit_cents, cancellation_hours, payment_methods, booking_terms,
                   response_time_text, service_types, updated_at,
-                  remind_client, remind_chef, timezone, cake_pricing, mileage_rates
+                  remind_client, remind_chef, timezone, cake_pricing, mileage_rates,
+                  home_kitchen
            FROM settings WHERE account_id = $1"#,
         account_id
     )

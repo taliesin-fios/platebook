@@ -225,6 +225,34 @@ describe('lists only show the account\'s own rows', () => {
     assert.ok(!csv.text.includes('"200"'), "B's CSV shows A's revenue");
   });
 
+  test('home kitchen limits and meal counts are per account', async () => {
+    const on = await a.put('/api/settings').send({
+      home_kitchen: { enabled: true, meals_per_day: 30, meals_per_week: 90, annual_sales: 1000 },
+    });
+    assert.equal(on.status, 200);
+    const meals = await a.put(`/api/sessions/${ids.session}`).send({ meals_served: 25 });
+    assert.equal(meals.status, 200);
+    const mine = await a.get('/api/home-kitchen/summary?date=2026-11-01');
+    assert.equal(mine.status, 200);
+    assert.equal(mine.body.enabled, true);
+    assert.equal(mine.body.day_meals, 25, 'A should see its meals');
+
+    const theirs = await b.get('/api/home-kitchen/summary?date=2026-11-01');
+    assert.equal(theirs.status, 200);
+    assert.equal(theirs.body.enabled, false, "B has A's limits");
+    assert.equal(theirs.body.limits, null);
+    assert.equal(theirs.body.day_meals, 0, "B counts A's meals");
+    assert.equal(theirs.body.week_meals, 0);
+    const settings = await b.get('/api/settings');
+    assert.equal(settings.body.home_kitchen, null);
+    // B can't name A's session in the check, or change its meals.
+    const excluded = await b.get(`/api/home-kitchen/summary?exclude_session=${ids.session}`);
+    assert.equal(excluded.status, 404);
+    const changed = await b.put(`/api/sessions/${ids.session}`).send({ meals_served: 999 });
+    assert.equal(changed.status, 404);
+    assert.equal((await a.get(`/api/sessions/${ids.session}`)).body.meals_served, 25);
+  });
+
   test('data export only contains own rows', async () => {
     const res = await b.get('/api/settings/export');
     assert.equal(res.status, 200);

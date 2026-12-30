@@ -202,6 +202,9 @@ pub struct SessionRow {
     /// & Loss counts them at the account's rate for the session's year.
     #[ts(type = "number | null")]
     pub miles_driven: Option<Decimal>,
+    /// Meals the session serves, for the home kitchen limits (NULL = not
+    /// entered: the limits count `serving_size`).
+    pub meals_served: Option<i32>,
 }
 
 /// One `session_templates` row with `recipe_ids` parsed.

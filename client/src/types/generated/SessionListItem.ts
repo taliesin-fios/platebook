@@ -25,4 +25,9 @@ pdf_email_failed_at: string | null,
  * Round-trip miles driven for the session (NULL = not recorded). Profit
  * & Loss counts them at the account's rate for the session's year.
  */
-miles_driven: number | null, };
+miles_driven: number | null, 
+/**
+ * Meals the session serves, for the home kitchen limits (NULL = not
+ * entered: the limits count `serving_size`).
+ */
+meals_served: number | null, };

@@ -14,6 +14,7 @@ import { SERVICE_TYPES, APP_AUTHOR, APP_NAME, APP_REPO_URL, APP_TAGLINE, APP_VER
 import type { Settings as SettingsData } from '../types';
 import { localTodayStr } from '../utils/dateUtils';
 import { changedMileageRates, mileageRateError, mileageYearError, mileageYears } from '../utils/mileage';
+import { limitsDraftError, limitsDraftFrom, limitsPayload, turnOn, type LimitsDraft } from '../utils/homeKitchen';
 
 const Label = ({ children, htmlFor }: { children: ReactNode; htmlFor?: string }) => (
   <label htmlFor={htmlFor} className="block text-sm font-medium text-gray-700 mb-1.5">{children}</label>
@@ -45,6 +46,8 @@ export default function Settings() {
   // Mileage rates as typed, by year ('' = no rate for that year).
   const [rateDrafts,   setRateDrafts]   = useState<Record<string, string>>({});
   const [addYear,      setAddYear]      = useState('');
+  // Home kitchen limits as typed.
+  const [limitsDraft,  setLimitsDraft]  = useState<LimitsDraft>(limitsDraftFrom(null));
   const logoInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -54,7 +57,11 @@ export default function Settings() {
         setSettings(d);
         setDeposit(centsToDollars(d.deposit_cents));
         setRateDrafts(rateDraftsFrom(d));
+        setLimitsDraft(limitsDraftFrom(d.home_kitchen));
         if (d.logo_base64) setLogoPreview(d.logo_base64);
+        // A link to one card (/settings#mileage, #home-kitchen) lands on it once the page has rendered.
+        const target = window.location.hash.slice(1);
+        if (target) setTimeout(() => document.getElementById(target)?.scrollIntoView({ block: 'start' }), 0);
       })
       .catch(() => {});
   }, []);
@@ -68,13 +75,16 @@ export default function Settings() {
       const rateProblem = mileageRateError(year, text);
       if (rateProblem) { show(rateProblem, 'error'); return; }
     }
+    const limitsProblem = limitsDraftError(limitsDraft);
+    if (limitsProblem) { show(limitsProblem, 'error'); return; }
     setSaving(true);
     try {
       // cake_pricing is saved by the cake calculator; sending a stale copy back would undo it.
       const {
         slug: _slug, account_email: _email, ai_configured: _ai, cake_pricing: _cake,
-        mileage_rates: loadedRates, mileage_years: _years, ...fields
+        mileage_rates: loadedRates, mileage_years: _years, home_kitchen: savedLimits, ...fields
       } = settings;
+      const home_kitchen = limitsPayload(limitsDraft, savedLimits);
       // Only the years changed here (blank clears that year's rate): a year left as
       // loaded may have been set meanwhile on the P&L card or in another tab.
       const mileage_rates = changedMileageRates(loadedRates, rateDrafts);
@@ -82,9 +92,11 @@ export default function Settings() {
         ...fields,
         deposit_cents: dollarsToCents(deposit),
         ...(mileage_rates ? { mileage_rates } : {}),
+        ...(home_kitchen ? { home_kitchen } : {}),
       });
       setSettings(saved);
       setRateDrafts(rateDraftsFrom(saved));
+      setLimitsDraft(limitsDraftFrom(saved.home_kitchen));
       show('Settings saved', 'success');
       refreshSettings?.(); // Refresh global context so Dashboard header updates immediately
     } catch (err) {
@@ -401,6 +413,64 @@ export default function Settings() {
               Add year
             </button>
           </div>
+        </div>
+
+        {/* Home kitchen limits (California MEHKO), off by default */}
+        <div className="card" id="home-kitchen">
+          <SectionHeader>Home kitchen limits</SectionHeader>
+          <label className="flex items-start gap-3 cursor-pointer">
+            <input id="settings-home-kitchen-enabled" type="checkbox" className="mt-1 w-4 h-4 shrink-0" style={{ minHeight: 'auto' }}
+              aria-describedby="settings-home-kitchen-help"
+              checked={limitsDraft.enabled}
+              onChange={e => setLimitsDraft(prev => (e.target.checked ? turnOn(prev) : { ...prev, enabled: false }))} />
+            <span>
+              <span className="block text-sm font-medium text-gray-800">Track home kitchen limits (California MEHKO)</span>
+              <span className="block text-xs text-gray-500">
+                Shows meals and sales against your limits on the Dashboard, and warns you when a session would go over.
+              </span>
+            </span>
+          </label>
+          <p id="settings-home-kitchen-help" className="text-xs text-gray-500 mt-3">
+            Turning this on fills in California&apos;s 2026 limits for home kitchen permits (Microenterprise
+            Home Kitchen Operations). Check your county permit and change them to match: counties issue the
+            permits and the sales limit changes each year. Platebook tracks these limits as a guide and
+            doesn&apos;t check legal compliance.
+          </p>
+          {limitsDraft.enabled && (
+            <div className="space-y-3 mt-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <Label htmlFor="settings-home-kitchen-day">Meals per day</Label>
+                  <input id="settings-home-kitchen-day" type="text" inputMode="numeric" autoComplete="off"
+                    value={limitsDraft.meals_per_day}
+                    onChange={e => setLimitsDraft(prev => ({ ...prev, meals_per_day: e.target.value }))} />
+                </div>
+                <div>
+                  <Label htmlFor="settings-home-kitchen-week">Meals per week</Label>
+                  <input id="settings-home-kitchen-week" type="text" inputMode="numeric" autoComplete="off"
+                    aria-describedby="settings-home-kitchen-week-help"
+                    value={limitsDraft.meals_per_week}
+                    onChange={e => setLimitsDraft(prev => ({ ...prev, meals_per_week: e.target.value }))} />
+                  <p id="settings-home-kitchen-week-help" className="text-xs text-gray-400 mt-1">Monday to Sunday</p>
+                </div>
+              </div>
+              <div>
+                <Label htmlFor="settings-home-kitchen-sales">Annual gross sales ($)</Label>
+                <div className="relative">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">$</span>
+                  <input id="settings-home-kitchen-sales" type="text" inputMode="decimal" autoComplete="off"
+                    value={limitsDraft.annual_sales}
+                    onChange={e => setLimitsDraft(prev => ({ ...prev, annual_sales: e.target.value }))}
+                    className="pl-7" />
+                </div>
+              </div>
+              <p className="text-xs text-gray-500">
+                Meals: every session that isn&apos;t cancelled counts its &ldquo;Meals served&rdquo;, or its servings
+                when that&apos;s blank, on the session&apos;s date. Sales: your paid invoices for the calendar year,
+                the same revenue as Profit &amp; Loss.
+              </p>
+            </div>
+          )}
         </div>
 
         {/* Reminder emails */}
