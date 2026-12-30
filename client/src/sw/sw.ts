@@ -48,12 +48,13 @@ self.addEventListener('message', event => {
   }
 });
 
-async function fromCache(request: Request | string): Promise<Response | undefined> {
-  const cache = await caches.open(CACHE);
+function fromCache(request: Request | string): Promise<Response | undefined> {
+  // caches.match, not caches.open: opening a cache that sign-out (or the
+  // next version's activate) deleted would create it again, empty.
   // ignoreVary: the server's responses vary on Origin (its CORS layer), and a
   // module script's request carries one while the install's didn't. A
   // precached file is the same whoever asks, so the header doesn't matter.
-  return cache.match(request, { ignoreVary: true });
+  return caches.match(request, { cacheName: CACHE, ignoreVary: true });
 }
 
 function navigate(request: Request): Promise<Response> {

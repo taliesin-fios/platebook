@@ -104,12 +104,18 @@ export function createUpdater(env: UpdaterEnv, notify: () => void = () => {}): U
   return {
     watch(reg) {
       if (reg.waiting && container.controller) setWaiting(reg.waiting);
-      reg.addEventListener('updatefound', () => {
-        const next = reg.installing;
-        next?.addEventListener('statechange', () => {
+      let followed: WorkerLike | null = null;
+      const follow = (next: WorkerLike | null) => {
+        if (!next || next === followed) return;
+        followed = next;
+        next.addEventListener('statechange', () => {
           if (next.state === 'installed' && container.controller) setWaiting(next);
         });
-      });
+      };
+      // A worker already installing when register() resolved: its
+      // `updatefound` may have fired already, so follow it here too (once).
+      follow(reg.installing);
+      reg.addEventListener('updatefound', () => follow(reg.installing));
       // A tab left open for days still hears about deploys when it comes back.
       env.onVisible(() => { reg.update().catch(() => {}); });
     },

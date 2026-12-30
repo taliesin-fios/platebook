@@ -333,6 +333,8 @@ A broken worker can keep serving an old app to installed phones, so keep this wa
    })()));
    ```
 
+   The build (`pwa/vitePlugin.ts`) fills in the `__MENUSTEAD_PRECACHE__` and `__MENUSTEAD_SW_VERSION__` placeholders and fails when the worker source doesn't use both, so a replacement `src/sw/sw.ts` keeps them: start it with `export {};` and the `declare const self` / `__MENUSTEAD_PRECACHE__` / `__MENUSTEAD_SW_VERSION__` lines of the real one, and add a line that uses them, such as `console.info('Menustead clean-up worker', __MENUSTEAD_SW_VERSION__, __MENUSTEAD_PRECACHE__.length);`. Or build as usual and replace `dist/sw.js` with the script above afterwards.
+
    It has no fetch handler, so pages load straight from the server, and it reloads every open tab once. Also stop registering a worker (`registerServiceWorker` in `pwa/register.ts`), or the app installs one again; keep this `/sw.js` deployed for months, as an installed app may not open for weeks.
 3. **To replace it with a fixed one**, just deploy: the new worker waits, and open tabs show "A new version is ready — Reload". To skip the wait for a bad release, add `self.skipWaiting()` to its `install` handler for that one release.
 4. **Optionally**, the server can send `Clear-Site-Data: "cache", "storage"` on one response (for example `/api/auth/logout`): the browser then unregisters the worker and deletes its caches, but also the offline copies and everything in local storage (the tour flag, the cake calculator's inputs), so use it only for a one-off clean-up.

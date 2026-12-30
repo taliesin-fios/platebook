@@ -137,7 +137,9 @@ pub struct IncomeRow {
     pub subtotal: Decimal,
     pub sales_tax: Decimal,
     pub total: Decimal,
-    /// A completed Stripe checkout for the invoice was recorded.
+    /// A completed Stripe checkout for the invoice was recorded at or before
+    /// it was marked paid (one that came after a hand-marked payment doesn't
+    /// make it an online payment).
     pub paid_online: bool,
 }
 
@@ -206,7 +208,8 @@ async fn income_rows(t: &mut Tenant, tz: &str, p: Period) -> Result<Vec<IncomeRo
                 COALESCE(i.total, 0)      AS total,
                 EXISTS (SELECT 1 FROM payment_events pe
                          WHERE pe.account_id = $1 AND pe.invoice_id = i.id
-                           AND pe.event_type = 'checkout.session.completed') AS paid_online
+                           AND pe.event_type = 'checkout.session.completed'
+                           AND pe.created_at <= i.paid_at) AS paid_online
          FROM invoices i
          LEFT JOIN clients c ON c.id = i.client_id AND c.account_id = i.account_id
          WHERE {PAID_IN_PERIOD}
@@ -383,9 +386,18 @@ pub fn mileage_csv(rows: &[MileageRow], rate: Option<Decimal>) -> String {
 }
 
 /// `what`, then the client's name if there is one: "Payment for invoice INV-7, Bo".
+/// A line break in the name becomes a space: QuickBooks reads each
+/// description as one line.
 fn with_client(what: String, client: &Option<String>) -> String {
     match client.as_deref().map(str::trim) {
-        Some(c) if !c.is_empty() => format!("{what}, {c}"),
+        Some(c) if !c.is_empty() => {
+            let one_line: Vec<&str> = c
+                .split(['\r', '\n'])
+                .map(str::trim)
+                .filter(|part| !part.is_empty())
+                .collect();
+            format!("{what}, {}", one_line.join(" "))
+        }
         _ => what,
     }
 }
@@ -640,6 +652,24 @@ mod tests {
              \"10/03/2025\",\"Ingredients for a session, =cmd\",\"-40.00\"\r\n\
              \"15/03/2025\",\"Payment for invoice INV-0002, Bo\",\"330.00\"\r\n\
              \"02/04/2025\",\"Materials for invoice INV-0003\",\"-75.25\"\r\n"
+        );
+    }
+
+    #[test]
+    fn quickbooks_descriptions_stay_on_one_line() {
+        let income = [IncomeRow {
+            date_paid: date("2025-03-15"),
+            invoice_number: Some("INV-0009".into()),
+            client: Some("Bo\r\nand Jo\nSmith\r".into()),
+            subtotal: d("10"),
+            sales_tax: d("0"),
+            total: d("10"),
+            paid_online: false,
+        }];
+        assert_eq!(
+            quickbooks_csv(&income, &[]),
+            "Date,Description,Amount\r\n\
+             \"15/03/2025\",\"Payment for invoice INV-0009, Bo and Jo Smith\",\"10.00\"\r\n"
         );
     }
 }

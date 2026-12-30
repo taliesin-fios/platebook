@@ -37,7 +37,15 @@ export const QUOTE_STATUS_STYLE: Record<QuoteStatus, string> = {
   declined: 'bg-red-100 text-red-600',
 };
 
+/**
+ * A row's React key: stays with the row when one above it is removed, so the
+ * fields (and the focus) stay with the right course or extra. Never sent.
+ */
+let lastRowKey = 0;
+export const newRowKey = (): number => ++lastRowKey;
+
 export interface CourseState {
+  rowKey: number;
   name: string;
   recipeIds: number[];
   /** Food cost per guest, as typed. */
@@ -45,6 +53,7 @@ export interface CourseState {
 }
 
 export interface ExtraState {
+  rowKey: number;
   description: string;
   amount: string;
 }
@@ -81,9 +90,9 @@ export const STARTING_QUOTE: QuoteFormState = {
   eventDate: '',
   guests: '',
   courses: [
-    { name: 'Starter', recipeIds: [], foodCost: '' },
-    { name: 'Main', recipeIds: [], foodCost: '' },
-    { name: 'Dessert', recipeIds: [], foodCost: '' },
+    { rowKey: newRowKey(), name: 'Starter', recipeIds: [], foodCost: '' },
+    { rowKey: newRowKey(), name: 'Main', recipeIds: [], foodCost: '' },
+    { rowKey: newRowKey(), name: 'Dessert', recipeIds: [], foodCost: '' },
   ],
   labourHours: '',
   hourlyRate: '',
@@ -208,10 +217,12 @@ export function fromDetail(q: QuoteDetail): QuoteFormState {
     eventName: q.event_name,
     eventDate: q.event_date ?? '',
     guests: String(i.guests),
-    courses: i.courses.map(c => ({ name: c.name, recipeIds: c.recipe_ids, foodCost: text(c.food_cost_per_guest) })),
+    courses: i.courses.map(c => ({
+      rowKey: newRowKey(), name: c.name, recipeIds: c.recipe_ids, foodCost: text(c.food_cost_per_guest),
+    })),
     labourHours: text(i.labour_hours),
     hourlyRate: text(i.hourly_rate),
-    extras: i.extras.map(e => ({ description: e.description, amount: text(e.amount) })),
+    extras: i.extras.map(e => ({ rowKey: newRowKey(), description: e.description, amount: text(e.amount) })),
     travelMiles: text(i.travel_miles),
     travelRate: text(i.travel_rate),
     marginPct: String(i.margin_pct),

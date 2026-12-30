@@ -1737,6 +1737,46 @@ async fn invoice_updates_without_line_items_keep_the_rest(pool: PgPool) {
     let bad = c.put(&uri, json!({ "due_date": "someday" })).await;
     assert_eq!(bad.status, StatusCode::BAD_REQUEST, "{}", bad.body);
     assert_eq!(c.get(&uri).await.body["due_date"], "2026-12-31");
+    // ...even alongside a good one: the status isn't saved either.
+    let half = c
+        .put(&uri, json!({ "status": "paid", "due_date": "someday" }))
+        .await;
+    assert_eq!(half.status, StatusCode::BAD_REQUEST, "{}", half.body);
+    let unchanged = c.get(&uri).await.body;
+    assert_eq!(unchanged["status"], "sent");
+    assert_eq!(unchanged["paid_at"], Value::Null);
+    assert_eq!(without(&unchanged, &[]), without(&taxed.body, &[]));
+
+    // `line_items` that isn't a list is refused, not taken as "no lines".
+    for line_items in [Value::Null, json!("none"), json!({ "description": "x" })] {
+        let res = c
+            .put(
+                &uri,
+                json!({ "line_items": line_items, "message": "gone?" }),
+            )
+            .await;
+        assert_eq!(
+            res.status,
+            StatusCode::BAD_REQUEST,
+            "{line_items}: {}",
+            res.body
+        );
+        assert_eq!(res.body["code"], "VALIDATION_ERROR");
+    }
+    let kept = c.get(&uri).await.body;
+    assert_eq!(kept["line_items"], before["line_items"]);
+    assert_eq!(without(&kept, &[]), without(&taxed.body, &[]));
+
+    // With line items, a new service fee or grocery total alone is saved but
+    // the totals still come from the lines.
+    let fee = c
+        .put(&uri, json!({ "service_fee": 999, "grocery_total": 50 }))
+        .await;
+    assert_eq!(fee.status, StatusCode::OK, "{}", fee.body);
+    assert_eq!(fee.body["service_fee"], 999.0);
+    assert_eq!(fee.body["subtotal"], taxed.body["subtotal"]);
+    assert_eq!(fee.body["total"], taxed.body["total"]);
+    assert_eq!(fee.body["line_items"], before["line_items"]);
 
     // An invoice with no line items (an older one): totals from its fee and
     // groceries.

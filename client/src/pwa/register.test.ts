@@ -12,6 +12,7 @@ class FakeWorker implements WorkerLike {
   private listeners: (() => void)[] = [];
   postMessage(message: unknown) { this.messages.push(message); }
   addEventListener(_type: 'statechange', listener: () => void) { this.listeners.push(listener); }
+  get listening() { return this.listeners.length; }
   setState(state: string) {
     this.state = state;
     for (const l of this.listeners) l();
@@ -47,10 +48,11 @@ class FakeContainer implements ContainerLike {
 }
 
 /** One tab running the old version, with a new one installed and waiting. */
-function tab(opts: { controller?: FakeWorker | null; waiting?: FakeWorker | null } = {}) {
+function tab(opts: { controller?: FakeWorker | null; waiting?: FakeWorker | null; installing?: FakeWorker | null } = {}) {
   const container = new FakeContainer(opts.controller === undefined ? new FakeWorker() : opts.controller);
   const reg = new FakeRegistration();
   reg.waiting = opts.waiting ?? null;
+  reg.installing = opts.installing ?? null;
   let reloads = 0;
   let notified = 0;
   const visible: (() => void)[] = [];
@@ -170,6 +172,23 @@ describe('the new-version banner', () => {
 
     t.becomeVisible();
     expect(t.reg.updates).toBe(1);
+  });
+
+  it('shows for a worker that was already installing when register() resolved', () => {
+    const next = new FakeWorker();
+    next.state = 'installing';
+    const t = tab({ installing: next });
+    expect(t.updater.isReady()).toBe(false);
+    next.setState('installed');
+    expect(t.updater.isReady()).toBe(true);
+    expect(t.notified()).toBe(1);
+
+    // Its updatefound may still arrive afterwards: it is followed once, not twice.
+    const later = new FakeWorker();
+    later.state = 'installing';
+    const u = tab({ installing: later });
+    u.reg.found(later);
+    expect(later.listening).toBe(1);
   });
 });
 

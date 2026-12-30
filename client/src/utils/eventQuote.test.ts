@@ -22,13 +22,13 @@ const dinner: QuoteFormState = {
   eventDate: '2027-04-17',
   guests: '12',
   courses: [
-    { name: 'Starter', recipeIds: [3], foodCost: '4.50' },
-    { name: 'Main', recipeIds: [], foodCost: '$11,25' },
-    { name: 'Dessert', recipeIds: [], foodCost: '3' },
+    { rowKey: 1, name: 'Starter', recipeIds: [3], foodCost: '4.50' },
+    { rowKey: 2, name: 'Main', recipeIds: [], foodCost: '$11,25' },
+    { rowKey: 3, name: 'Dessert', recipeIds: [], foodCost: '3' },
   ],
   labourHours: '6',
   hourlyRate: '45',
-  extras: [{ description: 'Plate rentals', amount: '60' }, { description: '', amount: '' }],
+  extras: [{ rowKey: 4, description: 'Plate rentals', amount: '60' }, { rowKey: 5, description: '', amount: '' }],
   travelMiles: '20',
   travelRate: '0.70',
   marginPct: '30',
@@ -85,9 +85,9 @@ describe('event quote form', () => {
       [{ guests: '' }, 'guests'],
       [{ guests: '2.5' }, 'guests'],
       [{ guests: '10001' }, 'guests'],
-      [{ courses: [{ name: 'Main', recipeIds: [], foodCost: 'ten' }] }, 'food_cost'],
+      [{ courses: [{ rowKey: 1, name: 'Main', recipeIds: [], foodCost: 'ten' }] }, 'food_cost'],
       [{ hourlyRate: '-5' }, 'labour'],
-      [{ extras: [{ description: 'Chairs', amount: 'abc' }] }, 'extras'],
+      [{ extras: [{ rowKey: 1, description: 'Chairs', amount: 'abc' }] }, 'extras'],
       [{ travelRate: 'x' }, 'travel'],
       [{ marginPct: '95' }, 'margin'],
       [{ marginPct: '' }, 'margin'],
@@ -162,7 +162,11 @@ describe('a saved quote', () => {
   it('fills the form and saves back the same body', () => {
     const form = fromDetail(detail);
     expect(form).toMatchObject({ clientId: '7', status: 'sent', guests: '12', pricePerGuest: '', depositValue: '25' });
-    expect(form.courses[0]).toEqual({ name: 'Starter', recipeIds: [3], foodCost: '4.5' });
+    expect(form.courses[0]).toEqual({ rowKey: expect.any(Number), name: 'Starter', recipeIds: [3], foodCost: '4.5' });
+    // Every row has its own key (React keys), and none is sent.
+    const keys = [...form.courses, ...form.extras].map(r => r.rowKey);
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(JSON.stringify(toBody(form))).not.toContain('rowKey');
     expect(toBody(form)).toEqual({
       client_id: 7, status: 'sent', event_name: 'Spring supper', event_date: '2027-04-17',
       message: 'Valid for two weeks.', inputs: detail.inputs,

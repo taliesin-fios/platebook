@@ -59,29 +59,33 @@ export const NAVIGATION_TIMEOUT_MS = 4_500;
  * A page load, network first: the network's answer, or the cached shell when
  * the network fails, answers 502/503/504, or takes longer than `timeoutMs`
  * (only when a shell is cached: with none, it keeps waiting for the network).
+ * The cache is asked at most once, and a cache that fails counts as no shell.
  */
 export async function networkFirst(
   network: () => Promise<Response>,
   shell: () => Promise<Response | undefined>,
   timeoutMs: number = NAVIGATION_TIMEOUT_MS,
 ): Promise<Response> {
+  let cachedShell: Promise<Response | undefined> | undefined;
+  const shellOnce = () => (cachedShell ??= shell().catch(() => undefined));
   const fromNetwork = network();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<'late'>(resolve => { timer = setTimeout(() => resolve('late'), timeoutMs); });
   try {
     const first = await Promise.race([fromNetwork, late]);
     if (first === 'late') {
-      const cached = await shell();
+      const cached = await shellOnce();
       if (cached) {
         fromNetwork.catch(() => {});
         return cached;
       }
       return await fromNetwork;
     }
-    if (shouldFallBackToShell(first.status)) return (await shell()) ?? first;
+    if (shouldFallBackToShell(first.status)) return (await shellOnce()) ?? first;
     return first;
   } catch {
-    return (await shell()) ?? Response.error();
+    // Only the network can throw here (shellOnce never rejects).
+    return (await shellOnce()) ?? Response.error();
   } finally {
     clearTimeout(timer);
   }

@@ -98,7 +98,15 @@ export default function SessionDetail() {
         : Promise.reject(isUnreachableStatus(r.status) ? new TypeError('unreachable') : new Error(`Request failed: ${r.status}`)))
       .then(d => { setSession(d); setNotFound(false); setOffline(null); setOfflineList(null); setUnreachableChecks(0); })
       .catch((err: unknown) => {
-        if (!isNetworkError(err)) { setNotFound(true); return; }
+        if (!isNetworkError(err)) {
+          // The server answered (gone, an error, signed out): stop showing a
+          // saved copy as if it were only offline, and stop re-checking.
+          setNotFound(true);
+          setOffline(null);
+          setOfflineList(null);
+          setUnreachableChecks(0);
+          return;
+        }
         setUnreachableChecks(n => n + 1);
         void showSavedCopy('overview', true);
       });

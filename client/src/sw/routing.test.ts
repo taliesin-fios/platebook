@@ -87,6 +87,25 @@ describe('page loads: network first, the cached shell as a fallback', () => {
     expect((await networkFirst(() => Promise.resolve(page('Bad gateway', 502)), noShell)).status).toBe(502);
     expect((await networkFirst(() => Promise.reject(new TypeError('offline')), noShell)).type).toBe('error');
   });
+
+  it('a cache that fails counts as no shell, and is asked only once', async () => {
+    let asked = 0;
+    const brokenShell = () => { asked += 1; return Promise.reject(new Error('cache gone')); };
+    expect((await networkFirst(() => Promise.reject(new TypeError('offline')), brokenShell)).type).toBe('error');
+    expect(asked).toBe(1);
+    asked = 0;
+    expect((await networkFirst(() => Promise.resolve(page('Bad gateway', 502)), brokenShell)).status).toBe(502);
+    expect(asked).toBe(1);
+
+    // Too slow, no usable shell, then the network fails too: still one ask.
+    vi.useFakeTimers();
+    asked = 0;
+    const late = () => new Promise<Response>((_, reject) => { setTimeout(() => reject(new TypeError('offline')), 10_000); });
+    const res = networkFirst(late, brokenShell);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect((await res).type).toBe('error');
+    expect(asked).toBe(1);
+  });
 });
 
 describe('install: how each file is fetched for the cache', () => {
