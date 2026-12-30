@@ -161,7 +161,10 @@ async fn get_invoice(
     }))
 }
 
-async fn invoice_or_404(conn: &mut PgConnection, id: i64) -> Result<InvoiceDetail, AppError> {
+pub(crate) async fn invoice_or_404(
+    conn: &mut PgConnection,
+    id: i64,
+) -> Result<InvoiceDetail, AppError> {
     get_invoice(conn, id)
         .await?
         .ok_or_else(|| AppError::bare(StatusCode::NOT_FOUND, "Invoice not found"))
@@ -180,7 +183,7 @@ fn num_or_zero(body: &JsonBody, key: &str) -> Decimal {
 }
 
 /// Most a chef may record as an invoice's materials cost, in dollars.
-const MAX_MATERIALS_COST: i64 = 1_000_000;
+pub const MAX_MATERIALS_COST: i64 = 1_000_000;
 
 /// `materials_cost` in the body: absent (leave it as it is), null or blank
 /// (clear it), or dollars from 0 up. Refused otherwise, since Profit & Loss
@@ -754,6 +757,92 @@ async fn from_client(
     Ok((StatusCode::CREATED, Json(inv)))
 }
 
+/// An invoice draft another feature builds (an event quote): its client, its
+/// lines (in cents) and what Profit & Loss should count as its cost.
+pub(crate) struct NewDraft {
+    pub client_id: Option<i64>,
+    /// Printed where a session invoice prints its date ("Saturday, June 6, 2026").
+    pub date_label: String,
+    pub internal_notes: String,
+    pub tax_rate: Decimal,
+    /// `materials_cost` in dollars (never shown to the client).
+    pub materials_cost: Option<Decimal>,
+    pub lines: Vec<crate::quotes::QuoteLine>,
+}
+
+/// Inserts a draft invoice with the next number, the account's business
+/// details and (when given) the client's contact details, and returns its id.
+/// Totals come from the line amounts the way [`body_totals`] works them out.
+pub(crate) async fn insert_draft(
+    conn: &mut PgConnection,
+    account: i64,
+    draft: NewDraft,
+) -> Result<i64, AppError> {
+    let client = match draft.client_id {
+        Some(id) => sqlx::query_as::<_, ClientForInvoice>(
+            "SELECT name, email, address, phone FROM clients WHERE id = $1 AND account_id = $2",
+        )
+        .bind(id)
+        .bind(account)
+        .fetch_optional(&mut *conn)
+        .await?
+        .ok_or_else(|| AppError::validation("Client not found"))
+        .map(Some)?,
+        None => None,
+    };
+    let settings = accounts::get_settings(&mut *conn, account).await?;
+    let (today, due) = today_and_due(&mut *conn, account).await?;
+    let items: Vec<Value> = draft
+        .lines
+        .iter()
+        .enumerate()
+        .map(|(i, l)| {
+            json!({ "sort_order": i, "description": l.description, "quantity": l.quantity,
+                    "unit_price": money::from_cents(l.unit_cents),
+                    "amount": money::from_cents(l.amount_cents) })
+        })
+        .collect();
+    let subtotal = money::add_money(&items.iter().map(line_amount).collect::<Vec<_>>());
+    let tax_amount = money::pct_of_money(subtotal, draft.tax_rate);
+    let total = money::add_money(&[subtotal, tax_amount]);
+    let number = next_invoice_number(&mut *conn, account).await?;
+    let opt = |v: Option<&String>| v.cloned().unwrap_or_default();
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO invoices (
+           account_id, client_id, invoice_number, status, issue_date, due_date,
+           client_name, client_email, client_address, client_phone,
+           business_name, chef_name, chef_email, chef_phone,
+           internal_notes, session_date_label, recipes_summary,
+           subtotal, tax_rate, tax_amount, total, materials_cost, updated_at
+         ) VALUES ($1,$2,$3,'draft',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'[]',$16,$17,$18,$19,$20, now())
+         RETURNING id",
+    )
+    .bind(account)
+    .bind(draft.client_id)
+    .bind(&number)
+    .bind(today)
+    .bind(due)
+    .bind(opt(client.as_ref().map(|c| &c.name)))
+    .bind(opt(client.as_ref().and_then(|c| c.email.as_ref())))
+    .bind(opt(client.as_ref().and_then(|c| c.address.as_ref())))
+    .bind(opt(client.as_ref().and_then(|c| c.phone.as_ref())))
+    .bind(opt(settings.business_name.as_ref()))
+    .bind(opt(settings.chef_name.as_ref()))
+    .bind(opt(settings.email.as_ref()))
+    .bind(opt(settings.phone.as_ref()))
+    .bind(&draft.internal_notes)
+    .bind(&draft.date_label)
+    .bind(subtotal)
+    .bind(draft.tax_rate)
+    .bind(tax_amount)
+    .bind(total)
+    .bind(draft.materials_cost)
+    .fetch_one(&mut *conn)
+    .await?;
+    save_line_items(conn, id, &items).await?;
+    Ok(id)
+}
+
 #[derive(FromRow)]
 struct LockedInvoice {
     status: Option<String>,
@@ -1092,6 +1181,14 @@ async fn remove(
             close_open_checkout(&state, open_checkout.as_deref()).await?;
             sqlx::query(
                 "UPDATE payment_events SET invoice_id = NULL WHERE invoice_id = $1 AND account_id = $2",
+            )
+            .bind(id)
+            .bind(t.account.id)
+            .execute(&mut *t.tx)
+            .await?;
+            // An event quote it was made from stays, and can make a new one.
+            sqlx::query(
+                "UPDATE event_quotes SET invoice_id = NULL WHERE invoice_id = $1 AND account_id = $2",
             )
             .bind(id)
             .bind(t.account.id)

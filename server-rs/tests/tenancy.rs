@@ -21,6 +21,7 @@ struct Ids {
     template: i64,
     invoice: i64,
     intake: i64,
+    quote: i64,
 }
 
 /// Account A builds a little of everything.
@@ -80,7 +81,27 @@ async fn build(a: &Chef) -> Ids {
     .send(&a.app)
     .await
     .body;
+    let quote = a
+        .post(
+            "/api/quotes",
+            json!({ "client_id": id(&client), "event_name": "Alpha Dinner",
+                    "inputs": { "guests": 8, "hourly_rate": 50, "labour_hours": 4,
+                                "courses": [{ "name": "Main", "recipe_ids": [id(&recipe)],
+                                              "food_cost_per_guest": 12 }] } }),
+        )
+        .await
+        .body;
+    let quote_invoice = a
+        .post(&format!("/api/quotes/{}/invoice", id(&quote)), json!({}))
+        .await;
+    assert_eq!(
+        quote_invoice.status,
+        StatusCode::CREATED,
+        "{}",
+        quote_invoice.body
+    );
     Ids {
+        quote: id(&quote),
         client: id(&client),
         recipe: id(&recipe),
         session: id(&session),
@@ -260,6 +281,19 @@ async fn b_gets_404_for_every_id_of_a(pool: PgPool) {
             "/api/payments/manual/action".into(),
             json!({ "intake_id": i.intake, "action": "mark_paid_offline" }),
         ),
+        ("GET", format!("/api/quotes/{}", i.quote), json!(null)),
+        (
+            "PUT",
+            format!("/api/quotes/{}", i.quote),
+            json!({ "event_name": "Hacked", "inputs": { "guests": 1 } }),
+        ),
+        ("DELETE", format!("/api/quotes/{}", i.quote), json!(null)),
+        ("GET", format!("/api/quotes/{}/pdf", i.quote), json!(null)),
+        (
+            "POST",
+            format!("/api/quotes/{}/invoice", i.quote),
+            json!({}),
+        ),
         (
             "POST",
             "/api/ai/suggest-menu".into(),
@@ -355,6 +389,15 @@ async fn a_data_is_intact_after_b_attempts_writes(pool: PgPool) {
             .body["payment_status"],
         "not_requested"
     );
+    b.put(
+        &format!("/api/quotes/{}", i.quote),
+        json!({ "event_name": "Hacked", "inputs": { "guests": 1 } }),
+    )
+    .await;
+    b.delete(&format!("/api/quotes/{}", i.quote)).await;
+    let quote = a.get(&format!("/api/quotes/{}", i.quote)).await.body;
+    assert_eq!(quote["event_name"], "Alpha Dinner");
+    assert_eq!(quote["inputs"]["guests"], 8);
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
@@ -409,6 +452,32 @@ async fn b_cannot_reference_a_records_in_its_own_writes(pool: PgPool) {
         )
         .await;
     assert_eq!(p.body["total_items"], 0);
+    // Quotes: A's client or recipes can't go on B's quote, nor B's price preview.
+    for body in [
+        json!({ "client_id": i.client, "inputs": { "guests": 2 } }),
+        json!({ "inputs": { "guests": 2, "courses": [{ "recipe_ids": [i.recipe] }] } }),
+    ] {
+        let r = b.post("/api/quotes", body.clone()).await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{body}: {}", r.body);
+    }
+    let r = b
+        .post(
+            "/api/quotes/price",
+            json!({ "inputs": { "guests": 2, "courses": [{ "recipe_ids": [i.recipe] }] } }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+    let own_quote = b
+        .post("/api/quotes", json!({ "inputs": { "guests": 2 } }))
+        .await
+        .body;
+    let r = b
+        .put(
+            &format!("/api/quotes/{}", own_quote["id"]),
+            json!({ "client_id": i.client, "inputs": { "guests": 2 } }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
     let pdf = b
         .get(&format!("/api/planner/pdf?recipe_ids={}", i.recipe))
         .await;
@@ -435,6 +504,7 @@ async fn lists_and_aggregates_only_show_own_rows(pool: PgPool) {
         "/api/invoices",
         "/api/intake",
         "/api/templates",
+        "/api/quotes",
     ] {
         let mine = a.get(url).await.body;
         assert!(!mine.as_array().unwrap().is_empty(), "{url}");
@@ -680,7 +750,18 @@ async fn per_account_uniqueness_and_numbering(pool: PgPool) {
     let year = chrono::Utc::now().format("%Y");
     assert_eq!(inv["invoice_number"], format!("BK-{year}-0001"));
     let a_inv = a.get("/api/invoices").await.body;
-    assert_eq!(a_inv[0]["invoice_number"], format!("INV-{year}-0001"));
+    // A's own numbering is untouched: its session invoice, then its quote's.
+    let mut a_numbers: Vec<&str> = a_inv
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["invoice_number"].as_str().unwrap())
+        .collect();
+    a_numbers.sort();
+    assert_eq!(
+        a_numbers,
+        [format!("INV-{year}-0001"), format!("INV-{year}-0002")]
+    );
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
@@ -750,7 +831,8 @@ async fn deleting_an_account_removes_only_its_own_data(pool: PgPool) {
                 .unwrap()
         }
     };
-    const TABLES: [&str; 9] = [
+    const TABLES: [&str; 10] = [
+        "event_quotes",
         "clients",
         "recipes",
         "sessions",

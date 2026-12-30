@@ -33,7 +33,8 @@ import { type CakeCalcState, stateServings } from '../utils/cakeCalculatorState'
 
 /**
  * The cake calculator's form, live price and breakdown, shared by the
- * signed-in page and the free public one. The parent owns the state and
+ * signed-in page and the free public one. Its field pieces (Section, Label,
+ * Money, Unit, Choice) are shared with the event quote page. The parent owns the state and
  * the outcome, and adds its own buttons under the price (`actions`).
  */
 
@@ -58,13 +59,13 @@ const ERROR_TEXT: Record<PricingError, string> = {
 };
 
 /** Class and state for a number field, marked in red when its value can't be used. */
-const numField = (cls: string, bad: boolean) => ({
+export const numField = (cls: string, bad: boolean) => ({
   className: `input-field${cls}${bad ? ' border-danger' : ''}`,
   'aria-invalid': bad || undefined,
 });
 const ROUND_LABEL: Record<RoundTo, string> = { 0: 'To the cent', 1: 'Next $1', 5: 'Next $5', 10: 'Next $10' };
 
-const Section = ({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) => (
+export const Section = ({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) => (
   <section className="card">
     <h2 className="font-display text-base font-semibold text-green-dark mb-1">{title}</h2>
     {hint && <p className="text-xs text-gray-500 mb-3">{hint}</p>}
@@ -72,12 +73,12 @@ const Section = ({ title, hint, children }: { title: string; hint?: string; chil
   </section>
 );
 
-const Label = ({ htmlFor, children }: { htmlFor: string; children: ReactNode }) => (
+export const Label = ({ htmlFor, children }: { htmlFor: string; children: ReactNode }) => (
   <label htmlFor={htmlFor} className="block text-sm font-medium text-gray-700 mb-1.5">{children}</label>
 );
 
 /** A dollar input with a "$" in front. */
-function Money({ id, value, onChange, label, placeholder = '0.00', bad = isBadAmount(value) }: {
+export function Money({ id, value, onChange, label, placeholder = '0.00', bad = isBadAmount(value) }: {
   id: string; value: string; onChange: (v: string) => void; label?: string; placeholder?: string; bad?: boolean;
 }) {
   return (
@@ -90,7 +91,7 @@ function Money({ id, value, onChange, label, placeholder = '0.00', bad = isBadAm
 }
 
 /** A number input with a unit after it ("%", "h", "mi"). */
-function Unit({ id, value, onChange, unit, label, placeholder, inputMode = 'decimal', bad = isBadAmount(value) }: {
+export function Unit({ id, value, onChange, unit, label, placeholder, inputMode = 'decimal', bad = isBadAmount(value) }: {
   id: string; value: string; onChange: (v: string) => void; unit: string; label?: string; placeholder?: string;
   inputMode?: 'decimal' | 'numeric'; bad?: boolean;
 }) {
@@ -103,7 +104,7 @@ function Unit({ id, value, onChange, unit, label, placeholder, inputMode = 'deci
   );
 }
 
-function Choice<T extends string>({ value, options, onChange }: {
+export function Choice<T extends string>({ value, options, onChange }: {
   value: T; options: [T, string][]; onChange: (v: T) => void;
 }) {
   return (

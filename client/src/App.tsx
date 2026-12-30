@@ -33,6 +33,8 @@ const Templates      = lazy(() => import('./pages/Templates'));
 const Costs          = lazy(() => import('./pages/Costs'));
 const CakePricing    = lazy(() => import('./pages/CakePricing'));
 const CakePriceCalculator = lazy(() => import('./pages/CakePriceCalculator'));
+const QuoteList      = lazy(() => import('./pages/QuoteList'));
+const QuoteBuilder   = lazy(() => import('./pages/QuoteBuilder'));
 const Settings       = lazy(() => import('./pages/Settings'));
 const Guide          = lazy(() => import('./pages/Guide'));
 const Planner        = lazy(() => import('./pages/Planner'));
@@ -255,6 +257,9 @@ export default function App() {
                 <Route path="/templates"          element={<Templates />} />
                 <Route path="/costs"              element={<Costs />} />
                 <Route path="/pricing/cake"       element={<CakePricing />} />
+                <Route path="/quotes"             element={<QuoteList />} />
+                {/* /quotes/new too: one route, so saving a new quote keeps the page as it is. */}
+                <Route path="/quotes/:id"         element={<QuoteBuilder />} />
                 <Route path="/settings"           element={<Settings />} />
                 <Route path="/guide"              element={<Guide />} />
                 <Route path="/planner"            element={<Planner />} />

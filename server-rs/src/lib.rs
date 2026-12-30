@@ -26,6 +26,7 @@ pub mod ownership;
 pub mod page_meta;
 pub mod pdf;
 pub mod quantity;
+pub mod quotes;
 pub mod rate_limit;
 pub mod recipe_import;
 pub mod reminders;
