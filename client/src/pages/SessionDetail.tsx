@@ -18,6 +18,10 @@ import { downloadServerPdf, pdfFilename } from '../utils/serverPdf';
 import { parseNum, type NumInput } from '../utils/numbers';
 import { regenerateWarning } from '../utils/groceryList';
 import { fmtMiles, milesError, optionalNumber } from '../utils/mileage';
+import { isPreparedAtHome, limitWarnings, mealsCounted, mealsServedError, mealsTowardLimits, wholeOrNull } from '../utils/homeKitchen';
+import { useHomeKitchenSummary } from '../hooks/useHomeKitchenSummary';
+import { HomeKitchenWarning, MadeAtHomeCheckbox } from '../components/HomeKitchenCard';
+import { useAppSettings } from '../App';
 import { sinkTicked } from '../utils/groceryOrder';
 import type {
   CompletedSession, EmailSentResponse, Flag, GroceryItem, GroceryListResponse, InvoiceListItem, SessionDetail as SessionDetailData, SessionDish,
@@ -58,9 +62,20 @@ export default function SessionDetail() {
   const [notesDraft, setNotesDraft] = useState('');
   const [savingNotes, setSavingNotes] = useState(false);
   const [editingCosts, setEditingCosts] = useState(false);
-  const [costDraft, setCostDraft] = useState<{ service_fee: NumInput; ingredient_cost: NumInput; miles_driven: string }>({ service_fee: '', ingredient_cost: '', miles_driven: '' });
+  const [costDraft, setCostDraft] = useState<{ service_fee: NumInput; ingredient_cost: NumInput; miles_driven: string; meals_served: string; prepared_at_home: boolean }>({ service_fee: '', ingredient_cost: '', miles_driven: '', meals_served: '', prepared_at_home: false });
   const [savingCosts, setSavingCosts] = useState(false);
   const [notFound, setNotFound] = useState(false);
+  // Home kitchen limits: while editing, the other sessions' meals on this
+  // date and week, to warn (not block) when the new meal count goes over.
+  const limitsOn = !!useAppSettings().home_kitchen?.enabled;
+  const homeKitchen = useHomeKitchenSummary({
+    enabled: limitsOn && editingCosts && !!session?.session_date && session.status !== 'Cancelled',
+    date: session?.session_date ?? undefined,
+    excludeSession: session?.id,
+  });
+  const limitProblems = editingCosts && session && homeKitchen?.date === session.session_date
+    ? limitWarnings(homeKitchen, mealsTowardLimits(costDraft.prepared_at_home, costDraft.meals_served, session.serving_size))
+    : [];
 
   const load = useCallback(() => {
     fetch(`/api/sessions/${id}`)
@@ -265,6 +280,8 @@ export default function SessionDetail() {
   const handleSaveCosts = async () => {
     const milesProblem = milesError(costDraft.miles_driven);
     if (milesProblem) { show(milesProblem, 'error'); return; }
+    const mealsProblem = limitsOn && costDraft.prepared_at_home ? mealsServedError(costDraft.meals_served) : null;
+    if (mealsProblem) { show(mealsProblem, 'error'); return; }
     setSavingCosts(true);
     try {
       const fee  = parseNum(costDraft.service_fee)    || 0;
@@ -275,6 +292,7 @@ export default function SessionDetail() {
         service_fee: fee,
         ingredient_cost: cost,
         miles_driven: optionalNumber(costDraft.miles_driven),
+        ...(limitsOn ? { meals_served: wholeOrNull(costDraft.meals_served), prepared_at_home: costDraft.prepared_at_home } : {}),
       });
       setSession(prev => ({
         ...prev!,
@@ -283,6 +301,8 @@ export default function SessionDetail() {
         gross_margin: fee - cost,
         margin_pct: fee > 0 ? parseFloat(((fee - cost) / fee * 100).toFixed(1)) : 0,
         miles_driven: saved.miles_driven,
+        meals_served: saved.meals_served,
+        prepared_at_home: saved.prepared_at_home,
       }));
       setEditingCosts(false);
       show('Costs updated', 'success');
@@ -483,7 +503,7 @@ export default function SessionDetail() {
                 <div className="section-header mb-0">Session Info</div>
                 {!editingCosts && (
                   <button
-                    onClick={() => { setCostDraft({ service_fee: session.service_fee || '', ingredient_cost: session.ingredient_cost || '', miles_driven: session.miles_driven === null ? '' : String(session.miles_driven) }); setEditingCosts(true); }}
+                    onClick={() => { setCostDraft({ service_fee: session.service_fee || '', ingredient_cost: session.ingredient_cost || '', miles_driven: session.miles_driven === null ? '' : String(session.miles_driven), meals_served: session.meals_served === null ? '' : String(session.meals_served), prepared_at_home: isPreparedAtHome(session.prepared_at_home) }); setEditingCosts(true); }}
                     className="text-xs text-gray-400 hover:text-navy flex items-center gap-1"
                     style={{ minHeight: 'auto' }}
                   >
@@ -557,6 +577,28 @@ export default function SessionDetail() {
                         />
                       </div>
                     </div>
+                    <MadeAtHomeCheckbox limitsOn={limitsOn} id="session-prepared-at-home"
+                      checked={costDraft.prepared_at_home}
+                      onChange={checked => setCostDraft(p => ({ ...p, prepared_at_home: checked }))} />
+                    {limitsOn && costDraft.prepared_at_home && (
+                      <div className="flex items-center justify-between text-sm gap-2">
+                        <label htmlFor="session-meals-served" className="text-gray-500 shrink-0">Meals Served</label>
+                        <div className="w-28">
+                          <input id="session-meals-served"
+                            type="text" inputMode="numeric" autoComplete="off"
+                            placeholder={String(session.serving_size || 0)}
+                            aria-describedby="session-meals-help"
+                            value={costDraft.meals_served}
+                            onChange={e => setCostDraft(p => ({ ...p, meals_served: e.target.value }))}
+                            className="px-2 py-1.5 w-full text-sm text-right rounded-lg border border-gray-200 focus:outline-hidden focus:ring-2 focus:ring-green-mid"
+                          />
+                        </div>
+                      </div>
+                    )}
+                    {limitsOn && costDraft.prepared_at_home && (
+                      <p id="session-meals-help" className="text-xs text-gray-500">For your home kitchen limits. Blank counts the servings.</p>
+                    )}
+                    <HomeKitchenWarning warnings={limitProblems} />
                     <div className="flex gap-2 pt-1">
                       <button
                         onClick={handleSaveCosts}
@@ -583,6 +625,23 @@ export default function SessionDetail() {
                       <div className="flex justify-between text-sm gap-2">
                         <span className="text-gray-500">Miles Driven</span>
                         <span className="text-right">{fmtMiles(session.miles_driven)}</span>
+                      </div>
+                    )}
+                    {limitsOn && (
+                      <div className="flex justify-between text-sm gap-2">
+                        <span className="text-gray-500">Made in my home kitchen</span>
+                        <span className="text-right" data-testid="session-prepared-at-home">
+                          {session.prepared_at_home === null ? 'Not marked (not counted)' : session.prepared_at_home ? 'Yes' : 'No'}
+                        </span>
+                      </div>
+                    )}
+                    {limitsOn && isPreparedAtHome(session.prepared_at_home) && (
+                      <div className="flex justify-between text-sm gap-2">
+                        <span className="text-gray-500">Meals Served</span>
+                        <span className="text-right">
+                          {mealsCounted(session.meals_served, session.serving_size)}
+                          {session.meals_served === null && <span className="text-xs text-gray-400"> (servings)</span>}
+                        </span>
                       </div>
                     )}
                     <div className="flex justify-between text-sm">

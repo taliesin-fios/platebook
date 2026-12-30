@@ -60,6 +60,7 @@ pub fn build(state: AppState) -> Router {
         .nest("/api/sessions", routes::sessions::router())
         .nest("/api/grocery", routes::grocery::item_router())
         .nest("/api/costs", routes::costs::router())
+        .nest("/api/home-kitchen", routes::home_kitchen::router())
         .nest("/api/planner", routes::planner::router())
         .nest("/api/recipes", routes::recipes::router())
         .nest("/api/ai", routes::ai::router())

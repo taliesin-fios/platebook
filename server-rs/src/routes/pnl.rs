@@ -32,7 +32,7 @@ use axum::{Json, Router};
 use chrono::Datelike;
 use rust_decimal::Decimal;
 use serde::Serialize;
-use sqlx::FromRow;
+use sqlx::{FromRow, PgConnection};
 use ts_rs::TS;
 
 use crate::accounts;
@@ -153,12 +153,16 @@ fn year_param(q: &HashMap<String, String>, default: i32) -> Result<i32, AppError
     }
 }
 
-async fn build(t: &mut Tenant, q: &HashMap<String, String>) -> DbResult<PnlReport> {
-    let id = t.account.id;
-    let clock = accounts::local_clock(&mut t.tx, id).await?;
-    let year = year_param(q, clock.today.year())?;
-
-    let revenue = sqlx::query_as::<_, RevenueRow>(
+/// Paid invoices of `year` by month, in time zone `tz`: the cash-basis
+/// revenue (subtotal), sales tax, materials of invoices without a session and
+/// count. The one place that says what counts as revenue.
+async fn revenue_rows(
+    conn: &mut PgConnection,
+    account_id: i64,
+    tz: &str,
+    year: i32,
+) -> Result<Vec<RevenueRow>, sqlx::Error> {
+    sqlx::query_as::<_, RevenueRow>(
         "SELECT EXTRACT(MONTH FROM paid_at AT TIME ZONE $2)::int AS month,
                 COALESCE(SUM(subtotal), 0)   AS revenue,
                 COALESCE(SUM(tax_amount), 0) AS sales_tax,
@@ -170,11 +174,32 @@ async fn build(t: &mut Tenant, q: &HashMap<String, String>) -> DbResult<PnlRepor
            AND paid_at < make_timestamptz($3 + 1, 1, 1, 0, 0, 0, $2)
          GROUP BY 1",
     )
-    .bind(id)
-    .bind(&clock.tz)
+    .bind(account_id)
+    .bind(tz)
     .bind(year)
-    .fetch_all(&mut *t.tx)
-    .await?;
+    .fetch_all(conn)
+    .await
+}
+
+/// The year's revenue as Profit & Loss counts it (`totals.revenue`): the
+/// subtotals of invoices paid in `year` in time zone `tz`. The home kitchen
+/// limits compare it with the annual sales limit.
+pub async fn year_revenue(
+    conn: &mut PgConnection,
+    account_id: i64,
+    tz: &str,
+    year: i32,
+) -> Result<Decimal, sqlx::Error> {
+    let rows = revenue_rows(conn, account_id, tz, year).await?;
+    Ok(rows.iter().map(|r| r.revenue).sum())
+}
+
+async fn build(t: &mut Tenant, q: &HashMap<String, String>) -> DbResult<PnlReport> {
+    let id = t.account.id;
+    let clock = accounts::local_clock(&mut t.tx, id).await?;
+    let year = year_param(q, clock.today.year())?;
+
+    let revenue = revenue_rows(&mut t.tx, id, &clock.tz, year).await?;
     let costs = sqlx::query_as::<_, CostRow>(
         "SELECT EXTRACT(MONTH FROM session_date)::int AS month,
                 COALESCE(SUM(ingredient_cost), 0)     AS ingredient_costs,

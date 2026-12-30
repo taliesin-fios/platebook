@@ -7,6 +7,7 @@ pub mod clients;
 pub mod costs;
 pub mod grocery;
 pub mod health;
+pub mod home_kitchen;
 pub mod intake;
 pub mod invoices;
 pub mod onboarding;

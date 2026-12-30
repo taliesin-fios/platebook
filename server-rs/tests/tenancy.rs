@@ -572,6 +572,84 @@ async fn mileage_rates_and_miles_stay_in_their_own_account(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
+async fn home_kitchen_limits_and_meals_stay_in_their_own_account(pool: PgPool) {
+    let (a, b, i) = two_chefs(&pool).await;
+    // A turns the limits on and records meals made in its home kitchen; A's
+    // session is on 2026-11-01.
+    let on = a
+        .put(
+            "/api/settings",
+            json!({ "home_kitchen": { "enabled": true, "meals_per_day": 30,
+                                      "meals_per_week": 90, "annual_sales": 1000 } }),
+        )
+        .await;
+    assert_eq!(on.status, StatusCode::OK, "{}", on.body);
+    let url = format!("/api/sessions/{}", i.session);
+    let s = a
+        .put(
+            &url,
+            json!({ "meals_served": 25, "prepared_at_home": true }),
+        )
+        .await;
+    assert_eq!(s.status, StatusCode::OK, "{}", s.body);
+    // A paid invoice (paid now) for A's year-to-date sales.
+    let full = a.get(&format!("/api/invoices/{}", i.invoice)).await.body;
+    let mut paid = full.clone();
+    paid["status"] = json!("paid");
+    let paid = a.put(&format!("/api/invoices/{}", i.invoice), paid).await;
+    assert_eq!(paid.status, StatusCode::OK, "{}", paid.body);
+    let mine = a.get("/api/home-kitchen/summary").await.body;
+    assert!(mine["year_sales"].as_f64().unwrap() > 0.0, "{mine}");
+    let mine = a
+        .get("/api/home-kitchen/summary?date=2026-11-01")
+        .await
+        .body;
+    assert_eq!(mine["day_meals"], 25, "{mine}");
+
+    // B's settings and figures are its own.
+    assert_eq!(
+        b.get("/api/settings").await.body["home_kitchen"],
+        Value::Null
+    );
+    let theirs = b.get("/api/home-kitchen/summary").await.body;
+    assert_eq!(theirs["enabled"], false, "{theirs}");
+    assert_eq!(theirs["limits"], Value::Null);
+    assert_eq!(theirs["year_sales"], 0.0, "B sees A's sales");
+    let theirs = b
+        .get("/api/home-kitchen/summary?date=2026-11-01")
+        .await
+        .body;
+    assert_eq!(theirs["day_meals"], 0, "B counts A's meals");
+    assert_eq!(theirs["week_meals"], 0);
+    // B can't name A's session to leave out, nor change its meals.
+    let r = b
+        .get(&format!(
+            "/api/home-kitchen/summary?date=2026-11-01&exclude_session={}",
+            i.session
+        ))
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    let r = b.put(&url, json!({ "meals_served": 999 })).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    let r = b.put(&url, json!({ "prepared_at_home": false })).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    let mine = a.get(&url).await.body;
+    assert_eq!(mine["meals_served"], 25);
+    assert_eq!(mine["prepared_at_home"], 1);
+    // B's own limits don't change A's.
+    b.put(
+        "/api/settings",
+        json!({ "home_kitchen": { "enabled": true, "meals_per_day": 5,
+                                  "meals_per_week": 10, "annual_sales": 50 } }),
+    )
+    .await;
+    assert_eq!(
+        a.get("/api/settings").await.body["home_kitchen"]["meals_per_day"],
+        30
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
 async fn per_account_uniqueness_and_numbering(pool: PgPool) {
     let (a, b, _) = two_chefs(&pool).await;
     assert_eq!(

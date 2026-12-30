@@ -250,6 +250,12 @@ async fn put_settings(
         changed = true;
     }
 
+    if let Some(raw) = body.get("home_kitchen") {
+        sets.push("home_kitchen = ")
+            .push_bind_unseparated(crate::routes::home_kitchen::setting(raw)?);
+        changed = true;
+    }
+
     if let Some(raw) = body.get("mileage_rates") {
         let patch = mileage_rates(raw)?;
         // Read under a row lock so two saves of different years both stick.
