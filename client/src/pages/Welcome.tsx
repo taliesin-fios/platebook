@@ -2,7 +2,7 @@
 // Copyright (c) 2026 taliesin-fios. Platebook: https://github.com/taliesin-fios/platebook
 
 import { Link } from 'react-router';
-import { APP_AUTHOR, APP_NAME, APP_REPO_URL, APP_TAGLINE } from '../constants';
+import { APP_AUTHOR, APP_NAME, APP_REPO_URL } from '../constants';
 import { useSignupStatus } from '../hooks/useSignupOpen';
 import TryDemoButton from '../components/TryDemoButton';
 
@@ -10,7 +10,7 @@ const FEATURES = [
   { icon: '👥', title: 'Client profiles', body: 'Households, allergies, dietary styles, kitchen equipment and parking notes, all in one place.' },
   { icon: '📝', title: 'Online booking form', body: 'Share your own booking link. New inquiries land in your inbox with every preference filled in.' },
   { icon: '✨', title: 'AI recipe import', body: 'Paste a link or any recipe text and it’s parsed into ingredients, times and store sections.' },
-  { icon: '🗓️', title: 'Session planning', body: 'Build menus that fit the time you have, with allergen warnings and AI menu suggestions.' },
+  { icon: '🗓️', title: 'Session planning', body: 'Build menus that fit the time you have, with each household’s allergies and preferences in view.' },
   { icon: '🛒', title: 'Smart grocery lists', body: 'Ingredients merged and scaled across dishes, sorted by store aisle, ready to check off.' },
   { icon: '📄', title: 'Meal-plan PDFs', body: 'Branded menus with the dishes and allergies on file, emailed straight to your client.' },
   { icon: '💳', title: 'Invoices & deposits', body: 'Invoice from a session in one tap, track deposits and see what’s outstanding.' },
@@ -22,6 +22,15 @@ const CTA = 'inline-flex items-center justify-center px-7 py-3.5 rounded-xl text
 
 const SELF_HOSTING_URL = `${APP_REPO_URL}/blob/main/docs/SELF_HOSTING.md`;
 const FEEDBACK_URL = `${APP_REPO_URL}/discussions`;
+const DATA_URL = `${APP_REPO_URL}/blob/main/docs/DATA.md`;
+
+const HIGHLIGHTS = [
+  ['Each household on file', 'Allergies, preferences and notes for every family you cook for.'],
+  ['Recipes that fit the household', 'Scale a recipe to the people you’re feeding.'],
+  ['One grocery list per cook day', 'Plan the menu, then shop from a single list.'],
+  ['Meal-plan PDFs and invoices', 'Make the client’s meal-plan PDF and your invoice from the same place.'],
+  ['Works on your phone', 'Open it in the browser at the store or in the client’s kitchen.'],
+];
 
 const STEPS = [
   ['Choose where to run Menustead', 'Use the demo if enabled, or follow the self-hosting guide to run your own server.'],
@@ -30,7 +39,7 @@ const STEPS = [
 ];
 
 export default function Welcome() {
-  const { open: signupOpen, demo } = useSignupStatus();
+  const { open: signupOpen, demo, invite_only: inviteOnly } = useSignupStatus();
   return (
     <div className="min-h-dvh bg-ivory font-sans text-olive">
       {/* Top bar */}
@@ -43,12 +52,11 @@ export default function Welcome() {
       {/* Hero */}
       <section className="max-w-3xl mx-auto px-4 pt-8 pb-12 text-center">
         <h1 className="font-display text-3xl sm:text-5xl font-bold leading-tight text-olive">
-          {APP_TAGLINE}
+          Every household you cook for, in one place.
         </h1>
         <p className="mt-5 text-base sm:text-lg text-gray-600 leading-relaxed">
-          Whether you cook in clients’ homes, deliver weekly meal prep or run dinner parties,
-          {` ${APP_NAME}`} keeps your clients, recipes, menus, grocery runs and invoices in one place,
-          so you can spend your time cooking.
+          {APP_NAME} is a web app for personal chefs. Allergies and preferences, scaled recipes,
+          cook-day grocery lists, meal plans and invoices, kept together for each client household.
         </p>
         <div className="mt-8 flex flex-col sm:flex-row gap-3 justify-center">
           {demo && (
@@ -76,6 +84,24 @@ export default function Welcome() {
           <Link to="/cake-price-calculator" className="font-semibold text-green-dark underline">free cake price calculator</Link>,
           no account needed.
         </p>
+      </section>
+
+      {/* What it does */}
+      <section className="max-w-3xl mx-auto px-4 pb-12" aria-labelledby="what-it-does">
+        <h2 id="what-it-does" className="font-display text-2xl font-semibold text-center mb-6 text-green-dark">What it does</h2>
+        <ul className="grid gap-3 sm:grid-cols-2">
+          {HIGHLIGHTS.map(([title, body]) => (
+            <li key={title} className="card">
+              <div className="font-semibold text-sm">{title}</div>
+              <div className="text-xs text-gray-500 mt-0.5">{body}</div>
+            </li>
+          ))}
+        </ul>
+        {inviteOnly && (
+          <p className="mt-6 text-sm text-gray-600 text-center leading-relaxed">
+            Accounts on this server are by invite for now. If you cook weekly for families, honest feedback is welcome.
+          </p>
+        )}
       </section>
 
       {/* How it works */}
@@ -132,6 +158,7 @@ export default function Welcome() {
           <a href={SELF_HOSTING_URL} target="_blank" rel="noopener noreferrer" className="underline decoration-dotted">Self-hosting guide</a>
           <a href={FEEDBACK_URL} target="_blank" rel="noopener noreferrer" className="underline decoration-dotted">Give feedback</a>
           <Link to="/cake-price-calculator" className="underline decoration-dotted">Free cake price calculator</Link>
+          <a href={DATA_URL} target="_blank" rel="noopener noreferrer" className="underline decoration-dotted">Your data and privacy</a>
         </div>
         <div>{APP_NAME} by <a href={APP_REPO_URL} target="_blank" rel="noopener noreferrer" className="underline decoration-dotted">{APP_AUTHOR}</a></div>
         <div className="mt-2">Source-available under <a href={`${APP_REPO_URL}/blob/main/LICENSE`} target="_blank" rel="noopener noreferrer" className="underline decoration-dotted">PolyForm Shield 1.0.0</a> (not an OSI-approved open-source license).</div>
