@@ -40,9 +40,8 @@ const DESCRIPTION = 'Price a custom cake from what it really costs: ingredients,
 // direct visit the server already sent the cake tags, so the values found on
 // open aren't the app's.
 const DEFAULT_TITLE = `${APP_NAME} — for home & personal chefs`;
-const DEFAULT_DESCRIPTION = 'Menustead keeps each client household’s allergies and preferences, scaled recipes, '
-  + 'cook-day grocery lists, meal-plan PDFs and invoices in one place for home and personal chefs. '
-  + 'It’s self-hostable and source-available, with an optional public demo.';
+const DEFAULT_DESCRIPTION = 'Menustead keeps each household’s allergies, recipes, grocery lists, meal plans and invoices '
+  + 'in one place for home and personal chefs. It’s self-hostable and source-available, with a public demo.';
 
 // Browsers can refuse storage (private windows, blocked site data): then the
 // calculator still works, it just starts fresh next time.

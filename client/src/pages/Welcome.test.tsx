@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import Welcome from './Welcome';
 
-const status = vi.hoisted(() => ({ open: false, demo: false, loading: false }));
+const status = vi.hoisted(() => ({ open: false, demo: false, invite_only: false, loading: false }));
 vi.mock('../hooks/useSignupOpen', () => ({ useSignupStatus: () => status }));
 vi.mock('../components/TryDemoButton', () => ({ default: () => <button>Try the live demo</button> }));
 
@@ -25,13 +25,15 @@ describe('Welcome marketing and next steps', () => {
     expect(html).not.toContain('href="/signup"');
   });
   it('leads with what Menustead does and links to the data and privacy notes', () => {
-    status.open = false; status.demo = false;
+    status.open = false; status.demo = false; status.invite_only = true;
     const html = markup();
     expect(html).toContain('Every household you cook for, in one place.');
     expect(html).toContain('One grocery list per cook day');
-    expect(html).toContain('invite-only and there’s nothing to buy');
+    expect(html).toContain('Accounts on this server are by invite for now.');
     expect(html).toMatch(/<a[^>]*href="https:\/\/github.com\/taliesin-fios\/platebook\/blob\/main\/docs\/DATA.md"[^>]*>Your data and privacy<\/a>/);
     expect(html).not.toMatch(/open[- ]source(?! license)/i);
+    status.invite_only = false;
+    expect(markup()).not.toContain('by invite for now');
   });
   it('offers account creation on this server only when registration is open', () => {
     status.open = true; status.demo = false;

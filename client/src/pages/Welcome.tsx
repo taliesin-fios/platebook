@@ -28,7 +28,7 @@ const HIGHLIGHTS = [
   ['Each household on file', 'Allergies, preferences and notes for every family you cook for.'],
   ['Recipes that fit the household', 'Scale a recipe to the people you’re feeding.'],
   ['One grocery list per cook day', 'Plan the menu, then shop from a single list.'],
-  ['Meal-plan PDFs and invoices', 'Send the client their week’s menu and your bill from the same place.'],
+  ['Meal-plan PDFs and invoices', 'Make the client’s meal-plan PDF and your invoice from the same place.'],
   ['Works on your phone', 'Open it in the browser at the store or in the client’s kitchen.'],
 ];
 
@@ -39,7 +39,7 @@ const STEPS = [
 ];
 
 export default function Welcome() {
-  const { open: signupOpen, demo } = useSignupStatus();
+  const { open: signupOpen, demo, invite_only: inviteOnly } = useSignupStatus();
   return (
     <div className="min-h-dvh bg-ivory font-sans text-olive">
       {/* Top bar */}
@@ -97,10 +97,11 @@ export default function Welcome() {
             </li>
           ))}
         </ul>
-        <p className="mt-6 text-sm text-gray-600 text-center leading-relaxed">
-          {APP_NAME} is early and built by one person, a former Bay Area restaurant operator.
-          It’s invite-only and there’s nothing to buy. If you cook weekly for families, honest feedback is welcome.
-        </p>
+        {inviteOnly && (
+          <p className="mt-6 text-sm text-gray-600 text-center leading-relaxed">
+            Accounts on this server are by invite for now. If you cook weekly for families, honest feedback is welcome.
+          </p>
+        )}
       </section>
 
       {/* How it works */}
