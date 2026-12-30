@@ -13,7 +13,7 @@ import { SettingsContext, useAuth } from '../App';
 import { SERVICE_TYPES, APP_AUTHOR, APP_NAME, APP_REPO_URL, APP_TAGLINE, APP_VERSION, bookingUrl, dollarsToCents, centsToDollars, TIMEZONE_OPTIONS, browserTimeZone } from '../constants';
 import type { Settings as SettingsData } from '../types';
 import { localTodayStr } from '../utils/dateUtils';
-import { mileageRateError, mileageYearError, mileageYears } from '../utils/mileage';
+import { changedMileageRates, mileageRateError, mileageYearError, mileageYears } from '../utils/mileage';
 
 const Label = ({ children, htmlFor }: { children: ReactNode; htmlFor?: string }) => (
   <label htmlFor={htmlFor} className="block text-sm font-medium text-gray-700 mb-1.5">{children}</label>
@@ -73,14 +73,15 @@ export default function Settings() {
       // cake_pricing is saved by the cake calculator; sending a stale copy back would undo it.
       const {
         slug: _slug, account_email: _email, ai_configured: _ai, cake_pricing: _cake,
-        mileage_rates: _rates, mileage_years: _years, ...fields
+        mileage_rates: loadedRates, mileage_years: _years, ...fields
       } = settings;
-      // Every listed year: blank clears that year's rate, the others keep theirs.
-      const mileage_rates = Object.fromEntries(Object.entries(rateDrafts).map(([y, t]) => [y, t.trim()]));
+      // Only the years changed here (blank clears that year's rate): a year left as
+      // loaded may have been set meanwhile on the P&L card or in another tab.
+      const mileage_rates = changedMileageRates(loadedRates, rateDrafts);
       const saved = await apiCall<SettingsData>('/api/settings', 'PUT', {
         ...fields,
         deposit_cents: dollarsToCents(deposit),
-        mileage_rates,
+        ...(mileage_rates ? { mileage_rates } : {}),
       });
       setSettings(saved);
       setRateDrafts(rateDraftsFrom(saved));

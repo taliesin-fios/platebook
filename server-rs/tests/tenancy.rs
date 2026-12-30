@@ -520,6 +520,14 @@ async fn mileage_rates_and_miles_stay_in_their_own_account(pool: PgPool) {
         )
         .await;
     assert_eq!(s.status, StatusCode::OK, "{}", s.body);
+    // A's year with miles is listed for A only; B has no years and no rates.
+    assert_eq!(
+        a.get("/api/settings").await.body["mileage_years"],
+        json!([2025])
+    );
+    let theirs = b.get("/api/settings").await.body;
+    assert_eq!(theirs["mileage_years"], json!([]), "B sees A's years");
+    assert_eq!(theirs["mileage_rates"], json!({}));
     let set = b
         .put("/api/settings", json!({ "mileage_rates": { "2025": 0.5 } }))
         .await;
@@ -551,6 +559,11 @@ async fn mileage_rates_and_miles_stay_in_their_own_account(pool: PgPool) {
     assert_eq!(pnl["totals"]["miles"], 0.0, "B sees A's miles");
     assert_eq!(pnl["totals"]["miles_without_rate"], 0.0);
     assert_eq!(pnl["year_mileage_rate"], 0.5);
+    assert_eq!(
+        b.get("/api/settings").await.body["mileage_years"],
+        json!([]),
+        "B's own rate doesn't list A's years"
+    );
     let csv = b.get("/api/costs/pnl/export-csv?year=2025").await.text;
     assert!(
         !csv.contains("no mileage rate"),

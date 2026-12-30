@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  fmtMiles, fmtRate, MAX_MILEAGE_RATE, MAX_MILES, mileageRateError, mileageYearError, mileageYears, milesError, milesHave,
+  changedMileageRates, fmtMiles, fmtRate, MAX_MILEAGE_RATE, MAX_MILES, mileageRateError, mileageYearError, mileageYears, milesError, milesHave,
   optionalNumber,
 } from './mileage';
 
@@ -58,5 +58,35 @@ describe('mileage display', () => {
     expect(mileageYears(2026, {}, [])).toEqual([2026]);
     expect(mileageYears(2026, { 2024: 0.67, 2026: 0.7 }, [2025, 2024])).toEqual([2026, 2025, 2024]);
     expect(mileageYears(2026, { 2027: 0.8 }, [2019])).toEqual([2027, 2026, 2019]);
+  });
+});
+
+describe('changedMileageRates', () => {
+  const loaded = { '2026': 0.7, '2025': 0.655 };
+
+  it('sends nothing when no input changed, so a save leaves the rates alone', () => {
+    expect(changedMileageRates(loaded, { '2026': '0.7', '2025': '0.655' })).toBeNull();
+    expect(changedMileageRates({}, { '2026': '' })).toBeNull();
+    expect(changedMileageRates({}, {})).toBeNull();
+  });
+
+  it('compares values, not spelling: "0.70" or " .7 " is the loaded 0.7', () => {
+    expect(changedMileageRates(loaded, { '2026': '0.70', '2025': ' 0.655 ' })).toBeNull();
+    expect(changedMileageRates(loaded, { '2026': ' .7 ', '2025': '+0.6550' })).toBeNull();
+    expect(changedMileageRates({ '2024': 0 }, { '2024': '0.00' })).toBeNull();
+  });
+
+  it('sends only the years changed here: a set, a new rate and a clear', () => {
+    expect(changedMileageRates(loaded, { '2026': '0.725', '2025': '0.655', '2024': '0.67' }))
+      .toEqual({ '2026': '0.725', '2024': '0.67' });
+    expect(changedMileageRates(loaded, { '2026': '0.7', '2025': '  ' })).toEqual({ '2025': '' });
+    expect(changedMileageRates({ '2024': 0.5 }, { '2024': '0' })).toEqual({ '2024': '0' });
+  });
+
+  it("doesn't clear a year left blank as loaded, even if another tab has since set it", () => {
+    // The page loaded with no 2026 rate; the P&L card then saved one. Saving
+    // Settings with 2026 still blank must not send 2026 at all.
+    const drafts = { '2026': '', '2025': '0.66' };
+    expect(changedMileageRates({ '2025': 0.655 }, drafts)).toEqual({ '2025': '0.66' });
   });
 });

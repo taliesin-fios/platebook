@@ -126,6 +126,15 @@ async fn get_settings(
     Ok(Json(res))
 }
 
+/// Creates the account's settings row if it has none (a no-op otherwise).
+async fn insert_settings_row(tx: &mut Tx, account_id: i64) -> Result<(), sqlx::Error> {
+    sqlx::query("INSERT INTO settings (account_id) VALUES ($1) ON CONFLICT DO NOTHING")
+        .bind(account_id)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
 async fn put_settings(
     State(state): State<AppState>,
     mut t: Tenant,
@@ -244,6 +253,9 @@ async fn put_settings(
     if let Some(raw) = body.get("mileage_rates") {
         let patch = mileage_rates(raw)?;
         // Read under a row lock so two saves of different years both stick.
+        // Make sure the row exists first: `FOR UPDATE` locks nothing when it
+        // doesn't, and two first saves would each merge into an empty set.
+        insert_settings_row(&mut t.tx, id).await?;
         let saved: Option<Value> = sqlx::query_scalar(
             "SELECT mileage_rates FROM settings WHERE account_id = $1 FOR UPDATE",
         )
@@ -273,10 +285,7 @@ async fn put_settings(
     }
 
     if changed {
-        sqlx::query("INSERT INTO settings (account_id) VALUES ($1) ON CONFLICT DO NOTHING")
-            .bind(id)
-            .execute(&mut *t.tx)
-            .await?;
+        insert_settings_row(&mut t.tx, id).await?;
         sets.push("updated_at = now()");
         qb.push(" WHERE account_id = ").push_bind(id);
         qb.build().execute(&mut *t.tx).await?;

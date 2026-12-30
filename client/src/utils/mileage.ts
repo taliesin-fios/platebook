@@ -75,3 +75,27 @@ export function mileageYears(thisYear: number, rates: Record<string, number>, ye
   const years = new Set<number>([thisYear, ...yearsWithMiles, ...Object.keys(rates).map(Number)]);
   return [...years].filter(y => Number.isInteger(y)).sort((a, b) => b - a);
 }
+
+/** A rate input's text as a comparable value: '' for blank, else the number's plain form ("0.70" → "0.7"). */
+function normalizedRate(text: string): string {
+  const t = text.trim();
+  if (t === '') return '';
+  return NUMBER_RE.test(t) ? String(Number(t)) : t;
+}
+
+/**
+ * The rates to send on a Settings save: only the years whose input differs
+ * from the rate loaded with the page (blank = clear that year). A year left
+ * as loaded isn't sent, so a stale Settings tab can't clear or overwrite a
+ * rate saved meanwhile elsewhere (the P&L card, another tab). Null when
+ * nothing changed, so the save can leave `mileage_rates` out.
+ */
+export function changedMileageRates(
+  loaded: Record<string, number>,
+  drafts: Record<string, string>,
+): Record<string, string> | null {
+  const changed = Object.entries(drafts)
+    .filter(([year, text]) => normalizedRate(text) !== (year in loaded ? normalizedRate(String(loaded[year])) : ''))
+    .map(([year, text]) => [year, text.trim()] as const);
+  return changed.length ? Object.fromEntries(changed) : null;
+}
