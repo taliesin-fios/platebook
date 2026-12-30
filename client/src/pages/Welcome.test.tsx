@@ -29,6 +29,8 @@ describe('Welcome marketing and next steps', () => {
     const html = markup();
     expect(html).toContain('Every household you cook for, in one place.');
     expect(html).toContain('One grocery list per cook day');
+    expect(html).toContain('In-home personal chefs');
+    expect(html).toContain('An example cook day with made-up dishes.');
     expect(html).toContain('Accounts on this server are by invite for now.');
     expect(html).toMatch(/<a[^>]*href="https:\/\/github.com\/taliesin-fios\/platebook\/blob\/main\/docs\/DATA.md"[^>]*>Your data and privacy<\/a>/);
     expect(html).not.toMatch(/open[- ]source(?! license)/i);
