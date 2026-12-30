@@ -18,9 +18,9 @@ describe('Welcome marketing and next steps', () => {
     const html = markup();
     expect(html).toContain('Try the live demo');
     expect(html).toContain('shared demo uses sample data, may be reset at any time, and is not for private information.');
-    expect(html).toContain('Self-host Platebook');
+    expect(html).toContain('Self-host Menustead');
     expect(html).toMatch(/<a[^>]*href="https:\/\/github.com\/taliesin-fios\/platebook"[^>]*>Source code<\/a>/);
-    expect(html).toMatch(/<a[^>]*href="https:\/\/github.com\/taliesin-fios\/platebook\/blob\/main\/docs\/SELF_HOSTING.md"[^>]*>(?:Self-hosting guide|Self-host Platebook)<\/a>/);
+    expect(html).toMatch(/<a[^>]*href="https:\/\/github.com\/taliesin-fios\/platebook\/blob\/main\/docs\/SELF_HOSTING.md"[^>]*>(?:Self-hosting guide|Self-host Menustead)<\/a>/);
     expect(html).toMatch(/<a[^>]*href="https:\/\/github.com\/taliesin-fios\/platebook\/discussions"[^>]*>Give feedback<\/a>/);
     expect(html).not.toContain('href="/signup"');
   });

@@ -213,9 +213,9 @@ export const FEASIBILITY_COLORS: Record<string, string> = {
 // ── Product identity ───────────────────────────────────────────────────────────
 // The platform's own name, shown on the welcome / sign-in pages and as a
 // fallback wherever a chef hasn't set a business name yet. Rename here.
-export const APP_NAME = 'Platebook';
+export const APP_NAME = 'Menustead';
 export const APP_TAGLINE = 'The all-in-one kitchen office for home & personal chefs';
-/** Platebook's author and home page, credited in the app (see NOTICE). */
+/** Menustead's author and home page, credited in the app (see NOTICE). */
 export const APP_VERSION = '0.4.0';
 export const APP_AUTHOR = 'Taliesin Fios';
 export const APP_REPO_URL = 'https://github.com/taliesin-fios/platebook';

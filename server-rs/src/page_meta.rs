@@ -5,7 +5,7 @@
 //!
 //! The React app sets the title in the browser, but link previews (iMessage,
 //! Slack, Facebook, LinkedIn, X) read the HTML the server sends and run no
-//! scripts, so every shared link showed the generic Platebook tags from
+//! scripts, so every shared link showed the generic Menustead tags from
 //! `index.html`. For the pages listed here the server rewrites those tags in
 //! `index.html` before sending it.
 
@@ -24,7 +24,7 @@ pub struct PageMeta {
 /// The free cake price calculator. Keep in step with `TITLE` and
 /// `DESCRIPTION` in `client/src/pages/CakePriceCalculator.tsx`.
 pub const CAKE_CALCULATOR: PageMeta = PageMeta {
-    title: "Free cake price calculator | Platebook",
+    title: "Free cake price calculator | Menustead",
     description: "Price a custom cake from what it really costs: ingredients, supplies, your time, \
                   overhead and profit, with servings by tier, delivery, tax, deposit and a customer \
                   quote. Free, no sign-up.",
@@ -71,24 +71,24 @@ mod tests {
     use super::*;
 
     const INDEX: &str = r#"<head>
-    <title>Platebook — for home &amp; personal chefs</title>
+    <title>Menustead — for home &amp; personal chefs</title>
     <meta name="description" content="Generic." />
-    <meta property="og:title" content="Platebook — for home &amp; personal chefs" />
+    <meta property="og:title" content="Menustead — for home &amp; personal chefs" />
     <meta property="og:description" content="Generic." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary" />
-    <meta name="twitter:title" content="Platebook" />
+    <meta name="twitter:title" content="Menustead" />
     <meta name="twitter:description" content="Generic." />
 </head>"#;
 
     #[test]
     fn rewrites_every_preview_tag() {
         let out = apply(INDEX, &CAKE_CALCULATOR);
-        assert!(out.contains("<title>Free cake price calculator | Platebook</title>"));
+        assert!(out.contains("<title>Free cake price calculator | Menustead</title>"));
         for tag in ["og:title", "twitter:title"] {
             assert!(
                 out.contains(&format!(
-                    r#""{tag}" content="Free cake price calculator | Platebook""#
+                    r#""{tag}" content="Free cake price calculator | Menustead""#
                 )),
                 "{tag}: {out}"
             );
