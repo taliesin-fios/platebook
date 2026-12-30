@@ -41,7 +41,7 @@ async function seedSession(chef, date) {
   return session.body;
 }
 
-test('a session and its grocery list open offline once viewed, read-only; sign-out deletes the copy', async ({ page, context, chef }) => {
+test('a session and its grocery list open offline once viewed, read-only; sign-out deletes the copy and the worker', async ({ page, context, chef }) => {
   const errors = watchErrors(page);
   const session = await seedSession(chef, await localToday(page, 1));
 
@@ -89,6 +89,9 @@ test('a session and its grocery list open offline once viewed, read-only; sign-o
   await page.getByRole('button', { name: 'Sign Out' }).click();
   await page.waitForURL(/\/login$/);
   expect(await savedCopies(page)).toEqual([]);
+  // ...and the service worker with its cached copy of the app (the next sign-in registers it again).
+  expect(await page.evaluate(() => navigator.serviceWorker.getRegistrations().then((r) => r.length))).toBe(0);
+  expect(await page.evaluate(() => caches.keys())).toEqual([]);
 
   // Offline errors are expected above (failed fetches); nothing else.
   const unexpected = errors.filter((e) => !/net::ERR_INTERNET_DISCONNECTED|Failed to fetch|Failed to load resource/.test(e));
@@ -123,4 +126,106 @@ test('the app is installable: manifest, icons and a service worker', async ({ pa
   expect(cached.some((u) => u.startsWith('/assets/'))).toBe(true);
   expect(cached.filter((u) => u.startsWith('/api/'))).toEqual([]);
   expect(chef.id).toBeGreaterThan(0);
+});
+
+// The server can't be reached although the browser thinks it's online: a
+// deploy's 502s, or Wi-Fi with no internet (a captive portal, no DNS). No
+// service worker here: page loads reach the server, and only the "who am I"
+// check fails, the way those look to the app.
+test.describe('server unreachable while the browser is online', () => {
+  test.use({ serviceWorkers: 'block' });
+
+  const NOTE = 'Side door, the code is on the fridge note';
+
+  /** Opens the session online, so this device keeps its copy. */
+  async function openOnce(page, chef) {
+    const session = await seedSession(chef, await localToday(page, 1));
+    await page.goto(`/sessions/${session.id}`);
+    await expect(page.getByText(NOTE)).toBeVisible();
+    await expect.poll(async () => (await savedCopies(page)).length).toBe(1);
+    return session;
+  }
+
+  /** For `ms`, the saved copy must stay on screen (no "Loading…" flicker), checked every 250 ms. */
+  async function staysReadable(page, ms) {
+    for (let waited = 0; waited < ms; waited += 250) {
+      await expect(page.getByText(NOTE)).toBeVisible({ timeout: 200 });
+      await expect(page.getByText('Loading…')).toHaveCount(0, { timeout: 200 });
+      await page.waitForTimeout(250);
+    }
+  }
+
+  test('a 502 from /api/auth/me shows the saved copy, asks again only on a backoff, and recovers', async ({ page, chef }) => {
+    await openOnce(page, chef);
+
+    let calls = 0;
+    await page.route('**/api/auth/me', (route) => {
+      calls += 1;
+      return route.fulfill({ status: 502, contentType: 'text/plain', body: 'Bad gateway' });
+    });
+    await page.reload();
+    await expect(page.getByText(/Offline — showing what you last saw at \d{1,2}:\d{2} [AP]M/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+
+    // No loop: one check in four seconds (the next is 15 s after the failure),
+    // and the copy stayed readable the whole time.
+    await staysReadable(page, 4_000);
+    expect(calls).toBe(1);
+
+    // The deploy finishes: the backoff's next check gets back into the live page by itself.
+    await page.unroute('**/api/auth/me');
+    await expect(page.getByRole('button', { name: 'Edit costs' })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText(/Offline — showing/)).toHaveCount(0);
+    expect(calls).toBe(1);
+  });
+
+  test('a dropped connection to /api/auth/me shows the offline page, and "Try again" asks once per tap', async ({ page, chef }) => {
+    await openOnce(page, chef);
+
+    let calls = 0;
+    await page.route('**/api/auth/me', (route) => {
+      calls += 1;
+      return route.abort('namenotresolved');
+    });
+    await page.goto('/clients');
+    await expect(page.getByRole('heading', { name: 'You’re offline' })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Okafor Household/ })).toBeVisible();
+    await page.waitForTimeout(3_000);
+    expect(calls).toBe(1);
+
+    // Still unreachable: one more check, and the offline page stays.
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect.poll(() => calls).toBe(2);
+    await expect(page.getByRole('heading', { name: 'You’re offline' })).toBeVisible();
+    await page.waitForTimeout(1_000);
+    expect(calls).toBe(2);
+
+    // Reachable again: the tap gets back into the live page.
+    await page.unroute('**/api/auth/me');
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByRole('heading', { name: 'Clients' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'You’re offline' })).toHaveCount(0);
+  });
+
+  test('moving to another session (Clone) never saves the first one’s grocery list as the new one’s', async ({ page, chef }) => {
+    const session = await openOnce(page, chef);
+    await page.getByRole('button', { name: 'Grocery', exact: true }).click();
+    await expect(page.getByText('carrots')).toBeVisible();
+    await expect.poll(async () => (await savedCopies(page)).map((c) => c.grocery)).toEqual([2]);
+
+    // Back to the overview, then clone: the page stays mounted and moves to the copy.
+    await page.getByRole('button', { name: 'Overview', exact: true }).click();
+    await page.getByRole('button', { name: /Repeat/ }).click();
+    await page.getByRole('button', { name: /\+1 week/ }).click();
+    await page.waitForURL((url) => /^\/sessions\/\d+$/.test(url.pathname) && url.pathname !== `/sessions/${session.id}`);
+    const cloneId = Number(new URL(page.url()).pathname.split('/').pop());
+    await expect.poll(async () => (await savedCopies(page)).map((c) => c.key).sort())
+      .toEqual([`${chef.id}:${cloneId}`, `${chef.id}:${session.id}`].sort());
+    // Give a wrong save every chance to land.
+    await page.waitForTimeout(1_000);
+    const byKey = Object.fromEntries((await savedCopies(page)).map((c) => [c.key, c.grocery]));
+    expect(byKey[`${chef.id}:${session.id}`]).toBe(2);
+    // The clone's list was never opened here, so it has no saved copy.
+    expect(byKey[`${chef.id}:${cloneId}`]).toBeNull();
+  });
 });

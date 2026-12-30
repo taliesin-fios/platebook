@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-PolyForm-Shield-1.0.0
 // Copyright (c) 2026 taliesin-fios. Platebook: https://github.com/taliesin-fios/platebook
 
-import { useState, useEffect, createContext, useContext, Suspense, lazy, type ReactNode } from 'react';
+import { useState, useEffect, useCallback, createContext, useContext, Suspense, lazy, type ReactNode } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router';
 import { ToastProvider } from './components/Toast';
 import BottomNav from './components/BottomNav';
@@ -10,8 +10,8 @@ import ErrorBoundary from './components/ErrorBoundary';
 import DemoBanner from './components/DemoBanner';
 import UpdateBanner from './components/UpdateBanner';
 import { snapshots } from './offline/snapshotStore';
-import { isNetworkError, isUnreachableStatus, useOnline } from './offline/network';
-import { registerServiceWorker } from './pwa/register';
+import { isNetworkError, isUnreachableStatus, useOnline, useRecheckWhileUnreachable } from './offline/network';
+import { registerServiceWorker, unregisterServiceWorker } from './pwa/register';
 import { APP_NAME } from './constants';
 import type { AppSettings, Chef, Settings } from './types';
 // Login and Welcome are loaded eagerly — they're the first thing an
@@ -86,9 +86,10 @@ const isBookingPath = (pathname: string) =>
 const isAccountPath = (pathname: string) => ACCOUNT_PATHS.includes(pathname);
 const isPublicPath  = (pathname: string) => isAccountPath(pathname) || isBookingPath(pathname);
 
-/** Signs out, deleting this device's offline copies first. */
+/** Signs out, deleting this device's offline copies and the service worker first. */
 export async function signOut(): Promise<void> {
   await snapshots.clearAll();
+  await unregisterServiceWorker();
   await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
   window.location.href = '/login';
 }
@@ -103,12 +104,19 @@ function AuthGate({ children }: { children: ReactNode }) {
   const location = useLocation();
   const [authState, setAuthState] = useState<AuthState>('loading');
   const [chef, setChef] = useState<Chef | null>(null);
+  // Bumped to ask /api/auth/me again. A re-check keeps the offline view on
+  // screen (no "Loading…" in between) until the answer comes.
+  const [check, setCheck] = useState(0);
+  // Checks in a row that couldn't reach the server (sets the retry backoff).
+  const [failedChecks, setFailedChecks] = useState(0);
   const path = location.pathname;
-  const online = useOnline();
 
   useEffect(() => {
-    if (authState !== 'loading') return;
     let live = true;
+    const unreachable = () => {
+      setFailedChecks(n => n + 1);
+      setAuthState('offline');
+    };
     fetch('/api/auth/me')
       .then(async r => {
         if (!live) return;
@@ -117,23 +125,32 @@ function AuthGate({ children }: { children: ReactNode }) {
           // Offline copies are only ever this account's.
           void snapshots.forgetOtherAccounts(data.id);
           setChef(data);
+          setFailedChecks(0);
           setAuthState('ok');
         } else if (isUnreachableStatus(r.status)) {
-          setAuthState('offline');
+          unreachable();
         } else {
           // Signed out (here or by the server): nothing of the account stays on the device.
-          if (r.status === 401) void snapshots.clearAll();
+          if (r.status === 401) {
+            void snapshots.clearAll();
+            void unregisterServiceWorker();
+          }
           setAuthState('none');
         }
       })
-      .catch((err: unknown) => { if (live) setAuthState(isNetworkError(err) ? 'offline' : 'none'); });
+      .catch((err: unknown) => {
+        if (!live) return;
+        if (isNetworkError(err)) unreachable();
+        else setAuthState('none');
+      });
     return () => { live = false; };
-  }, [authState]);
+  }, [check]);
 
-  // Back online: check again, and carry on in the live app.
-  useEffect(() => {
-    if (online && authState === 'offline') setAuthState('loading');
-  }, [online, authState]);
+  // Offline: check again when the browser is back online, or later on a
+  // backoff while it thinks it is (the server itself may be down), or when
+  // the chef taps "Try again".
+  const recheck = useCallback(() => setCheck(n => n + 1), []);
+  useRecheckWhileUnreachable(authState === 'offline', failedChecks, recheck);
 
   // The service worker makes the app open with no signal (signed-in chefs only).
   useEffect(() => {
@@ -185,7 +202,7 @@ function AuthGate({ children }: { children: ReactNode }) {
   if (authState === 'offline') {
     return (
       <AuthContext.Provider value={{ chef, logout }}>
-        <main className="app-main"><OfflineApp /></main>
+        <main className="app-main"><OfflineApp onRetry={recheck} /></main>
       </AuthContext.Provider>
     );
   }

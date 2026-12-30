@@ -109,6 +109,13 @@ export function toSessionData(detail: SessionDetail): SnapshotSession {
   };
 }
 
+/**
+ * Whether the grocery list on screen, loaded for session `loadedFor`, may be
+ * saved as session `sessionId`'s. The session page stays mounted when it
+ * moves to another session, so its list can belong to the one it left.
+ */
+export const isGroceryFor = (loadedFor: number | null, sessionId: number): boolean => loadedFor === sessionId;
+
 /** Copies only what each grocery line shows. */
 export function toGroceryItems(items: readonly GroceryItem[]): SnapshotGroceryItem[] {
   return items.map(i => ({

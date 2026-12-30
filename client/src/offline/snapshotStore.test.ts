@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  MAX_SNAPSHOTS, SNAPSHOT_TTL_MS, SNAPSHOT_VERSION, SnapshotStore, memoryBackend, snapshotsToDrop,
+  MAX_SNAPSHOTS, SNAPSHOT_TTL_MS, SNAPSHOT_VERSION, SnapshotStore, isGroceryFor, memoryBackend, snapshotsToDrop,
   toGroceryItems, toSessionData, type SessionSnapshot,
 } from './snapshotStore';
 import type { GroceryItem, SessionDetail } from '../types';
@@ -171,5 +171,15 @@ describe('SnapshotStore', () => {
     await expect(store.get(7, 5)).resolves.toBeNull();
     await expect(store.listForOffline()).resolves.toEqual([]);
     await expect(store.clearAll()).resolves.toBeUndefined();
+  });
+});
+
+describe('which session a grocery list on screen belongs to', () => {
+  it('saves it only as the session it was loaded for', () => {
+    expect(isGroceryFor(5, 5)).toBe(true);
+    // Moved from session 5 to its clone, 9: 5's list is not 9's.
+    expect(isGroceryFor(5, 9)).toBe(false);
+    // Nothing loaded yet.
+    expect(isGroceryFor(null, 5)).toBe(false);
   });
 });

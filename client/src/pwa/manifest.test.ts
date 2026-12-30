@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import html from '../../index.html?raw';
 import { APP_NAME, APP_TAGLINE } from '../constants';
 import { BACKGROUND_COLOR, ICONS, MANIFEST_PATH, THEME_COLOR, buildManifest } from './manifest';
-import { buildVersion, precacheList } from './vitePlugin';
+import { APPLE_TOUCH_ICON, buildVersion, precacheList } from './vitePlugin';
 
 describe('web app manifest', () => {
   it('names the product and opens the app', () => {
@@ -25,7 +25,7 @@ describe('web app manifest', () => {
 
   it('is linked from index.html with installable icons', () => {
     expect(html).toContain(`<link rel="manifest" href="${MANIFEST_PATH}" />`);
-    expect(html).toContain('<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />');
+    expect(html).toContain(`<link rel="apple-touch-icon" href="${APPLE_TOUCH_ICON}" />`);
     expect(ICONS.some(i => i.sizes === '192x192')).toBe(true);
     expect(ICONS.some(i => i.sizes === '512x512' && i.purpose === 'any')).toBe(true);
     expect(ICONS.some(i => i.purpose === 'maskable')).toBe(true);
@@ -40,6 +40,8 @@ describe('service worker build', () => {
     expect(list).toContain('/assets/index-b2.css');
     expect(list).toContain('/manifest.webmanifest');
     expect(list).toContain('/icons/icon-192.png');
+    // iPhone's home-screen icon too, so an installed app has it offline.
+    expect(list).toContain(APPLE_TOUCH_ICON);
     expect(list).not.toContain('/sw.js');
     expect(list).not.toContain('/assets/index-a1.js.map');
     expect(list).not.toContain('/og-image.png');

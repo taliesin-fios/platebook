@@ -28,8 +28,8 @@ import type {
   CompletedSession, EmailSentResponse, Flag, GroceryItem, GroceryListResponse, InvoiceListItem, SessionDetail as SessionDetailData,
 } from '../types';
 import { toggleable } from '../utils/keyboardActivate';
-import { snapshots, type SessionSnapshot } from '../offline/snapshotStore';
-import { isNetworkError, isUnreachableStatus, useOnline } from '../offline/network';
+import { isGroceryFor, snapshots, type SessionSnapshot } from '../offline/snapshotStore';
+import { isNetworkError, isUnreachableStatus, useRecheckWhileUnreachable } from '../offline/network';
 import { OfflineHome, OfflineSessionView, type OfflineTab } from './OfflineSession';
 
 /** uncheckAll passes a boolean is_checked; toggling only reads its truthiness. */
@@ -63,7 +63,12 @@ export default function SessionDetail() {
   // session, offlineList is what is saved.
   const [offline, setOffline] = useState<{ snapshot: SessionSnapshot; tab: OfflineTab } | null>(null);
   const [offlineList, setOfflineList] = useState<SessionSnapshot[] | null>(null);
-  const [groceryLoaded, setGroceryLoaded] = useState(false);
+  // Checks in a row that couldn't reach the server (sets the retry backoff).
+  const [unreachableChecks, setUnreachableChecks] = useState(0);
+  // The session the grocery items on screen were loaded for. The page stays
+  // mounted when it moves to another session (Clone, "the previous session"),
+  // so a list is only ever saved as its own session's.
+  const [groceryFor, setGroceryFor] = useState<number | null>(null);
   const { chef } = useAuth();
   // Home kitchen limits: while editing, the other sessions' meals on this
   // date and week, to warn (not block) when the new meal count goes over.
@@ -91,8 +96,12 @@ export default function SessionDetail() {
     fetch(`/api/sessions/${id}`)
       .then(r => r.ok ? r.json()
         : Promise.reject(isUnreachableStatus(r.status) ? new TypeError('unreachable') : new Error(`Request failed: ${r.status}`)))
-      .then(d => { setSession(d); setNotFound(false); setOffline(null); setOfflineList(null); })
-      .catch((err: unknown) => { if (isNetworkError(err)) void showSavedCopy('overview', true); else setNotFound(true); });
+      .then(d => { setSession(d); setNotFound(false); setOffline(null); setOfflineList(null); setUnreachableChecks(0); })
+      .catch((err: unknown) => {
+        if (!isNetworkError(err)) { setNotFound(true); return; }
+        setUnreachableChecks(n => n + 1);
+        void showSavedCopy('overview', true);
+      });
     // Load the most recent non-void invoice for this session
     fetch(`/api/invoices?session_id=${id}`)
       .then(r => r.ok ? r.json() : Promise.resolve([]))
@@ -105,12 +114,10 @@ export default function SessionDetail() {
 
   useEffect(() => { load(); }, [load]);
 
-  // Back online while showing the saved copy: load the live page again.
-  const online = useOnline();
+  // Showing the saved copy: load the live page again when the browser is back
+  // online, or later on a backoff while it thinks it is, or on "Try again".
   const showingSaved = !!offline || !!offlineList;
-  useEffect(() => {
-    if (online && showingSaved) load();
-  }, [online, showingSaved, load]);
+  useRecheckWhileUnreachable(showingSaved, unreachableChecks, load);
 
   // Keep this device's offline copy current: the details whenever they load
   // or change, the grocery list once its tab has loaded.
@@ -120,19 +127,22 @@ export default function SessionDetail() {
   }, [session, chef, demoResetAt]);
   const sessionId = session?.id;
   useEffect(() => {
-    if (sessionId !== undefined && chef && groceryLoaded) void snapshots.saveGrocery(chef.id, sessionId, groceryItems, { demoResetAt });
-  }, [groceryItems, groceryLoaded, sessionId, chef, demoResetAt]);
+    if (sessionId !== undefined && chef && isGroceryFor(groceryFor, sessionId)) {
+      void snapshots.saveGrocery(chef.id, sessionId, groceryItems, { demoResetAt });
+    }
+  }, [groceryItems, groceryFor, sessionId, chef, demoResetAt]);
 
   useEffect(() => {
     if (tab === 'grocery' && session) loadGrocery();
   }, [tab, session?.id]);
 
   const loadGrocery = async () => {
+    const forId = Number(id);
     setGroceryLoading(true);
     try {
       const data = await apiCall<GroceryListResponse>(`/api/sessions/${id}/grocery`);
       setGroceryItems(data.items || []);
-      setGroceryLoaded(true);
+      setGroceryFor(forId);
     } catch (err) {
       if (isNetworkError(err)) {
         if (!(await showSavedCopy('grocery', false))) show('You’re offline: the grocery list needs a connection', 'error');
@@ -142,7 +152,7 @@ export default function SessionDetail() {
       try {
         const data = await apiCall<GroceryListResponse>(`/api/sessions/${id}/grocery/generate`, 'POST');
         setGroceryItems(data.items || []);
-        setGroceryLoaded(true);
+        setGroceryFor(forId);
       } catch {
         show('Could not load grocery list', 'error');
       }
@@ -363,12 +373,13 @@ export default function SessionDetail() {
   };
 
   const regenerateGrocery = async () => {
+    const forId = Number(id);
     setRegenerateOpen(false);
     setGroceryLoading(true);
     try {
       const data = await apiCall<GroceryListResponse>(`/api/sessions/${id}/grocery/generate`, 'POST');
       setGroceryItems(data.items || []);
-      setGroceryLoaded(true);
+      setGroceryFor(forId);
       show('Grocery list regenerated', 'success');
     } catch {
       show('Could not regenerate', 'error');
@@ -379,11 +390,11 @@ export default function SessionDetail() {
 
 
   if (offline) {
-    return <OfflineSessionView key={offline.snapshot.key} snapshot={offline.snapshot} initialTab={offline.tab} />;
+    return <OfflineSessionView key={offline.snapshot.key} snapshot={offline.snapshot} initialTab={offline.tab} onRetry={load} />;
   }
 
   if (!session && offlineList) {
-    return <OfflineHome saved={offlineList} missing />;
+    return <OfflineHome saved={offlineList} missing onRetry={load} />;
   }
 
   if (!session && notFound) {

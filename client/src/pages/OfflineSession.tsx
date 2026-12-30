@@ -9,7 +9,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import PageHeader from '../components/PageHeader';
-import OfflineBanner, { lastSawLabel } from '../components/OfflineBanner';
+import OfflineBanner, { TryAgainButton, lastSawLabel } from '../components/OfflineBanner';
 import { APP_NAME, STATUS_COLORS, calcFeasibility } from '../constants';
 import { fmtSessionDate, fmtSessionTime } from '../utils/dateUtils';
 import { groupByStoreSection, sinkTicked } from '../utils/groceryOrder';
@@ -29,10 +29,12 @@ interface OfflineSessionViewProps {
   snapshot: SessionSnapshot;
   initialTab?: OfflineTab;
   now?: number;
+  /** Check the connection again now (the "Try again" button). */
+  onRetry?: () => void;
 }
 
 /** A saved session, read-only, with the offline banner. */
-export function OfflineSessionView({ snapshot, initialTab = 'overview', now }: OfflineSessionViewProps) {
+export function OfflineSessionView({ snapshot, initialTab = 'overview', now, onRetry }: OfflineSessionViewProps) {
   const [tab, setTab] = useState<OfflineTab>(initialTab);
   const s = snapshot.session;
   const feasibility = calcFeasibility(s.dishes);
@@ -55,6 +57,7 @@ export function OfflineSessionView({ snapshot, initialTab = 'overview', now }: O
       <OfflineBanner
         savedAt={savedAt}
         now={now}
+        onRetry={onRetry}
         detail={onGrocery
           ? 'Ticking items off needs a connection, so this list is read-only until you’re back online.'
           : 'It’s read-only until you’re back online.'}
@@ -199,10 +202,12 @@ interface OfflineHomeProps {
   /** A session page with no saved copy (rather than a page that's never saved). */
   missing?: boolean;
   now?: number;
+  /** Check the connection again now (the "Try again" button). */
+  onRetry?: () => void;
 }
 
 /** Any page that isn't saved for offline use: say so, and list what is. */
-export function OfflineHome({ saved, missing = false, now }: OfflineHomeProps) {
+export function OfflineHome({ saved, missing = false, now, onRetry }: OfflineHomeProps) {
   return (
     <div className="page">
       <PageHeader title="You’re offline" back={missing ? '/sessions' : undefined} />
@@ -213,6 +218,7 @@ export function OfflineHome({ saved, missing = false, now }: OfflineHomeProps) {
             : 'This page needs a connection.'}{' '}
           {APP_NAME} will pick up where you left off once you’re back online.
         </p>
+        {onRetry && <div className="text-sm"><TryAgainButton onRetry={onRetry} /></div>}
         <div className="card">
           <div className="section-header">Saved on this device</div>
           {saved.length === 0 ? (
@@ -245,7 +251,7 @@ export function OfflineHome({ saved, missing = false, now }: OfflineHomeProps) {
  * The app with no connection at all (it started offline, from the cached
  * shell): a saved session at `/sessions/:id`, else the offline page.
  */
-export default function OfflineApp() {
+export default function OfflineApp({ onRetry }: { onRetry?: () => void }) {
   const { pathname } = useLocation();
   const [saved, setSaved] = useState<SessionSnapshot[] | null>(null);
   useEffect(() => {
@@ -256,5 +262,7 @@ export default function OfflineApp() {
   if (!saved) return null;
   const id = sessionIdFromPath(pathname);
   const snapshot = id === null ? undefined : saved.find(s => s.sessionId === id);
-  return snapshot ? <OfflineSessionView key={snapshot.key} snapshot={snapshot} /> : <OfflineHome saved={saved} />;
+  return snapshot
+    ? <OfflineSessionView key={snapshot.key} snapshot={snapshot} onRetry={onRetry} />
+    : <OfflineHome saved={saved} onRetry={onRetry} />;
 }

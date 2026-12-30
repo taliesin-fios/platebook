@@ -16,14 +16,30 @@ interface OfflineBannerProps {
   /** What can't be done until the connection is back. */
   detail?: string;
   now?: number;
+  /** Ask the server again now (else the app re-checks by itself). */
+  onRetry?: () => void;
 }
 
 /** The strip above a saved copy of a page, shown while offline. */
-export default function OfflineBanner({ savedAt, detail = 'It’s read-only until you’re back online.', now }: OfflineBannerProps) {
+export default function OfflineBanner({ savedAt, detail = 'It’s read-only until you’re back online.', now, onRetry }: OfflineBannerProps) {
   return (
-    <div role="status" className="offline-banner bg-amber/15 border-b border-amber text-olive px-4 py-2 text-xs sm:text-sm">
-      <strong className="font-semibold">Offline — showing what you last saw at {lastSawLabel(savedAt, now)}.</strong>{' '}
-      {detail}
+    <div className="offline-banner flex flex-wrap items-center gap-x-3 gap-y-1 bg-amber/15 border-b border-amber text-olive px-4 py-2 text-xs sm:text-sm">
+      <span role="status" className="flex-1 min-w-0">
+        <strong className="font-semibold">Offline — showing what you last saw at {lastSawLabel(savedAt, now)}.</strong>{' '}
+        {detail}
+      </span>
+      {onRetry && <TryAgainButton onRetry={onRetry} />}
     </div>
+  );
+}
+
+/** Checks the connection again now. */
+export function TryAgainButton({ onRetry }: { onRetry: () => void }) {
+  return (
+    <button type="button" onClick={onRetry}
+      className="shrink-0 rounded-lg border border-amber bg-white/60 px-3 py-1 font-semibold text-olive hover:bg-white"
+      style={{ minHeight: 'auto' }}>
+      Try again
+    </button>
   );
 }

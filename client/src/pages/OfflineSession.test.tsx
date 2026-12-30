@@ -107,6 +107,25 @@ describe('other pages, offline', () => {
   });
 });
 
+describe('trying the connection again', () => {
+  it('offers "Try again" on a saved session and the offline page when the app can re-check', () => {
+    const retry = () => {};
+    const session = renderToStaticMarkup(<MemoryRouter><OfflineSessionView snapshot={snapshot()} now={SAME_DAY} onRetry={retry} /></MemoryRouter>);
+    expect(session).toContain('>Try again</button>');
+    const home = renderToStaticMarkup(<MemoryRouter><OfflineHome saved={[]} onRetry={retry} /></MemoryRouter>);
+    expect(home).toContain('>Try again</button>');
+    // The status line is the banner's text alone, not the button.
+    const banner = renderToStaticMarkup(<OfflineBanner savedAt={SAVED} now={SAME_DAY} onRetry={retry} />);
+    expect(banner.indexOf('role="status"')).toBeLessThan(banner.indexOf('Offline — showing'));
+    expect(banner.indexOf('</span>')).toBeLessThan(banner.indexOf('Try again'));
+  });
+
+  it('has no button without one', () => {
+    expect(render(snapshot())).not.toContain('Try again');
+    expect(renderToStaticMarkup(<MemoryRouter><OfflineHome saved={[]} /></MemoryRouter>)).not.toContain('Try again');
+  });
+});
+
 describe('update banner', () => {
   it('offers a reload when a new version is ready', () => {
     const html = renderToStaticMarkup(<UpdateBannerView onReload={() => {}} />);

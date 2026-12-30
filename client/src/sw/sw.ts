@@ -12,7 +12,7 @@
  * load from the network first anyway, so a deploy reaches every online
  * visit straight away; the cache is for when there's no connection.
  */
-import { CACHE_PREFIX, SHELL_URL, routeFor, shouldFallBackToShell } from './routing';
+import { CACHE_PREFIX, SHELL_URL, networkFirst, precacheMode, routeFor } from './routing';
 
 declare const self: ServiceWorkerGlobalScope;
 /** Replaced at build time: every file of this build, as root-relative URLs. */
@@ -25,9 +25,10 @@ const CACHE = `${CACHE_PREFIX}${__MENUSTEAD_SW_VERSION__}`;
 const precached = new Set(PRECACHE);
 
 self.addEventListener('install', event => {
-  // cache: 'reload' skips the HTTP cache, so the shell is this build's.
+  // index.html, the manifest and icons skip the HTTP cache ('reload'), so the
+  // shell is this build's; hashed assets may come from it.
   event.waitUntil(
-    caches.open(CACHE).then(cache => cache.addAll(PRECACHE.map(url => new Request(url, { cache: 'reload' })))),
+    caches.open(CACHE).then(cache => cache.addAll(PRECACHE.map(url => new Request(url, { cache: precacheMode(url) })))),
   );
 });
 
@@ -55,14 +56,8 @@ async function fromCache(request: Request | string): Promise<Response | undefine
   return cache.match(request, { ignoreVary: true });
 }
 
-async function navigate(request: Request): Promise<Response> {
-  try {
-    const res = await fetch(request);
-    if (shouldFallBackToShell(res.status)) return (await fromCache(SHELL_URL)) ?? res;
-    return res;
-  } catch {
-    return (await fromCache(SHELL_URL)) ?? Response.error();
-  }
+function navigate(request: Request): Promise<Response> {
+  return networkFirst(() => fetch(request), () => fromCache(SHELL_URL));
 }
 
 async function asset(request: Request): Promise<Response> {

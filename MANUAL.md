@@ -556,7 +556,7 @@ Client kitchens and basements often have no signal. The app keeps working for wh
 1. **Install it (optional).** On a phone, open the app in the browser and choose **Add to Home Screen** (Safari: the Share button; Chrome: the menu or the install prompt). It opens full screen with its own icon, like any app. On a computer, Chrome and Edge show an install button in the address bar.
 2. **Open the session before you lose signal.** Open the session's page, and its **Grocery** tab, while you're online (at home, or in the car). The app keeps a copy of the last **3 sessions** you opened on that device: their details (client name, date and time, the menu, your chef notes and the prep timeline) and the grocery list as it was when you last saw it.
 3. **With no signal,** open the app (or the session) as usual. The session page and its grocery list show what you last saw, with a banner: **Offline — showing what you last saw at 3:42 PM**. They're **read-only** until you're back online: ticking grocery items off, editing, emailing and PDFs need a connection, so tick items off on paper or later. Other pages say **You're offline** and list the sessions saved on the device.
-4. **Back online,** the page reloads the live session by itself, and you can carry on.
+4. **Back online,** the page reloads the live session by itself, and you can carry on. If your phone shows a signal but the app still says it's offline (shop Wi-Fi that wants a sign-in, or the app's server restarting for an update), it tries again by itself after 15 seconds, then less often, or tap **Try again**.
 
 Copies expire after **14 days**, and on the shared demo account at its next reset. When a new version of the app is out, a strip says **A new version is ready**: save anything you're typing, then tap **Reload**. Until then the app keeps working as before.
 
@@ -893,10 +893,10 @@ Each download counts toward the export limit (10 CSV downloads every 15 minutes)
 The app keeps a few things in your browser on the device you use, never on someone else's:
 
 - **The app itself** (its code, styles and icons) so it opens with no signal. There's no data in it.
-- **Offline copies of the last 3 sessions you opened** (see [Working Offline in the Kitchen](#working-offline-in-the-kitchen)): what the session page shows (client name, date, time, the menu, your chef notes, the timeline) and the grocery list. Not the client's email, address or allergies, your costs or margins, invoices or payment links. They're stored in the browser's IndexedDB on that device only and are never sent anywhere.
+- **Offline copies of the last 3 sessions you opened** (see [Working Offline in the Kitchen](#working-offline-in-the-kitchen)): what the session page shows (client name, date, time, the menu, the timeline, and your chef notes exactly as you wrote them, so anything you put there, such as an address, a door or gate code or a client's allergies, is kept too) and the grocery list. Not the client's email, the client's profile (its address, allergies and notes), your costs or margins, invoices or payment links. They're stored in the browser's IndexedDB on that device only and are never sent anywhere.
 - **Small settings** such as having seen the tour, and what you typed in the free cake calculator.
 
-Offline copies are deleted when you **sign out**, when another account signs in on the device, when the server signs you out, when you **delete your account**, and after 14 days. Clearing the browser's site data deletes them too. On a shared computer, sign out when you're done.
+Offline copies are deleted when you **sign out**, when another account signs in on the device, when the server signs you out, when you **delete your account**, and after 14 days. Signing out, being signed out by the server and deleting your account also remove the offline app itself (it's set up again the next time you sign in). Clearing the browser's site data deletes them too. On a shared computer, sign out when you're done.
 
 ### Moving to a New Computer
 1. Make a `pg_dump` backup (above)

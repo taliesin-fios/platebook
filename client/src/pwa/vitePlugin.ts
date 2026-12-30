@@ -12,8 +12,10 @@ import { ICONS, MANIFEST_PATH, buildManifest } from './manifest';
 
 const SW_ENTRY = '/src/sw/sw.ts';
 const SW_FILE = 'sw.js';
+/** Home-screen icon on iPhone and iPad (`<link rel="apple-touch-icon">` in index.html). */
+export const APPLE_TOUCH_ICON = '/icons/apple-touch-icon.png';
 /** Public files cached with the build (og-image.png is only for link previews). */
-const PUBLIC_FILES = ICONS.map(i => i.src);
+const PUBLIC_FILES = [...ICONS.map(i => i.src), APPLE_TOUCH_ICON];
 
 /** FNV-1a: a short, stable hash of the build's file list (names are content-hashed already). */
 export function buildVersion(parts: readonly string[]): string {
