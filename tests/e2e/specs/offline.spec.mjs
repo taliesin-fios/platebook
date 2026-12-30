@@ -61,6 +61,15 @@ test('a session and its grocery list open offline once viewed, read-only; sign-o
   // No signal: the page still opens, from the cached app and the saved copy.
   await context.setOffline(true);
   await page.reload();
+  // TEMP diagnostics
+  await page.waitForTimeout(2000);
+  console.log('[offline-diag]', JSON.stringify(await page.evaluate(async () => {
+    let me;
+    try { me = (await fetch('/api/auth/me')).status; } catch (e) { me = `threw ${e}`; }
+    let nav;
+    try { nav = (await fetch('/clients', { mode: 'same-origin' })).status; } catch (e) { nav = `threw ${e}`; }
+    return { url: location.href, onLine: navigator.onLine, controlled: !!navigator.serviceWorker.controller, me, nav, text: document.body.innerText.slice(0, 400) };
+  })), context.serviceWorkers().length);
   await expect(page.getByText(/Offline — showing what you last saw at \d{1,2}:\d{2} [AP]M/)).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Okafor Household' })).toBeVisible();
   await expect(page.getByText('Side door, the code is on the fridge note')).toBeVisible();
