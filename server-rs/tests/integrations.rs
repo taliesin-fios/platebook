@@ -1550,6 +1550,12 @@ async fn security_headers_and_spa_serving(pool: PgPool) {
     )
     .unwrap();
     std::fs::write(dist.join("assets/app.js"), "console.log(1)").unwrap();
+    std::fs::write(dist.join("manifest.webmanifest"), r#"{"name":"Chef"}"#).unwrap();
+    std::fs::write(
+        dist.join("sw.js"),
+        "self.addEventListener('fetch', () => {})",
+    )
+    .unwrap();
     let (app, _) = app_with(
         pool.clone(),
         Config {
@@ -1572,8 +1578,45 @@ async fn security_headers_and_spa_serving(pool: PgPool) {
         page.text.contains("<title>Chef</title>"),
         "client routes get index.html"
     );
+    assert_eq!(
+        page.headers["cache-control"], "no-cache",
+        "index.html revalidates"
+    );
     let asset = get("/assets/app.js").send(&app).await;
     assert_eq!(asset.text, "console.log(1)");
+    assert_eq!(
+        asset.headers["cache-control"], "public, max-age=31536000, immutable",
+        "hashed build assets are cached for good"
+    );
+    // A missing build asset (an old chunk after a deploy) is a 404, not
+    // index.html served as JavaScript.
+    let gone = get("/assets/old-chunk.js").send(&app).await;
+    assert_eq!(gone.status, StatusCode::NOT_FOUND);
+    assert!(!gone.text.contains("<title>Chef</title>"));
+    // The installable app: the manifest with its own type, and the service
+    // worker revalidated on every update check.
+    let manifest = get("/manifest.webmanifest").send(&app).await;
+    assert_eq!(manifest.status, StatusCode::OK);
+    assert_eq!(
+        manifest.headers["content-type"],
+        "application/manifest+json"
+    );
+    assert_eq!(manifest.headers["cache-control"], "no-cache");
+    let sw = get("/sw.js").send(&app).await;
+    assert_eq!(sw.status, StatusCode::OK);
+    assert!(
+        sw.headers["content-type"]
+            .to_str()
+            .unwrap()
+            .starts_with("text/javascript")
+    );
+    assert_eq!(sw.headers["cache-control"], "no-cache");
+    let csp = sw.headers["content-security-policy"].to_str().unwrap();
+    assert!(csp.contains("worker-src 'self'"), "{csp}");
+    assert!(
+        csp.contains("default-src 'self'"),
+        "manifest-src falls back to it"
+    );
     let (_, cookie) = common::make_account(&pool, "SPA Kitchen").await;
     let unknown = get("/api/nope").cookie(cookie).send(&app).await;
     assert_eq!(

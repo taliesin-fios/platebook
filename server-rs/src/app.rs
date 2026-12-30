@@ -155,13 +155,70 @@ async fn fallback(State(state): State<AppState>, req: Request) -> Response {
                     .into_response();
             }
             // ServeDir cannot fail (its error type is `Infallible`): a missing
-            // file is a 404 response, not an `Err`.
-            let Ok(res) = ServeDir::new(dist)
-                .fallback(ServeFile::new(index))
-                .oneshot(req)
-                .await;
-            res.into_response()
+            // file is a 404 response, not an `Err`. A missing build asset
+            // stays a 404 (not index.html): after a deploy, a page or the
+            // service worker asking for an old chunk must not get HTML.
+            let assets = is_build_asset(path);
+            let mut res = if assets {
+                let Ok(res) = ServeDir::new(dist).oneshot(req).await;
+                res.into_response()
+            } else {
+                let Ok(res) = ServeDir::new(dist)
+                    .fallback(ServeFile::new(index))
+                    .oneshot(req)
+                    .await;
+                res.into_response()
+            };
+            let cache = static_cache_control(assets, res.status());
+            res.headers_mut()
+                .entry(header::CACHE_CONTROL)
+                .or_insert(HeaderValue::from_static(cache));
+            res
         }
         None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+/// Vite's build output: content-hashed file names under `/assets/`.
+fn is_build_asset(path: &str) -> bool {
+    path.starts_with("/assets/")
+}
+
+/// Hashed build assets never change, so browsers may keep them for a year.
+/// Everything else (index.html for every client route, `sw.js`, the web app
+/// manifest, icons) is revalidated on each use, so a deploy reaches browsers
+/// and the service worker straight away.
+fn static_cache_control(build_asset: bool, status: StatusCode) -> &'static str {
+    // A 304 refreshes the stored headers, so it must say the same.
+    if build_asset && matches!(status, StatusCode::OK | StatusCode::NOT_MODIFIED) {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hashed_assets_are_immutable_and_the_rest_revalidates() {
+        assert!(is_build_asset("/assets/index-abc123.js"));
+        assert!(!is_build_asset("/sw.js"));
+        assert!(!is_build_asset("/manifest.webmanifest"));
+        assert!(!is_build_asset("/sessions/4"));
+        assert_eq!(
+            static_cache_control(true, StatusCode::OK),
+            "public, max-age=31536000, immutable"
+        );
+        assert_eq!(
+            static_cache_control(true, StatusCode::NOT_MODIFIED),
+            "public, max-age=31536000, immutable"
+        );
+        assert_eq!(
+            static_cache_control(true, StatusCode::NOT_FOUND),
+            "no-cache"
+        );
+        assert_eq!(static_cache_control(false, StatusCode::OK), "no-cache");
     }
 }

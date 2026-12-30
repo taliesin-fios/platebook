@@ -3,7 +3,7 @@
 
 import { useEffect, useRef, useState, useCallback, type ChangeEvent, type ReactNode } from 'react';
 import { apiCall, errorMessage } from '../hooks/useApi';
-import { useAppSettings } from '../App';
+import { signOut, useAppSettings } from '../App';
 import {
   APP_NAME, SERVICE_TYPES, bookingUrl, dollarsToCents, centsToDollars, TIMEZONE_OPTIONS, browserTimeZone,
 } from '../constants';
@@ -454,7 +454,7 @@ export default function Onboarding() {
         </div>
         {step === 0 && (
           <p className="text-center text-xs text-gray-400 mt-4">
-            Not you? <button type="button" className="underline" onClick={() => { fetch('/api/auth/logout', { method: 'POST' }).finally(() => { window.location.href = '/login'; }); }}>Sign out</button>
+            Not you? <button type="button" className="underline" onClick={() => { void signOut(); }}>Sign out</button>
           </p>
         )}
       </div>

@@ -22,6 +22,10 @@ export default defineConfig({
     // the setting that caught the date bugs fixed in #97.
     timezoneId: 'America/Los_Angeles',
     locale: 'en-US',
+    // The app's service worker (offline support) would take page requests out
+    // of reach of page.route, which the fixtures use to give each test its
+    // own client address. Only offline.spec.mjs turns it on.
+    serviceWorkers: 'block',
     trace: 'off',
     screenshot: 'only-on-failure',
   },

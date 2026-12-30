@@ -53,6 +53,17 @@ export function fmtUtcTimestamp(ts: string | null | undefined, fmt: string, fall
 }
 
 /**
+ * A `YYYY-MM-DD HH:MM:SS` UTC timestamp as milliseconds since the epoch, or
+ * null when it's missing or unreadable.
+ */
+export function parseUtcTimestamp(ts: string | null | undefined): number | null {
+  if (!ts) return null;
+  const iso = String(ts).replace(' ', 'T') + (String(ts).endsWith('Z') ? '' : 'Z');
+  const ms = new Date(iso).getTime();
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/**
  * "in about 5 hours" / "in under an hour" until a `YYYY-MM-DD HH:MM:SS` UTC
  * timestamp; `fallback` when it's missing, unreadable or already past.
  */

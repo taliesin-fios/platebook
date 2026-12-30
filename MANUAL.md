@@ -25,6 +25,7 @@
    - [Planning a New Session](#planning-a-new-session)
    - [Importing a Recipe with AI](#importing-a-recipe-with-ai)
    - [Managing the Grocery List](#managing-the-grocery-list)
+   - [Working Offline in the Kitchen](#working-offline-in-the-kitchen)
    - [Generating Client PDFs](#generating-client-pdfs)
    - [Booking Inquiries](#booking-inquiries)
    - [Tracking Profitability](#tracking-profitability)
@@ -41,6 +42,7 @@
    - [Modifying Session Templates](#modifying-session-templates)
    - [Database Customization](#database-customization)
 10. [Data Management & Backup](#10-data-management--backup)
+    - [What's Kept on Your Device](#whats-kept-on-your-device)
 11. [Keyboard Shortcuts & Tips](#11-keyboard-shortcuts--tips)
 12. [Troubleshooting](#12-troubleshooting)
 
@@ -543,7 +545,20 @@ Each reminder goes out once. If you change a session's date or time after its re
 6. If you change the dishes in a session, tap **Regenerate** to rebuild the list
 7. Tap **Download Grocery PDF** to get a printable checklist with checkboxes
 
-**iPhone tip:** Open the grocery list before leaving for the store. The checked state persists as long as the servers are running.
+**iPhone tip:** Open the grocery list before leaving for the store. The checked state persists as long as the servers are running. With no signal at the store, the list you last opened still shows (read-only): see [Working Offline in the Kitchen](#working-offline-in-the-kitchen).
+
+---
+
+### Working Offline in the Kitchen
+
+Client kitchens and basements often have no signal. The app keeps working for what you need there:
+
+1. **Install it (optional).** On a phone, open the app in the browser and choose **Add to Home Screen** (Safari: the Share button; Chrome: the menu or the install prompt). It opens full screen with its own icon, like any app. On a computer, Chrome and Edge show an install button in the address bar.
+2. **Open the session before you lose signal.** Open the session's page, and its **Grocery** tab, while you're online (at home, or in the car). The app keeps a copy of the last **3 sessions** you opened on that device: their details (client name, date and time, the menu, your chef notes and the prep timeline) and the grocery list as it was when you last saw it.
+3. **With no signal,** open the app (or the session) as usual. The session page and its grocery list show what you last saw, with a banner: **Offline — showing what you last saw at 3:42 PM**. They're **read-only** until you're back online: ticking grocery items off, editing, emailing and PDFs need a connection, so tick items off on paper or later. Other pages say **You're offline** and list the sessions saved on the device.
+4. **Back online,** the page reloads the live session by itself, and you can carry on.
+
+Copies expire after **14 days**, and on the shared demo account at its next reset. When a new version of the app is out, a strip says **A new version is ready**: save anything you're typing, then tap **Reload**. Until then the app keeps working as before.
 
 ---
 
@@ -872,6 +887,16 @@ To restore the whole server from a backup:
 - **QuickBooks bank upload**: income and expenses as one list in the three-column format QuickBooks Online takes for bank uploads (Date, Description, Amount). Payments are positive, at what the client paid including sales tax; costs are negative. In QuickBooks Online go to **Bank transactions → Link account → Upload from file**, choose an account, match the columns and pick the day/month/year date format the file uses. Upload it to an account QuickBooks doesn't already get from your bank, or the same payments will show twice. QuickBooks takes up to 1,000 lines and 350 KB per upload: pick fewer months if you have more. Mileage isn't in it, since it isn't money in or out of a bank account; give your accountant the mileage log.
 
 Each download counts toward the export limit (10 CSV downloads every 15 minutes).
+
+### What's Kept on Your Device
+
+The app keeps a few things in your browser on the device you use, never on someone else's:
+
+- **The app itself** (its code, styles and icons) so it opens with no signal. There's no data in it.
+- **Offline copies of the last 3 sessions you opened** (see [Working Offline in the Kitchen](#working-offline-in-the-kitchen)): what the session page shows (client name, date, time, the menu, your chef notes, the timeline) and the grocery list. Not the client's email, address or allergies, your costs or margins, invoices or payment links. They're stored in the browser's IndexedDB on that device only and are never sent anywhere.
+- **Small settings** such as having seen the tour, and what you typed in the free cake calculator.
+
+Offline copies are deleted when you **sign out**, when another account signs in on the device, when the server signs you out, when you **delete your account**, and after 14 days. Clearing the browser's site data deletes them too. On a shared computer, sign out when you're done.
 
 ### Moving to a New Computer
 1. Make a `pg_dump` backup (above)

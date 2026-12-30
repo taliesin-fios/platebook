@@ -6,9 +6,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build": "tsc && tsc -p tsconfig.sw.json && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc",
+    "typecheck": "tsc && tsc -p tsconfig.sw.json",
     "lint": "eslint src && node ../scripts/icon-button-labels.mjs",
     "lint:fix": "eslint src --fix",
     "test": "vitest run",
