@@ -116,19 +116,19 @@ export default function Welcome() {
           </div>
           <figure className="bg-white rounded-2xl shadow-card p-5">
             <div aria-hidden="true">
-              <div className="flex justify-between items-center py-2.5 border-b border-gray-100 text-sm">
+              <div className="flex justify-between items-center gap-3 py-2.5 border-b border-gray-100 text-sm">
                 <span className="font-semibold text-green-dark">Thursday · A sample family</span>
                 <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-sage text-green-dark">Confirmed</span>
               </div>
               {SAMPLE_DISHES.map(([dish, time]) => (
-                <div key={dish} className="flex justify-between py-2.5 border-b border-gray-100 text-sm">
+                <div key={dish} className="flex justify-between gap-3 py-2.5 border-b border-gray-100 text-sm">
                   <span>{dish}</span><span className="text-gray-500">{time}</span>
                 </div>
               ))}
-              <div className="flex justify-between py-2.5 border-b border-gray-100 text-sm">
+              <div className="flex justify-between gap-3 py-2.5 border-b border-gray-100 text-sm">
                 <span>Allergies on file</span><span className="text-gray-500">Tree nuts</span>
               </div>
-              <div className="flex justify-between py-2.5 text-sm">
+              <div className="flex justify-between gap-3 py-2.5 text-sm">
                 <span>Grocery list</span><span className="font-semibold text-green-dark">1 list, sorted by aisle</span>
               </div>
             </div>
