@@ -223,6 +223,17 @@ describe('lists only show the account\'s own rows', () => {
     const csv = await b.get(`/api/costs/pnl/export-csv?year=${paidYear}`);
     assert.equal(csv.status, 200);
     assert.ok(!csv.text.includes('"200"'), "B's CSV shows A's revenue");
+
+    // The accountant export: A's income file lists the payment, B's has only its header.
+    const mineIncome = await a.get(`/api/costs/accountant/income?year=${paidYear}`);
+    assert.equal(mineIncome.status, 200);
+    assert.ok(mineIncome.text.trim().split('\r\n').length > 1, 'A should see its payment');
+    for (const file of ['income', 'expenses', 'mileage', 'quickbooks']) {
+      const year = file === 'expenses' ? 2025 : paidYear;
+      const theirs = await b.get(`/api/costs/accountant/${file}?year=${year}`);
+      assert.equal(theirs.status, 200, file);
+      assert.equal(theirs.text.trim().split('\r\n').length, 1, `B's ${file} export shows A's rows: ${theirs.text}`);
+    }
   });
 
   test('home kitchen limits and meal counts are per account', async () => {

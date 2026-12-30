@@ -3,19 +3,30 @@
 
 /**
  * Server-rendered PDFs (meal plan, grocery list, planner, invoice): the API
- * renders them with Typst (GET …/pdf, see server-rs/src/pdf).
+ * renders them with Typst (GET …/pdf, see server-rs/src/pdf). Also server
+ * CSV exports, downloaded the same way.
  */
 
-/** Fetches a server PDF; throws with the API's error message on failure. */
-export async function fetchServerPdf(url: string): Promise<Blob> {
+/**
+ * Fetches a file the server makes (a PDF, a CSV export); throws with the
+ * API's error message (e.g. the export limit's) on failure, or when the
+ * answer isn't `type`.
+ */
+export async function fetchServerFile(url: string, type: string, what: string): Promise<Blob> {
   const res = await fetch(url);
   if (!res.ok) {
     const body: { error?: string } = await res.json().catch(() => ({}));
-    throw new Error(body.error || `PDF request failed (${res.status})`);
+    throw new Error(body.error || `${what} request failed (${res.status})`);
   }
   const blob = await res.blob();
-  if (blob.type !== 'application/pdf') throw new Error('The server did not return a PDF');
+  // A Blob's type keeps parameters such as "; charset=utf-8".
+  if (blob.type.split(';')[0].trim() !== type) throw new Error(`The server did not return a ${what}`);
   return blob;
+}
+
+/** Fetches a server PDF; throws with the API's error message on failure. */
+export async function fetchServerPdf(url: string): Promise<Blob> {
+  return fetchServerFile(url, 'application/pdf', 'PDF');
 }
 
 /** Saves a blob as a file download. */
@@ -29,6 +40,11 @@ export function saveBlob(blob: Blob, filename: string) {
   link.remove();
   // Let the browser start the download before the URL goes away.
   setTimeout(() => URL.revokeObjectURL(href), 10_000);
+}
+
+/** Downloads the server CSV at `url` as `filename`. */
+export async function downloadServerCsv(url: string, filename: string) {
+  saveBlob(await fetchServerFile(url, 'text/csv', 'CSV'), filename);
 }
 
 /** Downloads the server PDF at `url` as `filename`. */

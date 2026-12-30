@@ -8,6 +8,7 @@ import { format } from 'date-fns';
 import { localTodayStr, parseLocalDate } from '../utils/dateUtils';
 import PageHeader from '../components/PageHeader';
 import ProfitLoss from '../components/ProfitLoss';
+import AccountantExport from '../components/AccountantExport';
 import { SkeletonStatGrid } from '../components/Skeleton';
 import { marginColor } from '../constants';
 import { parseNum, type NumInput } from '../utils/numbers';
@@ -357,6 +358,7 @@ export default function Costs() {
         )}
 
         <ProfitLoss />
+        <AccountantExport />
       </div>
     </div>
   );

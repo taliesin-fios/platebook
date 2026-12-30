@@ -2,7 +2,7 @@
 // Copyright (c) 2026 taliesin-fios. Platebook: https://github.com/taliesin-fios/platebook
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { downloadServerPdf, fetchServerPdf, pdfFilename } from './serverPdf';
+import { downloadServerCsv, downloadServerPdf, fetchServerFile, fetchServerPdf, pdfFilename } from './serverPdf';
 
 const pdfBytes = new TextEncoder().encode('%PDF-1.7 test');
 
@@ -39,7 +39,38 @@ describe('fetchServerPdf', () => {
   });
 });
 
+describe('fetchServerFile', () => {
+  it('accepts a CSV whose type has a charset', async () => {
+    stubFetch(new Response('"a"\r\n', { headers: { 'Content-Type': 'text/csv; charset=utf-8' } }));
+    const blob = await fetchServerFile('/api/costs/accountant/income?year=2025', 'text/csv', 'CSV');
+    expect(await blob.text()).toBe('"a"\r\n');
+  });
+
+  it("throws the export limit's message", async () => {
+    stubFetch(new Response(JSON.stringify({ error: 'Too many export requests — please wait 15 minutes.' }), { status: 429 }));
+    await expect(fetchServerFile('/api/costs/accountant/income', 'text/csv', 'CSV'))
+      .rejects.toThrow('Too many export requests');
+  });
+
+  it('throws when the answer is not a CSV', async () => {
+    stubFetch(new Response('<!doctype html>', { headers: { 'Content-Type': 'text/html' } }));
+    await expect(fetchServerFile('/api/costs/accountant/income', 'text/csv', 'CSV'))
+      .rejects.toThrow('did not return a CSV');
+  });
+});
+
 describe('downloads and email attachments', () => {
+  it('downloadServerCsv saves the CSV under the given name', async () => {
+    stubFetch(new Response('"Date"\r\n', { headers: { 'Content-Type': 'text/csv; charset=utf-8' } }));
+    const link = { href: '', download: '', click: vi.fn(), remove: vi.fn() };
+    vi.stubGlobal('document', { createElement: () => link, body: { appendChild: vi.fn() } });
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:csv');
+    await downloadServerCsv('/api/costs/accountant/income?year=2025', 'income-2025.csv');
+    expect(link.click).toHaveBeenCalledOnce();
+    expect(link.download).toBe('income-2025.csv');
+    vi.restoreAllMocks();
+  });
+
   it('downloadServerPdf saves the PDF under the given name', async () => {
     stubFetch(new Response(pdfBytes, { headers: { 'Content-Type': 'application/pdf' } }));
     // No DOM in these tests: a stand-in link and object URLs.
