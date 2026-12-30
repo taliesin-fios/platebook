@@ -2447,6 +2447,41 @@ async fn changing_an_invoice_closes_the_clients_open_checkout(pool: PgPool) {
     .await;
     assert_eq!(expired().last(), Some(&third));
 
+    // A partial update (no line_items) follows the same rule: a new due date
+    // keeps the checkout, a new tax rate reprices and closes it, and so does
+    // marking the invoice paid with just its status.
+    let partial = create(90).await;
+    let fifth = open_checkout(partial).await;
+    let dated = c
+        .put(
+            &format!("/api/invoices/{partial}"),
+            json!({ "due_date": "2026-12-31" }),
+        )
+        .await;
+    assert_eq!(dated.status, StatusCode::OK, "{}", dated.body);
+    assert_eq!(dated.body["total"], 90.0);
+    assert_eq!(stored(partial).await.as_deref(), Some(fifth.as_str()));
+    let taxed = c
+        .put(
+            &format!("/api/invoices/{partial}"),
+            json!({ "tax_rate": 10 }),
+        )
+        .await;
+    assert_eq!(taxed.status, StatusCode::OK, "{}", taxed.body);
+    assert_eq!(taxed.body["total"], 99.0);
+    assert_eq!(expired().last(), Some(&fifth));
+    assert_eq!(stored(partial).await, None);
+    let sixth = open_checkout(partial).await;
+    let settled = c
+        .put(
+            &format!("/api/invoices/{partial}"),
+            json!({ "status": "paid" }),
+        )
+        .await;
+    assert_eq!(settled.status, StatusCode::OK, "{}", settled.body);
+    assert_eq!(settled.body["total"], 99.0);
+    assert_eq!(expired().last(), Some(&sixth));
+
     // Deleted: closed before it goes.
     let gone = create(60).await;
     let fourth = open_checkout(gone).await;

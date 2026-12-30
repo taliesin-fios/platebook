@@ -40,9 +40,14 @@ test('an invoice made from a session is due, then overdue, by the chef\'s date',
   await expect(page.getByText('Okoro Household').first()).toBeVisible();
   await expect(page.getByText('Overdue', { exact: true })).toHaveCount(0);
 
-  // Due yesterday: overdue.
+  // Due yesterday: overdue. Sending just the date changes only the date.
+  const before = (await chef.api('GET', `/api/invoices/${id}`)).body;
   const put = await chef.api('PUT', `/api/invoices/${id}`, { due_date: YESTERDAY_LA });
   expect(put.status, JSON.stringify(put.body)).toBe(200);
+  expect(put.body.due_date).toBe(YESTERDAY_LA);
+  expect(put.body.client_name).toBe('Okoro Household');
+  expect(put.body.total).toBe(before.total);
+  expect(put.body.line_items).toEqual(before.line_items);
   await page.reload();
   await expect(page.getByText('Overdue', { exact: true }).first()).toBeVisible();
   expect(errors).toEqual([]);

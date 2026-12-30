@@ -8,7 +8,8 @@
 //! POST   /api/invoices                          — blank invoice
 //! POST   /api/invoices/from-session/:session_id
 //! POST   /api/invoices/from-client/:client_id
-//! PUT    /api/invoices/:id                      — full update (paid/void are terminal)
+//! PUT    /api/invoices/:id                      — with line_items: the whole invoice; without: only
+//!                                                 the fields sent (paid/void are terminal)
 //! POST   /api/invoices/:id/email                — email the PDF; draft → sent
 //! DELETE /api/invoices/:id                      — paid: refused; void: soft delete
 //! GET    /api/invoices/:id/pdf                  — the invoice as a PDF
@@ -267,7 +268,12 @@ fn body_totals(body: &JsonBody, line_items: &[Value]) -> Totals {
         );
     }
     let amounts: Vec<Decimal> = line_items.iter().map(line_amount).collect();
-    let subtotal = money::add_money(&amounts);
+    lines_totals(&amounts, tax_rate)
+}
+
+/// Totals from line amounts and a tax rate.
+fn lines_totals(amounts: &[Decimal], tax_rate: Decimal) -> Totals {
+    let subtotal = money::add_money(amounts);
     let tax_amount = money::pct_of_money(subtotal, tax_rate);
     Totals {
         total: money::add_money(&[subtotal, tax_amount]),
@@ -275,6 +281,45 @@ fn body_totals(body: &JsonBody, line_items: &[Value]) -> Totals {
         tax_amount,
     }
 }
+
+/// Totals from the invoice's saved line items when it has any, else from the
+/// legacy fields, the way [`body_totals`] works them out for a body.
+async fn saved_totals(
+    conn: &mut PgConnection,
+    invoice_id: i64,
+    service_fee: Decimal,
+    grocery_total: Decimal,
+    tax_rate: Decimal,
+) -> Result<Totals, AppError> {
+    let amounts: Vec<Decimal> = sqlx::query_scalar(
+        "SELECT COALESCE(amount, 0) FROM invoice_line_items WHERE invoice_id = $1",
+    )
+    .bind(invoice_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(if amounts.is_empty() {
+        compute_totals(service_fee, grocery_total, tax_rate)
+    } else {
+        lines_totals(&amounts, tax_rate)
+    })
+}
+
+/// Text columns a partial update sets from a body key of the same name.
+const TEXT_FIELDS: &[&str] = &[
+    "client_name",
+    "client_email",
+    "client_address",
+    "client_phone",
+    "business_name",
+    "chef_name",
+    "chef_email",
+    "chef_phone",
+    "message",
+    "internal_notes",
+    "session_date_label",
+    "session_start_time",
+    "session_end_time",
+];
 
 fn line_items(body: &JsonBody) -> Vec<Value> {
     match body.get("line_items") {
@@ -849,6 +894,9 @@ struct LockedInvoice {
     paid_at: Option<DateTime<Utc>>,
     total: Option<Decimal>,
     stripe_session_id: Option<String>,
+    service_fee: Option<Decimal>,
+    grocery_total: Option<Decimal>,
+    tax_rate: Option<Decimal>,
 }
 
 async fn update(
@@ -863,8 +911,12 @@ async fn update(
         paid_at: existing_paid,
         total: existing_total,
         stripe_session_id: open_checkout,
+        service_fee: existing_fee,
+        grocery_total: existing_grocery,
+        tax_rate: existing_tax_rate,
     } = sqlx::query_as(
-        "SELECT status, paid_at, total, stripe_session_id FROM invoices WHERE id = $1 FOR UPDATE",
+        "SELECT status, paid_at, total, stripe_session_id, service_fee, grocery_total, tax_rate
+           FROM invoices WHERE id = $1 FOR UPDATE",
     )
     .bind(id)
     .fetch_one(&mut *t.tx)
@@ -934,6 +986,105 @@ async fn update(
         Some("paid") => Some(Utc::now()),
         Some(_) => None,
     };
+    // Without `line_items` the body is a partial update (a status change, a
+    // new due date): only the fields it carries change and the line items
+    // stay. The invoice builder always sends the whole invoice, line items
+    // included, and that replaces it as below.
+    if !body.has("line_items") {
+        let money_field = |k: &str, old: Option<Decimal>| {
+            if body.has(k) {
+                money_val(body.get(k))
+            } else {
+                old.unwrap_or_default()
+            }
+        };
+        let totals = if ["service_fee", "grocery_total", "tax_rate"]
+            .iter()
+            .any(|k| body.has(k))
+        {
+            Some(
+                saved_totals(
+                    &mut t.tx,
+                    id,
+                    money_field("service_fee", existing_fee),
+                    money_field("grocery_total", existing_grocery),
+                    money_field("tax_rate", existing_tax_rate),
+                )
+                .await?,
+            )
+        } else {
+            None
+        };
+        // Same rule as a full update: a new total or settling here closes an
+        // open checkout. (Paid and void invoices returned above.)
+        let repriced = totals.as_ref().is_some_and(|tot| {
+            existing_total.map(money::to_cents).unwrap_or(0) != money::to_cents(tot.total)
+        });
+        let settled =
+            matches!(status.as_deref(), Some("paid" | "void")) && status != existing_status;
+        let close_checkout = repriced || settled;
+
+        let mut qb: QueryBuilder<Postgres> =
+            QueryBuilder::new("UPDATE invoices SET updated_at = now()");
+        if let Some(s) = status {
+            qb.push(", status = ").push_bind(s);
+            qb.push(", paid_at = ").push_bind(paid_at);
+        }
+        for f in ["issue_date", "due_date"] {
+            if body.has(f) {
+                qb.push(format!(", {f} = ")).push_bind(body_date(&body, f)?);
+            }
+        }
+        for &f in TEXT_FIELDS {
+            if body.has(f) {
+                qb.push(format!(", {f} = "))
+                    .push_bind(body.text_or_empty(f));
+            }
+        }
+        if body.has("recipes_summary") {
+            let summary = match body.get("recipes_summary") {
+                Some(Value::Array(a)) => Value::Array(a.clone()),
+                _ => json!([]),
+            };
+            qb.push(", recipes_summary = ").push_bind(summary);
+        }
+        for f in ["total_hours", "grocery_total", "service_fee", "tax_rate"] {
+            if body.has(f) {
+                qb.push(format!(", {f} = "))
+                    .push_bind(num_or_zero(&body, f));
+            }
+        }
+        if body.has("container_count") {
+            qb.push(", container_count = ")
+                .push_bind(body.opt_i64("container_count").unwrap_or(0) as i32);
+        }
+        if body.has("store_trip") {
+            qb.push(", store_trip = ")
+                .push_bind(body.truthy("store_trip"));
+        }
+        if let Some(tot) = totals {
+            qb.push(", subtotal = ").push_bind(tot.subtotal);
+            qb.push(", tax_amount = ").push_bind(tot.tax_amount);
+            qb.push(", total = ").push_bind(tot.total);
+        }
+        if let Some(cost) = materials_cost {
+            qb.push(", materials_cost = ").push_bind(cost);
+        }
+        if close_checkout {
+            qb.push(", stripe_session_id = NULL");
+        }
+        qb.push(" WHERE id = ")
+            .push_bind(id)
+            .push(" AND account_id = ")
+            .push_bind(t.account.id);
+        if close_checkout {
+            close_open_checkout(&state, open_checkout.as_deref()).await?;
+        }
+        qb.build().execute(&mut *t.tx).await?;
+        let inv = invoice_or_404(&mut t.tx, id).await?;
+        t.tx.commit().await?;
+        return Ok(Json(inv));
+    }
     let recipes_summary = match body.get("recipes_summary") {
         Some(Value::Array(a)) => Value::Array(a.clone()),
         _ => json!([]),
