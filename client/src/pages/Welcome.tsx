@@ -24,7 +24,7 @@ const SELF_HOSTING_URL = `${APP_REPO_URL}/blob/main/docs/SELF_HOSTING.md`;
 const FEEDBACK_URL = `${APP_REPO_URL}/discussions`;
 
 const STEPS = [
-  ['Choose where to run Platebook', 'Use the demo if enabled, or follow the self-hosting guide to run your own server.'],
+  ['Choose where to run Menustead', 'Use the demo if enabled, or follow the self-hosting guide to run your own server.'],
   ['Set up your business', 'Name, services, pricing and booking policy on your own server.'],
   ['Share your booking link', 'Clients tell you everything you need up front.'],
 ];
@@ -62,7 +62,7 @@ export default function Welcome() {
             </Link>
           )}
           <a href={SELF_HOSTING_URL} target="_blank" rel="noopener noreferrer" className={`${CTA} bg-white text-green-dark border border-gray-200`}>
-            Self-host Platebook
+            Self-host Menustead
           </a>
           <Link to="/login" className={`${CTA} bg-white text-green-dark border border-gray-200`}>
             I already have an account
@@ -111,7 +111,7 @@ export default function Welcome() {
       <section className="bg-green-dark text-white">
         <div className="max-w-3xl mx-auto px-4 py-12 text-center">
           <h2 className="font-display text-2xl sm:text-3xl font-semibold">Run your chef business from one app</h2>
-          <p className="mt-3 text-sage/90 text-sm">Your account and data belong to this server. Run Platebook yourself with the self-hosting guide.</p>
+          <p className="mt-3 text-sage/90 text-sm">Your account and data belong to this server. Run Menustead yourself with the self-hosting guide.</p>
           <div className="mt-6 flex flex-col sm:flex-row gap-3 justify-center">
             {signupOpen && (
               <Link to="/signup" className="inline-block px-7 py-3.5 rounded-xl bg-white text-green-dark font-semibold">

@@ -74,7 +74,7 @@ export default function Login() {
             </p>
           ) : (
             <p className="text-sm text-gray-600 leading-relaxed mb-5">
-              This Platebook server isn’t set up to send email, so no sign-in link was sent. Sign in with your password, or
+              This Menustead server isn’t set up to send email, so no sign-in link was sent. Sign in with your password, or
               ask whoever runs this server to configure email.
             </p>
           )}

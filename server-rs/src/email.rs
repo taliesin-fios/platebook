@@ -97,7 +97,7 @@ impl EmailError {
                 StatusCode::SERVICE_UNAVAILABLE,
                 "EMAIL_NOT_CONFIGURED",
                 format!(
-                    "Email isn't set up on this Platebook server, so the {what} was not sent.{fallback}, or ask whoever runs the server to set up email."
+                    "Email isn't set up on this Menustead server, so the {what} was not sent.{fallback}, or ask whoever runs the server to set up email."
                 ),
             ),
             EmailError::Smtp(_) => AppError::new(
@@ -118,7 +118,7 @@ impl EmailError {
                 StatusCode::SERVICE_UNAVAILABLE,
                 "EMAIL_QUOTA_EXCEEDED",
                 format!(
-                    "This Platebook server has reached its email provider's sending limit for now, so the {what} was not sent. Try again tomorrow.{fallback} if it can't wait."
+                    "This Menustead server has reached its email provider's sending limit for now, so the {what} was not sent. Try again tomorrow.{fallback} if it can't wait."
                 ),
             ),
             EmailError::Address(_) | EmailError::NoRecipient => AppError::new(
@@ -1453,7 +1453,7 @@ pub async fn send_magic_link(
 ) -> Result<Delivery, EmailError> {
     let s = biz(state, account_id).await?;
     let biz_name = non_empty(&s.business_name)
-        .unwrap_or("Platebook")
+        .unwrap_or("Menustead")
         .to_string();
     let biz_html = esc(&biz_name);
     let inner = format!(

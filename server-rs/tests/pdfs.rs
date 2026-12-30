@@ -310,7 +310,7 @@ async fn falls_back_to_app_name_without_a_business_name(pool: PgPool) {
             .get(&format!("/api/sessions/{}/pdf", f.session))
             .await,
     );
-    assert!(t.contains("PLATEBOOK"), "{t}");
+    assert!(t.contains("MENUSTEAD"), "{t}");
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]

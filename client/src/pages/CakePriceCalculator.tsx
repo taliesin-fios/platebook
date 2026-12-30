@@ -40,7 +40,7 @@ const DESCRIPTION = 'Price a custom cake from what it really costs: ingredients,
 // direct visit the server already sent the cake tags, so the values found on
 // open aren't the app's.
 const DEFAULT_TITLE = `${APP_NAME} — for home & personal chefs`;
-const DEFAULT_DESCRIPTION = 'Platebook is a self-hostable, source-available kitchen office for home and personal chefs, '
+const DEFAULT_DESCRIPTION = 'Menustead is a self-hostable, source-available kitchen office for home and personal chefs, '
   + 'with an optional public demo to explore.';
 
 // Browsers can refuse storage (private windows, blocked site data): then the

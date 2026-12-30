@@ -4,7 +4,7 @@
 import { APP_AUTHOR, APP_NAME, APP_REPO_URL } from '../constants';
 
 /**
- * "Powered by Platebook" credit for the public, client-facing pages. Platebook
+ * "Powered by Menustead" credit for the public, client-facing pages. Menustead
  * is source-available under the PolyForm Shield License; please keep this
  * credit (see NOTICE).
  */

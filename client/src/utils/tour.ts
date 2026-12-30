@@ -26,7 +26,7 @@ export const TOUR_STEPS: TourStep[] = [
   {
     icon: '👤',
     title: 'Clients: every household you cook for',
-    body: 'Keep each household’s allergies, likes and dislikes, kitchen equipment and parking notes in one place. Platebook warns you when a dish contains something a client can’t eat.',
+    body: 'Keep each household’s allergies, likes and dislikes, kitchen equipment and parking notes in one place. Menustead warns you when a dish contains something a client can’t eat.',
   },
   {
     icon: '📅',
