@@ -384,6 +384,12 @@ export default function ClientDetail() {
             >
               + Generate Invoice for {client.name}
             </button>
+            <button
+              onClick={() => navigate(`/quotes/new?client_id=${id}`)}
+              className="w-full -mt-2 mb-4 py-3 border-2 border-dashed border-gray-200 rounded-xl text-sm text-gray-400 hover:border-green-mid hover:text-green-dark transition-colors"
+            >
+              + Quote an event for {client.name}
+            </button>
 
             {invoices.length === 0 ? (
               <div className="card text-center py-8">

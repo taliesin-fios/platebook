@@ -66,6 +66,7 @@ pub fn build(state: AppState) -> Router {
         .nest("/api/ai", routes::ai::router())
         .nest("/api/intake", routes::intake::router())
         .nest("/api/invoices", routes::invoices::router())
+        .nest("/api/quotes", routes::quotes::router())
         .nest("/api/payments", routes::payments::router())
         .fallback(fallback)
         .layer(middleware::from_fn(buffer_body))

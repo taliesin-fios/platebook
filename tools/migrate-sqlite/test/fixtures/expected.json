@@ -3569,7 +3569,8 @@
             "status": "paid",
             "created_at": "2026-05-06T07:08:09.000Z"
           }
-        ]
+        ],
+        "event_quotes": []
       }
     },
     "b": {
@@ -4096,7 +4097,8 @@
         "client_intakes": [],
         "invoices": [],
         "invoice_line_items": [],
-        "payment_events": []
+        "payment_events": [],
+        "event_quotes": []
       }
     }
   }

@@ -17,6 +17,7 @@ use crate::routes::costs::js_num;
 use crate::routes::grocery::GeneratedGroceryItem;
 use crate::routes::invoices::InvoiceDetail;
 use crate::routes::planner::PlannerResponse;
+use crate::routes::quotes::QuoteDetail;
 use crate::routes::sessions::SessionDetail;
 
 /// "Sunday, March 15, 2026" (`EEEE, MMMM d, yyyy`).
@@ -352,6 +353,101 @@ pub fn invoice_filename(inv: &InvoiceDetail) -> String {
             .clone()
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| format!("INV-{}", inv.invoice.id))
+    )
+}
+
+// ── Event quote ───────────────────────────────────────────────────────────────
+
+fn cents_usd(cents: i64) -> String {
+    usd(Some(money::from_cents(cents)))
+}
+
+/// The client's quote: the event, the menu (courses and the dishes named
+/// from the chef's recipes), the price lines the invoice draft would get,
+/// tax, total, per guest and deposit. Never the chef's costs or margin.
+pub fn quote(q: &QuoteDetail, settings: &Settings, today: NaiveDate) -> (Value, Option<Asset>) {
+    let p = &q.pricing;
+    let logo = logo_asset(settings.logo_base64.as_deref());
+    let dish = |id: &i64| {
+        q.recipes
+            .iter()
+            .find(|r| r.id == *id)
+            .map(|r| r.name.clone())
+    };
+    let menu: Vec<Value> = q
+        .inputs
+        .courses
+        .iter()
+        .filter_map(|c| {
+            let dishes: Vec<String> = c.recipe_ids.iter().filter_map(dish).collect();
+            (!c.name.is_empty() || !dishes.is_empty())
+                .then(|| json!({ "name": c.name, "dishes": dishes }))
+        })
+        .collect();
+    let items: Vec<Value> = crate::quotes::invoice_lines(&q.inputs, &q.event_name, p)
+        .iter()
+        .map(|l| {
+            json!({
+                "description": l.description,
+                "quantity": l.quantity.to_string(),
+                "price": cents_usd(l.unit_cents),
+                "amount": cents_usd(l.amount_cents),
+            })
+        })
+        .collect();
+    let guests = if p.guests == 1 {
+        "1 guest".to_string()
+    } else {
+        format!("{} guests", p.guests)
+    };
+    let data = json!({
+        "logo": logo.as_ref().map(|a| a.path),
+        "business": business_name(settings),
+        "chef_name": opt(&settings.chef_name),
+        "chef_email": opt(&settings.email),
+        "chef_phone": opt(&settings.phone),
+        "event": if q.event_name.is_empty() { "Your event".to_string() } else { q.event_name.clone() },
+        "event_date": long_date(q.event_date),
+        "guests": guests,
+        "prepared": month_day_year(Some(today)),
+        "client_name": opt(&q.client_name),
+        "menu": menu,
+        "items": items,
+        "subtotal": cents_usd(p.subtotal_cents),
+        "tax": if p.tax_cents > 0 || q.inputs.tax_pct > Decimal::ZERO {
+            json!({ "label": format!("Tax ({}%)", js_num(q.inputs.tax_pct)), "amount": cents_usd(p.tax_cents) })
+        } else {
+            Value::Null
+        },
+        "total": cents_usd(p.total_cents),
+        "per_guest": format!("{} a guest, all in", cents_usd(p.total_per_guest_cents)),
+        "deposit": if p.deposit_cents > 0 {
+            json!({ "amount": cents_usd(p.deposit_cents), "balance": cents_usd(p.balance_cents) })
+        } else {
+            Value::Null
+        },
+        "message": q.message,
+        "terms": opt(&settings.booking_terms),
+        "website": website(settings),
+    });
+    (data, logo)
+}
+
+/// `quote-spring-supper-2026-06-06.pdf`.
+pub fn quote_filename(q: &QuoteDetail) -> String {
+    let name = if q.event_name.is_empty() {
+        q.client_name.as_deref()
+    } else {
+        Some(q.event_name.as_str())
+    };
+    let name: String = slug(name, "event")
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .collect();
+    let date = q.event_date.map(|d| format!("-{d}")).unwrap_or_default();
+    format!(
+        "quote-{}{date}.pdf",
+        if name.is_empty() { "event" } else { &name }
     )
 }
 

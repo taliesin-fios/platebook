@@ -27,6 +27,7 @@ const ALL_TABLES: &[&str] = &[
     "invoice_line_items",
     "recipe_import_log",
     "payment_events",
+    "event_quotes",
     "settings",
 ];
 
@@ -115,6 +116,16 @@ async fn seed(pool: &PgPool, account: i64) -> Seeded {
         let q = if sql.contains("$2") { q.bind(b) } else { q };
         q.execute(&mut *tx).await.unwrap();
     }
+    sqlx::query(
+        "INSERT INTO event_quotes (account_id, client_id, invoice_id, inputs)
+         VALUES ($1, $2, $3, '{\"guests\": 4}')",
+    )
+    .bind(account)
+    .bind(client)
+    .bind(invoice)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
     tx.commit().await.unwrap();
     Seeded {
         client,
@@ -213,6 +224,8 @@ async fn account_b_cannot_write_account_a_rows(pool: PgPool) {
         "DELETE FROM ingredients",
         "UPDATE grocery_items SET is_checked = true",
         "DELETE FROM sessions",
+        "UPDATE event_quotes SET event_name = 'pwned'",
+        "DELETE FROM event_quotes",
     ] {
         let done = sqlx::query(sql).execute(&mut *tx).await.unwrap();
         assert_eq!(done.rows_affected(), 0, "{sql}");
@@ -311,6 +324,35 @@ async fn account_b_cannot_write_account_a_rows(pool: PgPool) {
         .unwrap_err();
     assert_eq!(sqlstate(err), "23503");
     drop(tx);
+    // Nor can B's quote point at A's client or A's invoice.
+    for (sql, id) in [
+        (
+            "INSERT INTO event_quotes (account_id, client_id, inputs) VALUES ($1, $2, '{}')",
+            rows.client,
+        ),
+        (
+            "INSERT INTO event_quotes (account_id, invoice_id, inputs) VALUES ($1, $2, '{}')",
+            rows.invoice,
+        ),
+    ] {
+        let mut tx = begin_tenant(&pool, b).await.unwrap();
+        let err = sqlx::query(sql)
+            .bind(b)
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .unwrap_err();
+        assert_eq!(sqlstate(err), "23503", "{sql}");
+    }
+    // And a quote stamped with A's account fails WITH CHECK.
+    let mut tx = begin_tenant(&pool, b).await.unwrap();
+    let err = sqlx::query("INSERT INTO event_quotes (account_id, inputs) VALUES ($1, '{}')")
+        .bind(a)
+        .execute(&mut *tx)
+        .await
+        .unwrap_err();
+    assert_eq!(sqlstate(err), "42501");
+    drop(tx);
 
     // A's data is intact.
     let mut tx = begin_tenant(&pool, a).await.unwrap();
@@ -325,6 +367,7 @@ async fn account_b_cannot_write_account_a_rows(pool: PgPool) {
         "grocery_items",
         "invoice_line_items",
         "sessions",
+        "event_quotes",
     ] {
         assert_eq!(count(&mut tx, table).await, 1, "{table}");
     }

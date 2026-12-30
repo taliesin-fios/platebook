@@ -98,13 +98,22 @@ export default function Costs() {
       <PageHeader
         title="Cost Tracker"
         action={
-          <button
-            onClick={() => navigate('/pricing/cake')}
-            className="text-white text-sm font-medium"
-            style={{ minHeight: 'auto' }}
-          >
-            Price a cake
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => navigate('/quotes')}
+              className="text-white text-sm font-medium bg-black/20 px-3 py-1 rounded-lg"
+              style={{ minHeight: 'auto' }}
+            >
+              Event quotes
+            </button>
+            <button
+              onClick={() => navigate('/pricing/cake')}
+              className="text-white text-sm font-medium bg-black/20 px-3 py-1 rounded-lg"
+              style={{ minHeight: 'auto' }}
+            >
+              Price a cake
+            </button>
+          </div>
         }
       />
 

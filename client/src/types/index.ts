@@ -14,4 +14,5 @@ export type * from './intake';
 export type * from './costs';
 export type * from './pnl';
 export type * from './homeKitchen';
+export type * from './quotes';
 export type * from './ai';

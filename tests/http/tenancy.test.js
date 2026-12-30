@@ -357,13 +357,75 @@ describe('intake ownership', () => {
   });
 });
 
+describe('event quotes stay inside their account', () => {
+  let quote;
+  before(async () => {
+    const res = await a.post('/api/quotes').send({
+      client_id: ids.client, event_name: 'Alpha Dinner',
+      inputs: { guests: 8, labour_hours: 4, hourly_rate: 50,
+        courses: [{ name: 'Main', recipe_ids: [ids.recipe], food_cost_per_guest: 12 }] },
+    });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    quote = res.body;
+  });
+
+  test('B gets 404 for every route of A\'s quote', async () => {
+    const url = `/api/quotes/${quote.id}`;
+    for (const res of [
+      await b.get(url),
+      await b.put(url).send({ event_name: 'Hacked', inputs: { guests: 1 } }),
+      await b.get(`${url}/pdf`),
+      await b.post(`${url}/invoice`).send({}),
+      await b.delete(url),
+    ]) {
+      assert.equal(res.status, 404, `${res.req.method} ${res.req.path}: ${res.status}`);
+    }
+    const mine = await a.get(url);
+    assert.equal(mine.status, 200);
+    assert.equal(mine.body.event_name, 'Alpha Dinner');
+    assert.equal(mine.body.inputs.guests, 8);
+  });
+
+  test('B\'s quote list and data export show none of A\'s quotes', async () => {
+    assert.equal((await a.get('/api/quotes')).body.length, 1);
+    assert.deepEqual((await b.get('/api/quotes')).body, []);
+    assert.deepEqual((await b.get(`/api/quotes?client_id=${ids.client}`)).body, []);
+    assert.equal((await a.get('/api/settings/export')).body.event_quotes.length, 1);
+    assert.deepEqual((await b.get('/api/settings/export')).body.event_quotes, []);
+  });
+
+  test('B cannot put A\'s client or recipes on its own quote or price preview', async () => {
+    const withClient = await b.post('/api/quotes').send({ client_id: ids.client, inputs: { guests: 2 } });
+    assert.equal(withClient.status, 400);
+    const withRecipe = { inputs: { guests: 2, courses: [{ recipe_ids: [ids.recipe] }] } };
+    assert.equal((await b.post('/api/quotes').send(withRecipe)).status, 400);
+    assert.equal((await b.post('/api/quotes/price').send(withRecipe)).status, 400);
+    const own = await b.post('/api/quotes').send({ inputs: { guests: 2 } });
+    assert.equal(own.status, 201);
+    const moved = await b.put(`/api/quotes/${own.body.id}`).send({ client_id: ids.client, inputs: { guests: 2 } });
+    assert.equal(moved.status, 400);
+  });
+
+  test('A\'s invoice draft from the quote is A\'s alone', async () => {
+    const made = await a.post(`/api/quotes/${quote.id}/invoice`).send({});
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    assert.equal(made.body.invoice.total, made.body.invoice.subtotal);
+    assert.equal((await b.get(`/api/invoices/${made.body.invoice.id}`)).status, 404);
+  });
+});
+
 describe('deleting an account', () => {
   test('removes only that account and its data', async () => {
     const C = await makeAccount('Gamma Kitchen');
     const c = as(C);
     const client = await c.post('/api/clients').send({ name: 'Gamma Client' });
     assert.equal(client.status, 201);
+    // A quote with an invoice draft made from it goes too.
+    const quote = await c.post('/api/quotes').send({ client_id: client.body.id, inputs: { guests: 2, price_per_guest: 50 } });
+    assert.equal(quote.status, 201);
+    assert.equal((await c.post(`/api/quotes/${quote.body.id}/invoice`).send({})).status, 201);
     const aBefore = (await a.get('/api/clients')).body.length;
+    const aQuotes = (await a.get('/api/quotes')).body.length;
 
     const wrong = await c.delete('/api/auth/account').send({ confirm_email: A.email, password: 'test-password-1234' });
     assert.equal(wrong.status, 400);
@@ -376,5 +438,6 @@ describe('deleting an account', () => {
     assert.equal((await a.get('/api/clients')).body.length, aBefore);
     assert.equal((await a.get(`/api/clients/${ids.client}`)).status, 200);
     assert.equal((await b.get('/api/intake')).status, 200);
+    assert.equal((await a.get('/api/quotes')).body.length, aQuotes);
   });
 });

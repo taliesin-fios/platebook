@@ -15,6 +15,7 @@ pub mod payments;
 pub mod planner;
 pub mod pnl;
 pub mod public;
+pub mod quotes;
 pub mod recipes;
 pub mod sessions;
 pub mod settings;
