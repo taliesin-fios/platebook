@@ -138,6 +138,26 @@ test('a chef turns on home kitchen limits, marks sessions made at home, sees the
   await page.goto('/');
   await expect(page.getByTestId('home-kitchen-day')).toContainText('27 of 30');
 
+  // Saving the older session's costs without marking it keeps it unmarked,
+  // and a meals value left in the hidden input (typed, then unticked) doesn't
+  // stop the save.
+  await page.goto(`/sessions/${older.body.id}`);
+  await page.getByRole('button', { name: 'Edit costs' }).click();
+  const unmarked = page.getByRole('checkbox', { name: 'Made in my home kitchen' });
+  await expect(unmarked).not.toBeChecked();
+  await unmarked.check();
+  await page.getByLabel('Meals Served').fill('5000');
+  await unmarked.uncheck();
+  await expect(page.getByLabel('Meals Served')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Costs updated')).toBeVisible();
+  await expect(page.getByTestId('session-prepared-at-home')).toHaveText('Not marked (not counted)');
+  const stillUnmarked = (await chef.api('GET', `/api/sessions/${older.body.id}`)).body;
+  expect(stillUnmarked.prepared_at_home).toBe(null);
+  expect(stillUnmarked.meals_served).toBe(null);
+  await page.goto('/');
+  await expect(page.getByTestId('home-kitchen-counting')).toContainText('1 session this week isn’t marked yet.');
+
   // Marking the older session: unticked until the chef ticks it.
   await page.goto(`/sessions/${older.body.id}`);
   await expect(page.getByTestId('session-prepared-at-home')).toHaveText('Not marked (not counted)');

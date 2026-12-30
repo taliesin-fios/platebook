@@ -99,10 +99,18 @@ export function mealsTowardLimits(
   return preparedAtHome ? mealsCounted(mealsServed, servings) : 0;
 }
 
+/** Whether the "Meals served" input is on screen: only for a session made in the home kitchen, while the limits are on. */
+function mealsShown(limitsOn: boolean, preparedAtHome: boolean): boolean {
+  return limitsOn && preparedAtHome;
+}
+
 /**
  * The home kitchen fields a new session sends. The mark goes only while the
  * limits are on; otherwise the session is left unmarked (null), like every
- * session from before the limits were turned on.
+ * session from before the limits were turned on. Meals served goes only while
+ * its input is shown: a value left in the hidden input (typed, then the box
+ * unticked) would otherwise be checked by the server and could refuse the
+ * save over a field the chef can't see.
  */
 export function newSessionHomeFields(
   limitsOn: boolean,
@@ -110,8 +118,33 @@ export function newSessionHomeFields(
 ): { prepared_at_home: boolean | null; meals_served: number | null } {
   return {
     prepared_at_home: limitsOn ? draft.prepared_at_home : null,
-    meals_served: wholeOrNull(draft.meals_served),
+    meals_served: mealsShown(limitsOn, draft.prepared_at_home) ? wholeOrNull(draft.meals_served) : null,
   };
+}
+
+/**
+ * The home kitchen fields that saving a session's costs sends (PUT, where a
+ * field left out keeps its saved value). Nothing while the limits are off.
+ *
+ * - The mark goes only when it says something: the session was already marked
+ *   (0 or 1), or the chef ticked the box. An unmarked session (null) opens
+ *   unticked, so saving its costs without ticking keeps it unmarked rather
+ *   than turning it into "No", and it stays in the Dashboard's "not marked
+ *   yet" count.
+ * - Meals served goes only while its input is shown (box ticked). Unticked,
+ *   it's left out, so the saved value is kept (it doesn't count anyway) and a
+ *   value left in the hidden input can't make the server refuse the save.
+ */
+export function editCostsHomeFields(
+  limitsOn: boolean,
+  saved: 0 | 1 | null | undefined,
+  draft: { prepared_at_home: boolean; meals_served: string },
+): { prepared_at_home?: boolean; meals_served?: number | null } {
+  if (!limitsOn) return {};
+  const out: { prepared_at_home?: boolean; meals_served?: number | null } = {};
+  if (saved === 0 || saved === 1 || draft.prepared_at_home) out.prepared_at_home = draft.prepared_at_home;
+  if (mealsShown(limitsOn, draft.prepared_at_home)) out.meals_served = wholeOrNull(draft.meals_served);
+  return out;
 }
 
 /** The Settings card's inputs, as typed. */

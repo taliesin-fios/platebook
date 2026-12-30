@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CALIFORNIA_MEHKO_LIMITS_2026, NEW_SESSION_PREPARED_AT_HOME, isPreparedAtHome, limitStatus, limitWarnings,
   limitsDraftError, limitsDraftFrom, limitsPayload, mealsCounted, mealsServedError, mealsTowardLimits,
-  newSessionHomeFields, turnOn, weekLabel,
+  editCostsHomeFields, newSessionHomeFields, turnOn, weekLabel,
 } from './homeKitchen';
 import type { HomeKitchenSummary } from '../types';
 
@@ -33,10 +33,45 @@ describe('made in my home kitchen', () => {
     expect(NEW_SESSION_PREPARED_AT_HOME).toBe(true);
     const draft = { prepared_at_home: NEW_SESSION_PREPARED_AT_HOME, meals_served: '' };
     expect(newSessionHomeFields(true, draft)).toEqual({ prepared_at_home: true, meals_served: null });
+    expect(newSessionHomeFields(true, { prepared_at_home: true, meals_served: '12' }))
+      .toEqual({ prepared_at_home: true, meals_served: 12 });
+    // Unticked: the meals input is hidden, so what's left in it isn't sent.
     expect(newSessionHomeFields(true, { prepared_at_home: false, meals_served: '12' }))
-      .toEqual({ prepared_at_home: false, meals_served: 12 });
+      .toEqual({ prepared_at_home: false, meals_served: null });
     // Limits off: left unmarked, whatever the draft says.
     expect(newSessionHomeFields(false, draft)).toEqual({ prepared_at_home: null, meals_served: null });
+  });
+
+  it('never sends a value left in the hidden meals input, even one the server would refuse', () => {
+    const hidden = { prepared_at_home: false, meals_served: '5000' };
+    expect(mealsServedError(hidden.meals_served)).not.toBeNull();
+    expect(newSessionHomeFields(true, hidden).meals_served).toBeNull();
+    expect(newSessionHomeFields(false, { prepared_at_home: true, meals_served: '5000' }).meals_served).toBeNull();
+    // Editing costs: left out, so the saved value is kept.
+    expect(editCostsHomeFields(true, 1, hidden)).toEqual({ prepared_at_home: false });
+    expect(editCostsHomeFields(true, null, hidden)).toEqual({});
+    expect('meals_served' in editCostsHomeFields(true, 0, hidden)).toBe(false);
+  });
+
+  it('saving costs keeps an unmarked session unmarked unless the chef ticks the box', () => {
+    const unticked = { prepared_at_home: false, meals_served: '' };
+    const ticked = { prepared_at_home: true, meals_served: '' };
+    // Unmarked (null) opens unticked: saving as is sends no mark.
+    expect(editCostsHomeFields(true, null, unticked)).toEqual({});
+    expect(editCostsHomeFields(true, undefined, unticked)).toEqual({});
+    // Ticked: marked Yes, with the meals (blank = count the servings).
+    expect(editCostsHomeFields(true, null, ticked)).toEqual({ prepared_at_home: true, meals_served: null });
+    expect(editCostsHomeFields(true, null, { prepared_at_home: true, meals_served: '7' }))
+      .toEqual({ prepared_at_home: true, meals_served: 7 });
+    // Already marked: the box's state is sent either way.
+    expect(editCostsHomeFields(true, 0, unticked)).toEqual({ prepared_at_home: false });
+    expect(editCostsHomeFields(true, 1, unticked)).toEqual({ prepared_at_home: false });
+    expect(editCostsHomeFields(true, 0, ticked)).toEqual({ prepared_at_home: true, meals_served: null });
+    expect(editCostsHomeFields(true, 1, { prepared_at_home: true, meals_served: '3' }))
+      .toEqual({ prepared_at_home: true, meals_served: 3 });
+    // Limits off: nothing about the home kitchen is sent.
+    expect(editCostsHomeFields(false, 1, ticked)).toEqual({});
+    expect(editCostsHomeFields(false, null, unticked)).toEqual({});
   });
 
   it('ticks the box only for sessions marked 1; unmarked (null) ones stay unticked', () => {
