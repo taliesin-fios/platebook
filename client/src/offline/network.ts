@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-PolyForm-Shield-1.0.0
 // Copyright (c) 2026 taliesin-fios. Platebook: https://github.com/taliesin-fios/platebook
 
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 
 /**
  * True for a request that never reached the server (no signal, Wi-Fi off,
@@ -39,21 +39,40 @@ export function retryDelayMs(failedChecks: number): number {
 }
 
 /**
+ * When to ask the server again while a saved copy is on screen: `'now'` when
+ * the browser has just come back online, else after a delay (ms) while it
+ * thinks it is online, else `null` (offline, or nothing to re-check: wait for
+ * the connection).
+ */
+export function recheckPlan(active: boolean, online: boolean, wasOnline: boolean, failedChecks: number): 'now' | number | null {
+  if (!active || !online) return null;
+  if (!wasOnline) return 'now';
+  return retryDelayMs(failedChecks);
+}
+
+/**
  * While `active` (a saved copy is on screen because the server couldn't be
  * reached), calls `recheck` when the browser comes back online, and, while it
  * thinks it is online, after `retryDelayMs(failedChecks)`. It never re-checks
- * straight away on its own, so a server that answers 502 isn't hammered and
- * the saved copy stays on screen. `recheck` must be stable (`useCallback`).
+ * in a loop, so a server that answers 502 isn't hammered and the saved copy
+ * stays on screen. `recheck` must be stable (`useCallback`).
+ *
+ * The comeback is read from `useOnline`'s state, not from an `online` event
+ * listener of this effect's own: the state change re-runs the effect during
+ * that event, which would remove such a listener before it ran.
  */
 export function useRecheckWhileUnreachable(active: boolean, failedChecks: number, recheck: () => void): void {
   const online = useOnline();
+  const wasOnline = useRef(online);
   useEffect(() => {
-    if (!active) return;
-    window.addEventListener('online', recheck);
-    const timer = online ? window.setTimeout(recheck, retryDelayMs(failedChecks)) : undefined;
-    return () => {
-      window.removeEventListener('online', recheck);
-      if (timer !== undefined) window.clearTimeout(timer);
-    };
+    const plan = recheckPlan(active, online, wasOnline.current, failedChecks);
+    wasOnline.current = online;
+    if (plan === null) return;
+    if (plan === 'now') {
+      recheck();
+      return;
+    }
+    const timer = window.setTimeout(recheck, plan);
+    return () => window.clearTimeout(timer);
   }, [active, failedChecks, online, recheck]);
 }
