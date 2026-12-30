@@ -1664,6 +1664,128 @@ async fn paid_and_void_invoices_are_locked(pool: PgPool) {
     );
 }
 
+/// The invoice as it should stay across a partial update: everything but
+/// the fields the update sets, and `updated_at`.
+fn without(inv: &Value, keys: &[&str]) -> Value {
+    let mut v = inv.clone();
+    let map = v.as_object_mut().unwrap();
+    for k in keys.iter().chain(&["updated_at"]) {
+        map.remove(*k);
+    }
+    v
+}
+
+/// A PUT without `line_items` changes only the fields it sends; one with them
+/// (what the invoice builder sends) replaces the invoice as before.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn invoice_updates_without_line_items_keep_the_rest(pool: PgPool) {
+    let c = chef(&pool, "Partial Kitchen").await;
+    let (_, _, session) = basics(&c).await;
+    let inv = c
+        .post(&format!("/api/invoices/from-session/{session}"), json!({}))
+        .await;
+    assert_eq!(inv.status, StatusCode::CREATED, "{}", inv.body);
+    let id = inv.body["id"].as_i64().unwrap();
+    let uri = format!("/api/invoices/{id}");
+    let before = c.get(&uri).await.body;
+    assert_eq!(before["client_name"], "Jo");
+    assert!(before["total"].as_f64().unwrap() > 0.0, "{before}");
+    assert!(!before["line_items"].as_array().unwrap().is_empty());
+
+    // Status only: the rest of the invoice, line items included, is untouched.
+    let sent = c.put(&uri, json!({ "status": "sent" })).await;
+    assert_eq!(sent.status, StatusCode::OK, "{}", sent.body);
+    assert_eq!(sent.body["status"], "sent");
+    assert_eq!(
+        without(&sent.body, &["status"]),
+        without(&before, &["status"])
+    );
+    assert_eq!(c.get(&uri).await.body["line_items"], before["line_items"]);
+
+    // No client fields: the client's details and the amounts stay.
+    let dated = c
+        .put(
+            &uri,
+            json!({ "due_date": "2026-12-31", "message": "Thank you!" }),
+        )
+        .await;
+    assert_eq!(dated.status, StatusCode::OK, "{}", dated.body);
+    assert_eq!(dated.body["due_date"], "2026-12-31");
+    assert_eq!(dated.body["message"], "Thank you!");
+    assert_eq!(
+        without(&dated.body, &["due_date", "message"]),
+        without(&sent.body, &["due_date", "message"])
+    );
+
+    // A new tax rate alone: totals come from the saved line items.
+    let taxed = c.put(&uri, json!({ "tax_rate": 10 })).await;
+    assert_eq!(taxed.status, StatusCode::OK, "{}", taxed.body);
+    let subtotal = before["subtotal"].as_f64().unwrap();
+    assert_eq!(taxed.body["subtotal"], before["subtotal"]);
+    assert_eq!(taxed.body["tax_rate"], 10.0);
+    assert_eq!(
+        taxed.body["tax_amount"].as_f64().unwrap(),
+        (subtotal * 10.0).round() / 100.0
+    );
+    assert_eq!(
+        taxed.body["total"].as_f64().unwrap(),
+        subtotal + taxed.body["tax_amount"].as_f64().unwrap()
+    );
+    assert_eq!(taxed.body["line_items"], before["line_items"]);
+
+    // A bad field is refused and nothing changes.
+    let bad = c.put(&uri, json!({ "due_date": "someday" })).await;
+    assert_eq!(bad.status, StatusCode::BAD_REQUEST, "{}", bad.body);
+    assert_eq!(c.get(&uri).await.body["due_date"], "2026-12-31");
+
+    // An invoice with no line items (an older one): totals from its fee and
+    // groceries.
+    let legacy = c
+        .post(
+            "/api/invoices",
+            json!({ "client_name": "Old Client", "service_fee": 100, "grocery_total": 20 }),
+        )
+        .await;
+    assert_eq!(legacy.status, StatusCode::CREATED, "{}", legacy.body);
+    assert_eq!(legacy.body["total"], 120.0);
+    let legacy_uri = format!("/api/invoices/{}", legacy.body["id"]);
+    let legacy_taxed = c.put(&legacy_uri, json!({ "tax_rate": 10 })).await;
+    assert_eq!(legacy_taxed.status, StatusCode::OK, "{}", legacy_taxed.body);
+    assert_eq!(legacy_taxed.body["total"], 132.0);
+    assert_eq!(legacy_taxed.body["client_name"], "Old Client");
+
+    // The invoice builder's full form (with line_items) replaces the invoice,
+    // as before: line items, totals and every field come from the body, and a
+    // field it doesn't send is cleared.
+    let form = json!({
+        "status": "sent", "issue_date": "2026-11-03", "due_date": "2026-11-17",
+        "client_name": "Jo Smith", "client_email": "jo@example.com", "client_phone": "",
+        "client_address": "", "business_name": "Partial Kitchen", "chef_name": "",
+        "chef_email": "", "chef_phone": "", "message": "", "internal_notes": "",
+        "materials_cost": null, "tax_rate": 0, "invoice_number": before["invoice_number"],
+        "line_items": [{ "description": "Dinner", "quantity": 2, "unit_price": 75, "amount": 150, "sort_order": 0 }],
+    });
+    let full = c.put(&uri, form).await;
+    assert_eq!(full.status, StatusCode::OK, "{}", full.body);
+    assert_eq!(full.body["client_name"], "Jo Smith");
+    assert_eq!(full.body["message"], "");
+    assert_eq!(full.body["due_date"], "2026-11-17");
+    assert_eq!(full.body["subtotal"], 150.0);
+    assert_eq!(full.body["total"], 150.0);
+    assert_eq!(full.body["session_date_label"], "");
+    let lines = full.body["line_items"].as_array().unwrap();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0]["description"], "Dinner");
+    assert_eq!(lines[0]["amount"], 150.0);
+    // An empty line_items list still clears them (a full body).
+    let emptied = c
+        .put(&uri, json!({ "line_items": [], "service_fee": 0 }))
+        .await;
+    assert_eq!(emptied.status, StatusCode::OK, "{}", emptied.body);
+    assert_eq!(emptied.body["line_items"], json!([]));
+    assert_eq!(emptied.body["total"], 0.0);
+}
+
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn invoice_from_session_is_idempotent(pool: PgPool) {
     let c = chef(&pool, "Once Kitchen").await;
