@@ -10,7 +10,7 @@ mod common;
 
 use axum::http::StatusCode;
 use chef_server::db::MIGRATOR;
-use common::{Chef, app, get, post};
+use common::{Chef, app, get, post, put};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
@@ -2172,6 +2172,36 @@ async fn mileage_rates_are_per_year_optional_and_validated(pool: PgPool) {
     let slug = r.body["slug"].as_str().unwrap().to_string();
     let public = c.get(&format!("/api/public/{slug}/settings")).await.body;
     assert!(public.get("mileage_rates").is_none(), "{public}");
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn first_mileage_saves_of_different_years_all_stick(pool: PgPool) {
+    let c = chef(&pool, "Road Kitchen").await;
+    // An account with no settings row yet: the save has to create the row
+    // before it locks it, or simultaneous saves each merge into an empty set
+    // and only the last one's year is kept.
+    sqlx::query("DELETE FROM settings WHERE account_id = $1")
+        .bind(c.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let next = std::sync::atomic::AtomicI32::new(2020);
+    let results = c
+        .concurrently(6, || {
+            let year = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            put(
+                "/api/settings",
+                json!({ "mileage_rates": { (year.to_string()): 0.5 } }),
+            )
+        })
+        .await;
+    for r in &results {
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    }
+    assert_eq!(
+        c.get("/api/settings").await.body["mileage_rates"],
+        json!({ "2020": 0.5, "2021": 0.5, "2022": 0.5, "2023": 0.5, "2024": 0.5, "2025": 0.5 })
+    );
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]

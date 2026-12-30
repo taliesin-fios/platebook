@@ -152,3 +152,30 @@ test('each year keeps its own rate in Settings', async ({ page, chef }) => {
   expect((await chef.api('GET', '/api/settings')).body.mileage_rates).toEqual({ [lastYear]: 0.6, [year]: 0.7 });
   await expectNoSidewaysScroll(page);
 });
+
+test("a Settings page left open doesn't clear or overwrite a rate saved meanwhile elsewhere", async ({ page, chef }) => {
+  await setUp(chef);
+  const today = await localToday(page);
+  const year = today.slice(0, 4);
+
+  await page.goto('/settings');
+  const rate = page.getByLabel(`${year} rate ($ per mile)`, { exact: true });
+  await expect(rate).toHaveValue('');
+  // This year's rate is set elsewhere (the P&L card, another tab) while the
+  // page still shows it blank; saving the page leaves it alone.
+  const elsewhere = await chef.api('PUT', '/api/settings', { mileage_rates: { [year]: 0.5 } });
+  expect(elsewhere.status, JSON.stringify(elsewhere.body)).toBe(200);
+  await page.getByRole('button', { name: 'Save Settings' }).click();
+  await expect(page.getByText('Settings saved')).toBeVisible();
+  await expect(rate).toHaveValue('0.5'); // the page now shows what was saved
+  expect((await chef.api('GET', '/api/settings')).body.mileage_rates).toEqual({ [year]: 0.5 });
+
+  // Changed again elsewhere; a save that adds another year keeps it too.
+  await chef.api('PUT', '/api/settings', { mileage_rates: { [year]: 0.6 } });
+  await page.getByLabel('Add a year').fill('2020');
+  await page.getByRole('button', { name: 'Add year' }).click();
+  await page.getByLabel('2020 rate ($ per mile)', { exact: true }).fill('0.575');
+  await page.getByRole('button', { name: 'Save Settings' }).click();
+  await expect(rate).toHaveValue('0.6'); // only after this save answers
+  expect((await chef.api('GET', '/api/settings')).body.mileage_rates).toEqual({ 2020: 0.575, [year]: 0.6 });
+});
