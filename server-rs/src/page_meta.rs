@@ -30,10 +30,19 @@ pub const CAKE_CALCULATOR: PageMeta = PageMeta {
                   quote. Free, no sign-up.",
 };
 
+/// The welcome page, where signed-out visitors to the site's root land.
+pub const WELCOME: PageMeta = PageMeta {
+    title: "Menustead | Software for personal chefs who cook for households",
+    description: "Every household you cook for, in one place: allergies and preferences, scaled \
+                  recipes, a grocery list per cook day, meal-plan PDFs and invoices. Made for \
+                  personal chefs, and it works in a phone browser.",
+};
+
 /// The page's own tags, if `path` is one of the public pages that has them.
 pub fn for_path(path: &str) -> Option<&'static PageMeta> {
     match path.trim_end_matches('/') {
         "/cake-price-calculator" => Some(&CAKE_CALCULATOR),
+        "/welcome" => Some(&WELCOME),
         _ => None,
     }
 }
@@ -114,6 +123,7 @@ mod tests {
         assert!(out.contains("<title>A &quot;b&quot; &amp; &lt;c&gt;</title>"));
         assert!(for_path("/cake-price-calculator").is_some());
         assert!(for_path("/cake-price-calculator/").is_some());
+        assert_eq!(for_path("/welcome").map(|m| m.title), Some(WELCOME.title));
         assert!(for_path("/clients/42").is_none());
         assert!(for_path("/").is_none());
     }

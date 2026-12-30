@@ -24,6 +24,15 @@ describe('Welcome marketing and next steps', () => {
     expect(html).toMatch(/<a[^>]*href="https:\/\/github.com\/taliesin-fios\/platebook\/discussions"[^>]*>Give feedback<\/a>/);
     expect(html).not.toContain('href="/signup"');
   });
+  it('leads with what Menustead does and links to the data and privacy notes', () => {
+    status.open = false; status.demo = false;
+    const html = markup();
+    expect(html).toContain('Every household you cook for, in one place.');
+    expect(html).toContain('One grocery list per cook day');
+    expect(html).toContain('invite-only and there’s nothing to buy');
+    expect(html).toMatch(/<a[^>]*href="https:\/\/github.com\/taliesin-fios\/platebook\/blob\/main\/docs\/DATA.md"[^>]*>Your data and privacy<\/a>/);
+    expect(html).not.toMatch(/open[- ]source(?! license)/i);
+  });
   it('offers account creation on this server only when registration is open', () => {
     status.open = true; status.demo = false;
     const html = markup();

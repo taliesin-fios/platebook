@@ -27,7 +27,9 @@ describe('static page metadata', () => {
     expect(html).toMatch(/<meta\s+property="og:type"\s+content="website"\s*\/>/i);
     expect(metaContent('property', 'og:site_name')).toBe('Menustead');
     expect(metaContent('property', 'og:title')).toBe('Menustead — for home & personal chefs');
-    expect(metaContent('name', 'twitter:card')).toBe('summary');
+    expect(metaContent('name', 'twitter:card')).toBe('summary_large_image');
+    expect(metaContent('property', 'og:image')).toBe('https://menustead.com/og-image.png');
+    expect(metaContent('name', 'twitter:image')).toBe('https://menustead.com/og-image.png');
     expect(metaContent('name', 'twitter:title')).toBe('Menustead — for home & personal chefs');
 
     const description = metaContent('name', 'description');
