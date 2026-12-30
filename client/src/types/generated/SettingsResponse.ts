@@ -3,7 +3,12 @@
 /**
  * GET/PUT /api/settings: the settings row plus account meta.
  */
-export type SettingsResponse = { slug: string, account_email: string, ai_configured: boolean, account_id: number, business_name: string | null, chef_name: string | null, phone: string | null, email: string | null, website: string | null, location: string | null, default_session_window: number | null, default_serving_size: number | null, default_service_fee: number | null, logo_base64: string | null, invoice_prefix: string | null, deposit_cents: number | null, cancellation_hours: number | null, payment_methods: string | null, booking_terms: string | null, response_time_text: string | null, service_types: string[], updated_at: string | null, 
+export type SettingsResponse = { slug: string, account_email: string, ai_configured: boolean, 
+/**
+ * Years with sessions that have miles (not Cancelled), newest first: the
+ * years the Mileage rates card lists besides the current one.
+ */
+mileage_years: Array<number>, account_id: number, business_name: string | null, chef_name: string | null, phone: string | null, email: string | null, website: string | null, location: string | null, default_session_window: number | null, default_serving_size: number | null, default_service_fee: number | null, logo_base64: string | null, invoice_prefix: string | null, deposit_cents: number | null, cancellation_hours: number | null, payment_methods: string | null, booking_terms: string | null, response_time_text: string | null, service_types: string[], updated_at: string | null, 
 /**
  * Email the client a reminder the day before each session.
  */
@@ -20,4 +25,11 @@ timezone: string | null,
  * The cake pricing calculator's saved defaults (NULL = never saved);
  * validated by PUT /api/settings, see `routes::settings::cake_pricing`.
  */
-cake_pricing: Record<string, unknown> | null, };
+cake_pricing: Record<string, unknown> | null, 
+/**
+ * Dollars per mile for Profit & Loss, by year: `{"2025": 0.7}`. A year
+ * with no entry has no rate (there is no default). Validated by PUT
+ * /api/settings, see `routes::settings::mileage_rates`; read one year's
+ * with [`Settings::mileage_rate_for`].
+ */
+mileage_rates: Record<string, number>, };

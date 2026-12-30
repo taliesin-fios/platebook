@@ -197,3 +197,94 @@ pub fn json_or_empty(v: Option<&Value>) -> Value {
         _ => Value::Array(vec![]),
     }
 }
+
+/// An optional amount from a request body, for a nullable NUMERIC column:
+/// `null` or blank text clears it (`Ok(None)`); a JSON number or the text of
+/// a plain decimal number (no exponent, no trailing junk) from `min` to `max`
+/// is rounded to `dp` decimal places, halves up. Anything else is a 400 that
+/// names the field and the range, so a typo is never stored as 0 or NULL.
+pub fn opt_bounded_decimal(
+    raw: &Value,
+    field: &str,
+    min: Decimal,
+    max: Decimal,
+    dp: u32,
+) -> Result<Option<Decimal>, crate::error::AppError> {
+    let invalid = || {
+        crate::error::AppError::validation(format!(
+            "{field} must be a number from {min} to {max} (or empty)"
+        ))
+    };
+    let n = match raw {
+        Value::Null => return Ok(None),
+        Value::String(s) if s.trim().is_empty() => return Ok(None),
+        Value::String(s) => {
+            let s = s.trim();
+            if !s
+                .chars()
+                .all(|c| c.is_ascii_digit() || c == '.' || c == '-' || c == '+')
+            {
+                return Err(invalid());
+            }
+            s.parse::<Decimal>().map_err(|_| invalid())?
+        }
+        Value::Number(n) => n.as_f64().and_then(js::decimal).ok_or_else(invalid)?,
+        _ => return Err(invalid()),
+    };
+    if n < min || n > max {
+        return Err(invalid());
+    }
+    Ok(Some(n.round_dp_with_strategy(
+        dp,
+        rust_decimal::RoundingStrategy::MidpointAwayFromZero,
+    )))
+}
+
+#[cfg(test)]
+mod bounded_decimal_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn d(s: &str) -> Decimal {
+        s.parse().unwrap()
+    }
+
+    fn check(v: Value) -> Result<Option<Decimal>, crate::error::AppError> {
+        opt_bounded_decimal(&v, "miles_driven", d("0"), d("10000"), 1)
+    }
+
+    #[test]
+    fn blank_and_null_clear() {
+        assert_eq!(check(Value::Null).unwrap(), None);
+        assert_eq!(check(json!("")).unwrap(), None);
+        assert_eq!(check(json!("  ")).unwrap(), None);
+    }
+
+    #[test]
+    fn numbers_and_numeric_text_are_rounded_half_up() {
+        assert_eq!(check(json!(42)).unwrap(), Some(d("42")));
+        assert_eq!(check(json!(12.25)).unwrap(), Some(d("12.3")));
+        assert_eq!(check(json!(" 12.34 ")).unwrap(), Some(d("12.3")));
+        assert_eq!(check(json!("0.05")).unwrap(), Some(d("0.1")));
+        assert_eq!(check(json!(0)).unwrap(), Some(d("0")));
+        assert_eq!(check(json!("10000")).unwrap(), Some(d("10000")));
+    }
+
+    #[test]
+    fn out_of_range_and_junk_are_refused() {
+        for bad in [
+            json!(-1),
+            json!("-0.5"),
+            json!(10000.01),
+            json!("1e3"),
+            json!("12 miles"),
+            json!("abc"),
+            json!(true),
+            json!([1]),
+            json!({ "miles": 1 }),
+        ] {
+            let err = check(bad.clone()).expect_err(&format!("{bad} should be refused"));
+            assert!(err.message.contains("miles_driven"), "{}", err.message);
+        }
+    }
+}

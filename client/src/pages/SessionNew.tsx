@@ -17,6 +17,7 @@ import type {
 } from '../types';
 import { toggleable } from '../utils/keyboardActivate';
 import { dishes, plural } from '../utils/plural';
+import { fmtMiles, milesError, optionalNumber } from '../utils/mileage';
 
 /** The new session being built across the wizard steps. */
 interface SessionDraft {
@@ -29,6 +30,8 @@ interface SessionDraft {
   status: SessionStatus;
   service_fee: number;
   ingredient_cost: number;
+  /** Round-trip miles as typed ('' = not recorded). */
+  miles_driven: string;
   chef_notes: string;
   recipe_ids: Id[];
   repeat_every_weeks: number | null;
@@ -81,6 +84,7 @@ export default function SessionNew() {
     status: 'Pending',
     service_fee: 0,
     ingredient_cost: 0,
+    miles_driven: '',
     chef_notes: '',
     recipe_ids: [],
     repeat_every_weeks: null,
@@ -235,6 +239,8 @@ export default function SessionNew() {
   const handleConfirm = async () => {
     if (session.recipe_ids.length === 0) { show('Add at least 1 dish', 'error'); return; }
     if (!session.client_id) { show('Select a client', 'error'); return; }
+    const milesProblem = milesError(session.miles_driven);
+    if (milesProblem) { show(milesProblem, 'error'); return; }
 
     // Check for allergen conflicts in selection
     const hasConflicts = selectedRecipes.some(r => checkAllergenConflict(r, clientAllergens).length > 0);
@@ -249,6 +255,7 @@ export default function SessionNew() {
       const payload = {
         ...session,
         client_id: parseInt(session.client_id, 10),
+        miles_driven: optionalNumber(session.miles_driven),
         // The server re-checks allergens and refuses an unacknowledged conflict.
         allergen_acknowledged: hasConflicts && allergenAcknowledged,
       };
@@ -630,6 +637,22 @@ export default function SessionNew() {
                 </div>
               </div>
 
+              <div>
+                <label htmlFor="sessionnew-miles-driven" className="block text-sm font-medium text-gray-700 mb-1.5">Miles Driven (round trip)</label>
+                <input id="sessionnew-miles-driven"
+                  type="text"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  placeholder="Optional"
+                  aria-describedby="sessionnew-miles-help"
+                  value={session.miles_driven}
+                  onChange={e => setSession(prev => ({ ...prev, miles_driven: e.target.value }))}
+                />
+                <p id="sessionnew-miles-help" className="text-xs text-gray-500 mt-1">
+                  For Profit &amp; Loss, at your mileage rate for the session&apos;s year (Settings).
+                </p>
+              </div>
+
               <div className="p-3 bg-warm-white rounded-xl space-y-2">
                 <div className="flex justify-between text-sm">
                   <span className="text-gray-500">Gross Margin</span>
@@ -665,6 +688,9 @@ export default function SessionNew() {
                 <div className="flex justify-between"><span className="text-sm text-gray-500">Recurring</span><span className="text-sm font-medium">{repeatLabel(session.repeat_every_weeks)}</span></div>
                 <div className="flex justify-between"><span className="text-sm text-gray-500">Service Fee</span><span className="text-sm font-medium">${session.service_fee}</span></div>
                 <div className="flex justify-between"><span className="text-sm text-gray-500">Ingredient Cost</span><span className="text-sm font-medium">${session.ingredient_cost}</span></div>
+                {optionalNumber(session.miles_driven) !== null && !milesError(session.miles_driven) && (
+                  <div className="flex justify-between"><span className="text-sm text-gray-500">Miles Driven</span><span className="text-sm font-medium">{fmtMiles(Number(session.miles_driven))}</span></div>
+                )}
                 <div className="flex justify-between"><span className="text-sm text-gray-500">Margin</span>
                   <span className={`text-sm font-bold ${marginPct === null ? 'text-gray-400' : marginColor(Number(marginPct))}`}>{marginPct === null ? '—' : `${marginPct}%`}</span>
                 </div>

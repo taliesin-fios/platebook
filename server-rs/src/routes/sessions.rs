@@ -323,6 +323,20 @@ fn body_servings(body: &JsonBody) -> Result<Option<i32>, AppError> {
     }
 }
 
+/// Most round-trip miles a session may record.
+pub const MAX_MILES: Decimal = Decimal::from_parts(10_000, 0, 0, false, 0);
+
+/// `miles_driven` from the body: `None` = absent, `Some(None)` = cleared
+/// (null or blank), `Some(Some(miles))` from 0 to [`MAX_MILES`], to a tenth
+/// of a mile. Anything else is a 400.
+fn body_miles(body: &JsonBody) -> Result<Option<Option<Decimal>>, AppError> {
+    body.get("miles_driven")
+        .map(|raw| {
+            crate::routes::opt_bounded_decimal(raw, "miles_driven", Decimal::ZERO, MAX_MILES, 1)
+        })
+        .transpose()
+}
+
 /// GET /api/sessions row.
 #[derive(Debug, Serialize, FromRow, TS)]
 #[ts(export)]
@@ -448,12 +462,14 @@ async fn create(mut t: Tenant, body: JsonBody) -> DbResult<(StatusCode, Json<Ses
     let session_date = body_date(&body, "session_date")?;
     let repeat = body_repeat(&body)?.flatten();
     let servings = body_servings(&body)?.unwrap_or(4);
+    let miles = body_miles(&body)?.flatten();
 
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO sessions (
            account_id, client_id, session_date, session_time, serving_size, session_window_hours,
-           status, service_fee, ingredient_cost, chef_notes, template_name, repeat_every_weeks
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id",
+           status, service_fee, ingredient_cost, chef_notes, template_name, repeat_every_weeks,
+           miles_driven
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id",
     )
     .bind(account)
     .bind(client_id)
@@ -470,6 +486,7 @@ async fn create(mut t: Tenant, body: JsonBody) -> DbResult<(StatusCode, Json<Ses
     .bind(body.opt_text("chef_notes"))
     .bind(body.opt_text("template_name"))
     .bind(repeat)
+    .bind(miles)
     .fetch_one(&mut *t.tx)
     .await?;
 
@@ -503,6 +520,7 @@ async fn update(
         }
     }
     let repeat = body_repeat(&body)?;
+    let miles = body_miles(&body)?;
     // If reassigning the client, the target must exist and be active
     if body.has("client_id")
         && !active_client(&mut t.tx, body_id(body.get("client_id")), account).await?
@@ -544,6 +562,10 @@ async fn update(
     }
     if let Some(r) = repeat {
         sets.push("repeat_every_weeks = ").push_bind_unseparated(r);
+        changed = true;
+    }
+    if let Some(m) = miles {
+        sets.push("miles_driven = ").push_bind_unseparated(m);
         changed = true;
     }
     if body.has("serving_size") {
@@ -669,8 +691,9 @@ async fn clone(
     let new_id: i64 = sqlx::query_scalar(
         "INSERT INTO sessions (
            account_id, client_id, session_date, session_time, serving_size, session_window_hours,
-           status, service_fee, ingredient_cost, chef_notes, template_name
-         ) VALUES ($1, $2, $3, $4, $5, $6, 'Pending', $7, $8, $9, $10) RETURNING id",
+           status, service_fee, ingredient_cost, chef_notes, template_name,
+           miles_driven
+         ) VALUES ($1, $2, $3, $4, $5, $6, 'Pending', $7, $8, $9, $10, $11) RETURNING id",
     )
     .bind(t.account.id)
     .bind(src.client_id)
@@ -682,6 +705,7 @@ async fn clone(
     .bind(src.ingredient_cost)
     .bind(&src.chef_notes)
     .bind(&src.template_name)
+    .bind(src.miles_driven)
     .fetch_one(&mut *t.tx)
     .await?;
     sqlx::query(
@@ -712,9 +736,9 @@ pub struct CompletedSession {
     pub next_session_date: Option<NaiveDate>,
 }
 
-/// Books the follow-up of repeating session `id`: same client, time, menu
-/// and fees, `repeat_every_weeks` later, Pending. A no-op for one-off or
-/// undated sessions and for inactive clients. The unique index on
+/// Books the follow-up of repeating session `id`: same client, time, menu,
+/// fees and miles, `repeat_every_weeks` later, Pending. A no-op for one-off
+/// or undated sessions and for inactive clients. The unique index on
 /// `(account_id, repeat_of)` makes it happen at most once per session.
 /// Returns the follow-up (new or existing), if there is one.
 async fn book_repeat(
@@ -726,12 +750,12 @@ async fn book_repeat(
         "INSERT INTO sessions (
            account_id, client_id, session_date, session_time, serving_size, session_window_hours,
            status, service_fee, ingredient_cost, chef_notes, template_name,
-           repeat_every_weeks, repeat_of
+           repeat_every_weeks, repeat_of, miles_driven
          )
          SELECT s.account_id, s.client_id, s.session_date + s.repeat_every_weeks * 7,
                 s.session_time, s.serving_size, s.session_window_hours, 'Pending',
                 s.service_fee, s.ingredient_cost, s.chef_notes, s.template_name,
-                s.repeat_every_weeks, s.id
+                s.repeat_every_weeks, s.id, s.miles_driven
          FROM sessions s JOIN clients c ON c.id = s.client_id
          WHERE s.id = $1 AND s.account_id = $2
            AND s.repeat_every_weeks IS NOT NULL AND s.session_date IS NOT NULL

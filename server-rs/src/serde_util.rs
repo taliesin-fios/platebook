@@ -95,6 +95,36 @@ pub mod json_text {
     }
 }
 
+/// A JSONB object column (e.g. `settings.mileage_rates`): always a JSON
+/// object, as the generated `Record<…>` types promise; NULL or any other
+/// value comes out as `{}`.
+pub mod json_object {
+    use serde::{Serialize, Serializer};
+    use serde_json::Value;
+
+    pub fn serialize<S: Serializer>(value: &Value, s: S) -> Result<S::Ok, S::Error> {
+        match value {
+            Value::Object(_) => value.serialize(s),
+            _ => s
+                .serialize_map(Some(0))
+                .and_then(serde::ser::SerializeMap::end),
+        }
+    }
+}
+
+/// An amount kept in a JSONB value, as a JSON number or numeric text, as an
+/// exact decimal (`0.655` stays 0.655). `None` for anything else.
+pub fn json_decimal(v: &serde_json::Value) -> Option<rust_decimal::Decimal> {
+    let text = match v {
+        serde_json::Value::Number(n) => n.to_string(),
+        serde_json::Value::String(s) => s.trim().to_string(),
+        _ => return None,
+    };
+    text.parse()
+        .ok()
+        .or_else(|| rust_decimal::Decimal::from_scientific(&text).ok())
+}
+
 #[cfg(test)]
 mod tests {
     use serde::{Deserialize, Serialize};
@@ -152,6 +182,35 @@ mod tests {
         assert_eq!(out(Some(serde_json::json!(7))), r#"{"v":[]}"#);
         assert_eq!(out(Some(serde_json::Value::Null)), r#"{"v":[]}"#);
         assert_eq!(out(None), r#"{"v":[]}"#);
+    }
+
+    #[test]
+    fn json_object_columns_always_serialize_as_objects() {
+        #[derive(Serialize)]
+        struct T {
+            #[serde(serialize_with = "super::json_object::serialize")]
+            v: serde_json::Value,
+        }
+        let out = |v| serde_json::to_string(&T { v }).unwrap();
+        assert_eq!(
+            out(serde_json::json!({"2025": 0.7})),
+            r#"{"v":{"2025":0.7}}"#
+        );
+        assert_eq!(out(serde_json::Value::Null), r#"{"v":{}}"#);
+        assert_eq!(out(serde_json::json!([1])), r#"{"v":{}}"#);
+    }
+
+    #[test]
+    fn json_decimals_are_exact() {
+        let d = |s: &str| s.parse::<rust_decimal::Decimal>().unwrap();
+        let j = |v: serde_json::Value| super::json_decimal(&v);
+        assert_eq!(j(serde_json::json!(0.655)), Some(d("0.655")));
+        assert_eq!(j(serde_json::json!(1)), Some(d("1")));
+        assert_eq!(j(serde_json::json!(" 0.7 ")), Some(d("0.7")));
+        assert_eq!(j(serde_json::json!(1e-7)), Some(d("0.0000001")));
+        assert_eq!(j(serde_json::json!("abc")), None);
+        assert_eq!(j(serde_json::json!(true)), None);
+        assert_eq!(j(serde_json::Value::Null), None);
     }
 
     #[test]

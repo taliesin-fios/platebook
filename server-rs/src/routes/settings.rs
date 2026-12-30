@@ -16,6 +16,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get};
 use axum::{Json, Router};
 use regex::Regex;
+use rust_decimal::Decimal;
 use serde::Serialize;
 use serde_json::{Value, json};
 use sqlx::{Postgres, QueryBuilder};
@@ -83,6 +84,9 @@ pub struct SettingsResponse {
     pub slug: String,
     pub account_email: String,
     pub ai_configured: bool,
+    /// Years with sessions that have miles (not Cancelled), newest first: the
+    /// years the Mileage rates card lists besides the current one.
+    pub mileage_years: Vec<i32>,
 }
 
 /// JS `.length` (UTF-16 code units).
@@ -94,11 +98,22 @@ async fn with_meta(state: &AppState, tx: &mut Tx, account_id: i64) -> DbResult<S
     let settings = accounts::get_settings(tx, account_id).await?;
     let account = accounts::get_account(tx, account_id).await?;
     let ai = crate::llm::load_settings(tx, account_id).await?;
+    let mileage_years: Vec<i32> = sqlx::query_scalar(
+        "SELECT DISTINCT EXTRACT(YEAR FROM session_date)::int AS year
+         FROM sessions
+         WHERE account_id = $1 AND miles_driven IS NOT NULL
+           AND session_date IS NOT NULL AND status != 'Cancelled'
+         ORDER BY year DESC",
+    )
+    .bind(account_id)
+    .fetch_all(&mut **tx)
+    .await?;
     Ok(SettingsResponse {
         settings,
         slug: account.as_ref().map(|a| a.slug.clone()).unwrap_or_default(),
         account_email: account.map(|a| a.email).unwrap_or_default(),
         ai_configured: crate::llm::resolve(state, account_id, &ai).is_ok(),
+        mileage_years,
     })
 }
 
@@ -226,6 +241,20 @@ async fn put_settings(
         changed = true;
     }
 
+    if let Some(raw) = body.get("mileage_rates") {
+        let patch = mileage_rates(raw)?;
+        // Read under a row lock so two saves of different years both stick.
+        let saved: Option<Value> = sqlx::query_scalar(
+            "SELECT mileage_rates FROM settings WHERE account_id = $1 FOR UPDATE",
+        )
+        .bind(id)
+        .fetch_optional(&mut *t.tx)
+        .await?;
+        let rates = merge_mileage_rates(saved.as_ref(), patch)?;
+        sets.push("mileage_rates = ").push_bind_unseparated(rates);
+        changed = true;
+    }
+
     if let Some(raw) = body.get("logo_base64") {
         let logo = if js::truthy(raw) { Some(raw) } else { None };
         let logo = match logo {
@@ -256,6 +285,98 @@ async fn put_settings(
     let res = with_meta(&state, &mut t.tx, id).await?;
     t.tx.commit().await?;
     Ok(Json(res))
+}
+
+/// Highest mileage rate accepted, in dollars per mile. Not a default: there
+/// is none, the chef enters their own for each year (their tax adviser's, or
+/// the IRS standard rate for the year).
+pub const MAX_MILEAGE_RATE: Decimal = Decimal::from_parts(10, 0, 0, false, 0);
+
+/// Years a mileage rate may be set for.
+pub const MILEAGE_YEARS: std::ops::RangeInclusive<i32> = 2000..=2100;
+
+/// Most years `settings.mileage_rates` may hold.
+pub const MAX_MILEAGE_YEARS: usize = 50;
+
+/// A change to `settings.mileage_rates`: rates to set and years to clear.
+#[derive(Debug, PartialEq)]
+pub enum MileageRatesPatch {
+    /// `null`: clear every year.
+    ClearAll,
+    /// Each year in the body: `Some(rate)` sets it, `None` (null or blank)
+    /// clears it. Years not in the body keep their rate.
+    Years(Vec<(String, Option<Decimal>)>),
+}
+
+/// `mileage_rates` for PUT /api/settings: `null` clears every year; an object
+/// of year to rate changes only the years it names (so a save from Profit &
+/// Loss can set one year). Years are `"2000"` to `"2100"`; a rate is dollars
+/// per mile from 0 to [`MAX_MILEAGE_RATE`], kept to a tenth of a cent
+/// ($0.655), and null or blank clears that year. Anything else is a 400.
+pub fn mileage_rates(raw: &Value) -> Result<MileageRatesPatch, AppError> {
+    let obj = match raw {
+        Value::Null => return Ok(MileageRatesPatch::ClearAll),
+        Value::Object(o) => o,
+        _ => return Err(AppError::validation("mileage_rates must be an object")),
+    };
+    let mut years = Vec::with_capacity(obj.len());
+    for (key, v) in obj {
+        let year = (key.len() == 4 && key.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| key.parse::<i32>().ok())
+            .flatten()
+            .filter(|y| MILEAGE_YEARS.contains(y))
+            .ok_or_else(|| {
+                AppError::validation(format!(
+                    "mileage_rates years must be from {} to {}",
+                    MILEAGE_YEARS.start(),
+                    MILEAGE_YEARS.end()
+                ))
+            })?;
+        let rate = crate::routes::opt_bounded_decimal(
+            v,
+            &format!("mileage_rates.{year}"),
+            Decimal::ZERO,
+            MAX_MILEAGE_RATE,
+            3,
+        )?;
+        years.push((year.to_string(), rate));
+    }
+    Ok(MileageRatesPatch::Years(years))
+}
+
+/// Applies `patch` to the saved `settings.mileage_rates` (`None` when the
+/// account has no settings row yet) and returns the object to store, with
+/// rates as JSON numbers. More than [`MAX_MILEAGE_YEARS`] years is a 400.
+pub fn merge_mileage_rates(
+    saved: Option<&Value>,
+    patch: MileageRatesPatch,
+) -> Result<Value, AppError> {
+    let mut rates = match (saved, &patch) {
+        (_, MileageRatesPatch::ClearAll) => serde_json::Map::new(),
+        (Some(Value::Object(o)), _) => o.clone(),
+        _ => serde_json::Map::new(),
+    };
+    if let MileageRatesPatch::Years(years) = patch {
+        for (year, rate) in years {
+            match rate {
+                Some(rate) => {
+                    rates.insert(year, json!(rate));
+                }
+                None => {
+                    rates.remove(&year);
+                }
+            }
+        }
+    }
+    if rates.len() > MAX_MILEAGE_YEARS {
+        return Err(AppError::validation(format!(
+            "mileage_rates can hold at most {MAX_MILEAGE_YEARS} years"
+        )));
+    }
+    // Years in order, so the stored object reads like the Settings card.
+    let mut sorted: Vec<_> = rates.into_iter().collect();
+    sorted.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(Value::Object(sorted.into_iter().collect()))
 }
 
 /// Numeric keys of `settings.cake_pricing` and their allowed ranges.
@@ -604,6 +725,102 @@ mod tests {
                 "cakes_per_month": 12.0,
                 "round_to": 5
             })
+        );
+    }
+
+    #[test]
+    fn mileage_rates_change_only_the_years_named() {
+        let d = |s: &str| s.parse::<Decimal>().unwrap();
+        assert_eq!(
+            mileage_rates(&Value::Null).unwrap(),
+            MileageRatesPatch::ClearAll
+        );
+        let patch = mileage_rates(&json!({
+            "2025": 0.7, "2024": "0.655", "2023": "", "2022": null, "2021": 0.6555, "2020": 0,
+            "2000": "10", "2100": 1
+        }))
+        .unwrap();
+        assert_eq!(
+            patch,
+            MileageRatesPatch::Years(vec![
+                ("2025".into(), Some(d("0.7"))),
+                ("2024".into(), Some(d("0.655"))),
+                ("2023".into(), None),
+                ("2022".into(), None),
+                ("2021".into(), Some(d("0.656"))),
+                ("2020".into(), Some(d("0"))),
+                ("2000".into(), Some(d("10"))),
+                ("2100".into(), Some(d("1"))),
+            ])
+        );
+        let saved = json!({ "2023": 0.6, "2019": 0.58, "2025": 0.1 });
+        let merged = merge_mileage_rates(Some(&saved), patch).unwrap();
+        assert_eq!(
+            merged,
+            json!({
+                "2000": 10.0, "2019": 0.58, "2020": 0.0, "2021": 0.656, "2024": 0.655,
+                "2025": 0.7, "2100": 1.0
+            })
+        );
+        assert_eq!(
+            merged.as_object().unwrap().keys().collect::<Vec<_>>(),
+            ["2000", "2019", "2020", "2021", "2024", "2025", "2100"],
+            "years in order"
+        );
+        assert_eq!(
+            merge_mileage_rates(Some(&saved), MileageRatesPatch::ClearAll).unwrap(),
+            json!({})
+        );
+        assert_eq!(
+            merge_mileage_rates(None, mileage_rates(&json!({ "2026": 0.7 })).unwrap()).unwrap(),
+            json!({ "2026": 0.7 })
+        );
+    }
+
+    #[test]
+    fn mileage_rates_refuse_bad_years_rates_and_shapes() {
+        for bad in [json!([0.7]), json!("0.7"), json!(0.7), json!(true)] {
+            let err = mileage_rates(&bad).expect_err("refused");
+            assert_eq!(err.message, "mileage_rates must be an object", "{bad}");
+        }
+        for year in [
+            "1999", "2101", "25", "02025", "20x5", " 2025", "+202", "year",
+        ] {
+            let err = mileage_rates(&json!({ year: 0.7 })).expect_err(year);
+            assert_eq!(err.status, axum::http::StatusCode::BAD_REQUEST);
+            assert!(err.message.contains("from 2000 to 2100"), "{}", err.message);
+        }
+        for rate in [
+            json!(-0.1),
+            json!(10.5),
+            json!("70 cents"),
+            json!("6.55e-1"),
+            json!(true),
+            json!({}),
+        ] {
+            let err = mileage_rates(&json!({ "2025": rate })).expect_err("refused");
+            assert!(
+                err.message.contains("mileage_rates.2025"),
+                "{}",
+                err.message
+            );
+        }
+        // At most 50 years, counting the ones already saved.
+        let fifty: serde_json::Map<String, Value> =
+            (2000..2050).map(|y| (y.to_string(), json!(0.5))).collect();
+        let saved = Value::Object(fifty);
+        let one_more = mileage_rates(&json!({ "2050": 0.5 })).unwrap();
+        let err = merge_mileage_rates(Some(&saved), one_more).expect_err("51 years");
+        assert!(err.message.contains("at most 50 years"), "{}", err.message);
+        // Changing or clearing one of the fifty is fine.
+        let change = mileage_rates(&json!({ "2049": 0.6, "2000": "" })).unwrap();
+        assert_eq!(
+            merge_mileage_rates(Some(&saved), change)
+                .unwrap()
+                .as_object()
+                .unwrap()
+                .len(),
+            49
         );
     }
 

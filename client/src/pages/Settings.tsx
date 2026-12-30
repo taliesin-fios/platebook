@@ -12,6 +12,8 @@ import { apiCall, errorMessage } from '../hooks/useApi';
 import { SettingsContext, useAuth } from '../App';
 import { SERVICE_TYPES, APP_AUTHOR, APP_NAME, APP_REPO_URL, APP_TAGLINE, APP_VERSION, bookingUrl, dollarsToCents, centsToDollars, TIMEZONE_OPTIONS, browserTimeZone } from '../constants';
 import type { Settings as SettingsData } from '../types';
+import { localTodayStr } from '../utils/dateUtils';
+import { mileageRateError, mileageYearError, mileageYears } from '../utils/mileage';
 
 const Label = ({ children, htmlFor }: { children: ReactNode; htmlFor?: string }) => (
   <label htmlFor={htmlFor} className="block text-sm font-medium text-gray-700 mb-1.5">{children}</label>
@@ -20,6 +22,15 @@ const Label = ({ children, htmlFor }: { children: ReactNode; htmlFor?: string })
 const SectionHeader = ({ children }: { children: ReactNode }) => (
   <h2 className="font-display text-base font-semibold text-green-dark mb-3 mt-1">{children}</h2>
 );
+
+/** One rate input per year the card lists, filled with the saved rates. */
+function rateDraftsFrom(d: SettingsData): Record<string, string> {
+  const thisYear = Number(localTodayStr().slice(0, 4));
+  const rates = d.mileage_rates;
+  return Object.fromEntries(
+    mileageYears(thisYear, rates, d.mileage_years).map(y => [String(y), y in rates ? String(rates[y]) : '']),
+  );
+}
 
 export default function Settings() {
   const { show } = useToast();
@@ -31,6 +42,9 @@ export default function Settings() {
   const [clearConfirm, setClearConfirm] = useState(false);
   const [saving,       setSaving]       = useState(false);
   const [logoPreview,  setLogoPreview]  = useState<string | null>(null);
+  // Mileage rates as typed, by year ('' = no rate for that year).
+  const [rateDrafts,   setRateDrafts]   = useState<Record<string, string>>({});
+  const [addYear,      setAddYear]      = useState('');
   const logoInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -39,6 +53,7 @@ export default function Settings() {
       .then((d: SettingsData) => {
         setSettings(d);
         setDeposit(centsToDollars(d.deposit_cents));
+        setRateDrafts(rateDraftsFrom(d));
         if (d.logo_base64) setLogoPreview(d.logo_base64);
       })
       .catch(() => {});
@@ -49,12 +64,26 @@ export default function Settings() {
 
   const handleSave = async () => {
     if (!settings) return;
+    for (const [year, text] of Object.entries(rateDrafts)) {
+      const rateProblem = mileageRateError(year, text);
+      if (rateProblem) { show(rateProblem, 'error'); return; }
+    }
     setSaving(true);
     try {
       // cake_pricing is saved by the cake calculator; sending a stale copy back would undo it.
-      const { slug: _slug, account_email: _email, ai_configured: _ai, cake_pricing: _cake, ...fields } = settings;
-      const saved = await apiCall<SettingsData>('/api/settings', 'PUT', { ...fields, deposit_cents: dollarsToCents(deposit) });
+      const {
+        slug: _slug, account_email: _email, ai_configured: _ai, cake_pricing: _cake,
+        mileage_rates: _rates, mileage_years: _years, ...fields
+      } = settings;
+      // Every listed year: blank clears that year's rate, the others keep theirs.
+      const mileage_rates = Object.fromEntries(Object.entries(rateDrafts).map(([y, t]) => [y, t.trim()]));
+      const saved = await apiCall<SettingsData>('/api/settings', 'PUT', {
+        ...fields,
+        deposit_cents: dollarsToCents(deposit),
+        mileage_rates,
+      });
       setSettings(saved);
+      setRateDrafts(rateDraftsFrom(saved));
       show('Settings saved', 'success');
       refreshSettings?.(); // Refresh global context so Dashboard header updates immediately
     } catch (err) {
@@ -62,6 +91,14 @@ export default function Settings() {
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleAddYear = () => {
+    const problem = mileageYearError(addYear);
+    if (problem) { show(problem, 'error'); return; }
+    const year = addYear.trim();
+    setRateDrafts(prev => (year in prev ? prev : { ...prev, [year]: '' }));
+    setAddYear('');
   };
 
   // Turning a reminder on also fills in this device's time zone if none is set,
@@ -308,6 +345,60 @@ export default function Settings() {
                 onChange={e => set('invoice_prefix', e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} placeholder="INV" />
               <p className="text-xs text-gray-400 mt-1">Invoices are numbered {settings.invoice_prefix || 'INV'}-{new Date().getFullYear()}-0001, 0002…</p>
             </div>
+          </div>
+        </div>
+
+        {/* Mileage rates, one per year */}
+        <div className="card" id="mileage">
+          <SectionHeader>Mileage rates</SectionHeader>
+          <p id="settings-mileage-help" className="text-xs text-gray-500 mb-3">
+            Profit &amp; Loss counts the miles you enter on each session at the rate for the session&apos;s
+            year, in dollars per mile. Use the rate your tax adviser gives you, or the IRS standard mileage
+            rate for that year. Each year keeps its own rate, so a new year&apos;s rate leaves past years as
+            they were, and fixing a year&apos;s rate updates that year&apos;s Profit &amp; Loss. Leave a year
+            blank if you don&apos;t track mileage.
+          </p>
+          <div className="space-y-3">
+            {Object.keys(rateDrafts).sort((a, b) => Number(b) - Number(a)).map(year => (
+              <div key={year} className="flex items-center gap-3">
+                <label htmlFor={`settings-mileage-rate-${year}`} className="text-sm font-medium text-gray-700 w-40 shrink-0">
+                  {year} rate ($ per mile)
+                </label>
+                <div className="relative flex-1">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">$</span>
+                  <input id={`settings-mileage-rate-${year}`}
+                    type="text"
+                    inputMode="decimal"
+                    autoComplete="off"
+                    placeholder="Not set"
+                    aria-describedby="settings-mileage-help"
+                    value={rateDrafts[year]}
+                    onChange={e => setRateDrafts(prev => ({ ...prev, [year]: e.target.value }))}
+                    className="pl-7"
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="flex items-end gap-2 mt-3">
+            <div>
+              <Label htmlFor="settings-mileage-add-year">Add a year</Label>
+              <input id="settings-mileage-add-year"
+                type="text"
+                inputMode="numeric"
+                autoComplete="off"
+                maxLength={4}
+                placeholder="YYYY"
+                value={addYear}
+                onChange={e => setAddYear(e.target.value)}
+                onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleAddYear(); } }}
+                className="w-24"
+              />
+            </div>
+            <button type="button" onClick={handleAddYear}
+              className="px-3 py-2 text-sm font-medium text-navy-mid border border-navy-mid rounded-lg">
+              Add year
+            </button>
           </div>
         </div>
 

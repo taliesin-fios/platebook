@@ -53,6 +53,7 @@
         "remind_chef": 0,
         "timezone": null,
         "cake_pricing": null,
+        "mileage_rates": {},
         "service_types": [
           "Meal prep",
           "Dinner party"
@@ -60,7 +61,8 @@
         "updated_at": "2026-10-16 19:09:37",
         "slug": "alpha-kitchen",
         "account_email": "alpha.kitchen@example.com",
-        "ai_configured": false
+        "ai_configured": false,
+        "mileage_years": []
       },
       "/api/clients": [
         {
@@ -196,6 +198,7 @@
             "client_reminder_sent_at": null,
             "chef_reminder_sent_at": null,
             "pdf_email_failed_at": null,
+            "miles_driven": null,
             "account_id": 1,
             "dish_count": 1
           },
@@ -219,6 +222,7 @@
             "client_reminder_sent_at": null,
             "chef_reminder_sent_at": null,
             "pdf_email_failed_at": null,
+            "miles_driven": null,
             "account_id": 1,
             "dish_count": 1
           }
@@ -983,6 +987,7 @@
           "client_reminder_sent_at": null,
           "chef_reminder_sent_at": null,
           "pdf_email_failed_at": null,
+          "miles_driven": null,
           "account_id": 1,
           "client_name": "Alpha Kitchen Client",
           "client_email": "jo@example.com",
@@ -1011,6 +1016,7 @@
           "client_reminder_sent_at": null,
           "chef_reminder_sent_at": null,
           "pdf_email_failed_at": null,
+          "miles_driven": null,
           "account_id": 1,
           "client_name": "Alpha Kitchen Client",
           "client_email": "jo@example.com",
@@ -1040,6 +1046,7 @@
         "client_reminder_sent_at": null,
         "chef_reminder_sent_at": null,
         "pdf_email_failed_at": null,
+        "miles_driven": null,
         "account_id": 1,
         "client_name": "Alpha Kitchen Client",
         "client_email": "jo@example.com",
@@ -1336,6 +1343,7 @@
           "remind_chef": 0,
           "timezone": null,
           "cake_pricing": null,
+          "mileage_rates": {},
           "service_types": "[\"Meal prep\",\"Dinner party\"]",
           "updated_at": "2026-10-16 19:09:37"
         },
@@ -3267,6 +3275,7 @@
             "client_reminder_sent_at": null,
             "chef_reminder_sent_at": null,
             "pdf_email_failed_at": null,
+            "miles_driven": null,
             "account_id": 1
           },
           {
@@ -3289,6 +3298,7 @@
             "client_reminder_sent_at": null,
             "chef_reminder_sent_at": null,
             "pdf_email_failed_at": null,
+            "miles_driven": null,
             "account_id": 1
           }
         ],
@@ -3576,6 +3586,7 @@
         "remind_chef": 0,
         "timezone": null,
         "cake_pricing": null,
+        "mileage_rates": {},
         "service_types": [
           "Meal prep",
           "Dinner party"
@@ -3583,7 +3594,8 @@
         "updated_at": "2026-10-16 19:09:37",
         "slug": "beta-bistro",
         "account_email": "beta.bistro@example.com",
-        "ai_configured": false
+        "ai_configured": false,
+        "mileage_years": []
       },
       "/api/clients": [
         {
@@ -3679,6 +3691,7 @@
             "client_reminder_sent_at": null,
             "chef_reminder_sent_at": null,
             "pdf_email_failed_at": null,
+            "miles_driven": null,
             "account_id": 2,
             "dish_count": 1
           }
@@ -3773,6 +3786,7 @@
           "client_reminder_sent_at": null,
           "chef_reminder_sent_at": null,
           "pdf_email_failed_at": null,
+          "miles_driven": null,
           "account_id": 2,
           "client_name": "Beta Bistro Client",
           "client_email": "jo@example.com",
@@ -3802,6 +3816,7 @@
         "client_reminder_sent_at": null,
         "chef_reminder_sent_at": null,
         "pdf_email_failed_at": null,
+        "miles_driven": null,
         "account_id": 2,
         "client_name": "Beta Bistro Client",
         "client_email": "jo@example.com",
@@ -3938,6 +3953,7 @@
           "remind_chef": 0,
           "timezone": null,
           "cake_pricing": null,
+          "mileage_rates": {},
           "service_types": "[\"Meal prep\",\"Dinner party\"]",
           "updated_at": "2026-10-16 19:09:37"
         },
@@ -4037,6 +4053,7 @@
             "client_reminder_sent_at": null,
             "chef_reminder_sent_at": null,
             "pdf_email_failed_at": null,
+            "miles_driven": null,
             "account_id": 2
           }
         ],

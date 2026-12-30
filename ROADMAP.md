@@ -23,13 +23,13 @@ Sizes are rough: **S** is under a day, **M** is a few days, **L** is a week or m
 ## Known limitations
 
 - **Online payments are beta, and suit one chef per server.** `PAYMENTS_MODE=stripe` uses one Stripe account for the whole server, so on a server hosting several chefs every chef's client payments would go to that one account. Payments for many chefs on one server would need each chef to connect their own Stripe account (Stripe Connect); that's not planned until chefs ask for it.
-- **The P&L has no mileage.** The first version covers revenue, ingredient costs and sales tax. Mileage needs a per-session field and a per-account rate setting (no hardcoded rate), so it is a follow-up.
 - **Allergen detection is advisory only.** It matches keywords in ingredient names (`detectAllergens`). It is not a certified check, and a chef must always confirm allergens with the client.
 
 ## Done
 
 - **v0.4.0 (released 2026-11-24, tag `v0.4.0`):** invite-only sign-up (migration 0012), a public demo account that resets itself, a first-run tour and in-app guide, server-side allergen checks that block conflicting sessions and an honest meal-plan PDF, Undo for deleted clients, keyboard and screen-reader fixes, and a welcome page and README that present Platebook as self-hosted software.
 - **P&L / tax export (in v0.3.0):** a monthly Profit & Loss card on the Costs page with CSV export. Cash basis, no mileage yet.
+- **Mileage in the P&L (unreleased):** round-trip miles per session and a mileage rate per year in Settings (no default rate), so each year's miles count at that year's rate; the P&L and its CSV add miles, mileage and net after mileage (migration 0017).
 - **v0.3.0 (released 2026-11-04, tag `v0.3.0` on `22f9406`):** clients pay the booking deposit online from their booking page and invoices from their invoice link (Stripe), with working return pages, retries that can't double-charge, the webhook marking them paid, and copyable client links for the chef.
 - **v0.2.0 (released 2026-11-02, tag `v0.2.0` on `7c27e62`):** failed booking emails (the client's confirmation and the chef's new-booking alert) are remembered and shown on the Client Intakes page, with **Try again** for the confirmation. A client's booking link no longer exposes the chef's private notes. Inquiries can be deleted and restored without losing their history, and each shows its payment history. The deletion rule for every table is in `ARCHITECTURE.md`. The dashboard's Collected (MTD) tile shows a trend against the same days of last month.
 - **v0.1.1 (never published; part of v0.2.0):** failed meal-plan and invoice emails are remembered and shown with **Try again**, every email gets one automatic retry, and "today", "this month" and "overdue" follow the account's time zone.

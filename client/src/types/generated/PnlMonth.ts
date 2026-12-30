@@ -11,4 +11,24 @@ month: number, revenue: number, sales_tax: number,
 /**
  * Sessions' ingredient costs plus the materials of paid invoices without a session.
  */
-ingredient_costs: number, net: number, invoices_paid: number, sessions: number, };
+ingredient_costs: number, 
+/**
+ * Revenue less ingredient costs (before mileage).
+ */
+net: number, invoices_paid: number, sessions: number, 
+/**
+ * Round-trip miles of the month's sessions.
+ */
+miles: number, 
+/**
+ * Those miles at the year's rate, in dollars.
+ */
+mileage: number, 
+/**
+ * Miles counted at $0 in `mileage` because the year has no rate.
+ */
+miles_without_rate: number, 
+/**
+ * `net` less `mileage`.
+ */
+net_after_mileage: number, };
