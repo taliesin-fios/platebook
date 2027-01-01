@@ -181,7 +181,7 @@ jobs:
       # Screenshots of failed steps (synthetic data only).
       - name: Upload failure screenshots
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-test-results
           path: tests/e2e/test-results
