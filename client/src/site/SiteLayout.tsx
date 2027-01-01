@@ -3,6 +3,7 @@
 
 import { type ReactNode, useEffect } from 'react';
 import { Link, useLocation, useNavigationType } from 'react-router';
+import { useAuth } from '../App';
 import { APP_AUTHOR, APP_NAME, APP_REPO_URL, CONTACT_URL } from '../constants';
 import './site.css';
 
@@ -14,7 +15,7 @@ import './site.css';
  */
 interface SiteLayoutProps {
   children: ReactNode;
-  /** The header's link on the right (Sign in unless given). */
+  /** The header's link on the right (Sign in, or back to the app for a signed-in chef, unless given). */
   action?: ReactNode;
   className?: string;
 }
@@ -32,13 +33,14 @@ function useScrollOnOpen() {
 
 export default function SiteLayout({ children, action, className = '' }: SiteLayoutProps) {
   useScrollOnOpen();
+  const { chef } = useAuth();
   return (
     <div className={`site ${className}`}>
       <a href="#main" className="site-skip">Skip to content</a>
       <header className="site-header">
         <div className="site-w">
           <Link to="/welcome" className="site-brand">{APP_NAME}</Link>
-          {action ?? <Link to="/login">Sign in</Link>}
+          {action ?? (chef ? <Link to="/">Open {APP_NAME}</Link> : <Link to="/login">Sign in</Link>)}
         </div>
       </header>
       <main id="main" tabIndex={-1}>{children}</main>

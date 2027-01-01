@@ -14,6 +14,8 @@ test('a visitor reads the home page, prices a cake and takes the numbers to the 
   await inviteOnly(page);
   const errors = watchErrors(page);
   const writes = [];
+  const outside = [];
+  page.on('request', (req) => { if (/^https?:/.test(req.url()) && new URL(req.url()).origin !== new URL(page.url()).origin && page.url() !== 'about:blank') outside.push(req.url()); });
   page.on('request', (req) => { if (req.method() !== 'GET') writes.push(`${req.method()} ${req.url()}`); });
 
   await page.goto('/');
@@ -46,6 +48,7 @@ test('a visitor reads the home page, prices a cake and takes the numbers to the 
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
 
   expect(writes).toEqual([]);
+  expect(outside, 'the website asks no other host for anything').toEqual([]);
   expect(errors).toEqual([]);
 });
 
@@ -66,10 +69,16 @@ test('a cake already saved in the full calculator is replaced only if the visito
   await expect(page.getByLabel('Cake batter cost')).toHaveValue('9');
 
   await page.goBack();
-  await page.getByLabel('Ingredients').fill('30');
+  await expect(page.getByLabel('Ingredients')).toHaveValue('30'); // still what they typed
   page.once('dialog', (d) => d.accept());
   await page.getByRole('link', { name: 'Open the full calculator' }).click();
   await expect(page.getByLabel('Ingredients cost')).toHaveValue('30');
+});
+
+test('the untouched example carries over too when nothing is saved', async ({ page }) => {
+  await page.goto('/welcome');
+  await page.getByRole('link', { name: 'Open the full calculator' }).click();
+  await expect(page.getByTestId('cake-price')).toHaveText('$235.00');
 });
 
 test('the home page works by keyboard, and its pictures load', async ({ page }) => {
@@ -119,6 +128,28 @@ test('a signed-in chef can read the privacy page', async ({ page, chef }) => {
   await page.goto('/privacy');
   await expect(page.getByRole('heading', { level: 1, name: 'Privacy and your data' })).toBeVisible();
   await expect(page).toHaveTitle('Privacy and your data | Menustead');
+  // Back into the app, not to sign in again, with the business's name as the title.
+  const header = page.getByRole('banner');
+  await expect(header.getByRole('link', { name: 'Sign in' })).toHaveCount(0);
+  await header.getByRole('link', { name: 'Open Menustead' }).click();
+  await expect(page).toHaveTitle(/^E2E Kitchen/);
+});
+
+test('the hero words and phones never overlap', async ({ page }) => {
+  await page.goto('/welcome');
+  for (const width of [768, 900, 1024, 1099, 1100, 1180, 1366]) {
+    await page.setViewportSize({ width, height: 800 });
+    const overlaps = await page.locator('.site-hero').evaluate((hero) => {
+      const words = [...hero.querySelectorAll('h1, p, .site-btn')].map((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return range.getBoundingClientRect();
+      });
+      const phones = [...hero.querySelectorAll('.site-phones > div')].map((el) => el.getBoundingClientRect());
+      return words.some((w) => phones.some((p) => w.left < p.right && p.left < w.right && w.top < p.bottom && p.top < w.bottom));
+    });
+    expect(overlaps, `${width}px`).toBe(false);
+  }
 });
 
 test('the public pages fit a small phone and a desktop', async ({ page }) => {

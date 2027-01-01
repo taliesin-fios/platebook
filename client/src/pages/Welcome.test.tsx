@@ -8,7 +8,7 @@ import { CONTACT_URL, INVITE_REQUEST_URL } from '../constants';
 import Privacy from './Privacy';
 import Welcome from './Welcome';
 
-const status = vi.hoisted(() => ({ open: false, demo: false, invite_only: true, loading: false }));
+const status = vi.hoisted(() => ({ open: false, demo: false, invite_only: true, loading: false, failed: false }));
 vi.mock('../hooks/useSignupOpen', () => ({ useSignupStatus: () => status }));
 vi.mock('../components/TryDemoButton', () => ({ default: () => <button>Try the live demo</button> }));
 
@@ -17,7 +17,7 @@ const hero = (html: string) => html.slice(html.indexOf('<section class="site-her
 const count = (html: string, text: string) => html.split(text).length - 1;
 
 describe('home page', () => {
-  beforeEach(() => { Object.assign(status, { open: false, demo: false, invite_only: true, loading: false }); });
+  beforeEach(() => { Object.assign(status, { open: false, demo: false, invite_only: true, loading: false, failed: false }); });
 
   it('asks for an invite on an invite-only server, with one button in the hero', () => {
     status.demo = true;
@@ -32,6 +32,11 @@ describe('home page', () => {
 
   it('shows the same while the server has not answered yet', () => {
     Object.assign(status, { open: true, invite_only: false, loading: true });
+    expect(hero(render())).toContain('Request an invite');
+  });
+
+  it('does not offer a sign-up when the check fails', () => {
+    Object.assign(status, { open: true, invite_only: false, failed: true });
     expect(hero(render())).toContain('Request an invite');
   });
 

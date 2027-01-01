@@ -13,6 +13,7 @@ import { snapshots } from './offline/snapshotStore';
 import { isNetworkError, isUnreachableStatus, useOnline, useRecheckWhileUnreachable } from './offline/network';
 import { registerServiceWorker, unregisterServiceWorker } from './pwa/register';
 import { APP_NAME } from './constants';
+import { loadAppFonts } from './utils/appFonts';
 import type { AppSettings, Chef, Settings } from './types';
 // Login and Welcome are loaded eagerly — they're the first thing an
 // unauthenticated visitor sees, and a Suspense flash there would be worse
@@ -157,6 +158,14 @@ function AuthGate({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (authState === 'ok') registerServiceWorker();
   }, [authState]);
+
+  // The app's web fonts, except on the public website, which has its own. At
+  // "/" it isn't known which one this is until the sign-in check answers.
+  const onWebsite = isSitePath(path) || path === '/welcome';
+  const inApp = authState === 'ok' || authState === 'offline' || path !== '/';
+  useEffect(() => {
+    if (inApp && !onWebsite) loadAppFonts();
+  }, [inApp, onWebsite]);
 
   const logout = signOut;
 

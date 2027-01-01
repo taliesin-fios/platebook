@@ -99,9 +99,10 @@ const FAQ: Faq[] = [
 ];
 
 export default function Welcome() {
-  const { open, demo, invite_only, loading } = useSignupStatus();
-  // Until the server answers, show what menustead.com shows, so its button doesn't change under a visitor.
-  const inviteOnly = loading || invite_only;
+  const { open, demo, invite_only, loading, failed } = useSignupStatus();
+  // Until the server answers, or if it doesn't, show what menustead.com shows:
+  // its button then doesn't change under a visitor or offer a sign-up it refuses.
+  const inviteOnly = loading || failed || invite_only;
 
   const cta = inviteOnly
     ? <a href={INVITE_REQUEST_URL} className="site-btn">Request an invite</a>
@@ -122,7 +123,7 @@ export default function Welcome() {
           <div className="site-phones">
             {PHONES.map(([small, large, alt], i) => (
               <div key={large}>
-                <img src={small} srcSet={`${small} 480w, ${large} 640w`} sizes="(min-width: 900px) 274px, 234px"
+                <img src={small} srcSet={`${small} 480w, ${large} 640w`} sizes="(min-width: 1100px) 274px, 234px"
                   width={480} height={1040} alt={alt} fetchPriority={i === 0 ? 'high' : undefined} />
               </div>
             ))}

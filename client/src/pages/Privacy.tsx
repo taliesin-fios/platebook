@@ -30,8 +30,9 @@ export default function Privacy() {
 
         <h2>Visiting this site</h2>
         <p>
-          There are no advertising or analytics trackers. Fonts for some pages load from Google Fonts, which sees
-          your IP address when they do. What you type into the cake price calculator stays in your browser and
+          There are no advertising or analytics trackers. The sign-in, booking and invoice pages and the app itself load
+          their fonts from Google Fonts, which sees your IP address when they do; the home page, the cake price
+          calculator and this page don’t. What you type into the cake price calculator stays in your browser and
           isn’t sent to the server.
         </p>
 
@@ -52,7 +53,7 @@ export default function Privacy() {
         <ul>
           <li><b>The chef</b> sees only their own account. One chef can’t open another’s clients, cook days or invoices.</li>
           <li><b>A client</b> sees their own booking request and invoices through private links, and the PDFs the chef sends. Anyone who has one of those links can open it.</li>
-          <li><b>Anyone</b> can see a chef’s public booking page: business name, logo, location, website and booking policy. No client details are on it.</li>
+          <li><b>Anyone</b> can see a chef’s public booking page: business and chef name, logo, location, website, services and booking policy. No client details are on it.</li>
           <li><b>The server owner</b> and their hosting provider can technically reach the database, its backups and the server logs.</li>
         </ul>
 
@@ -61,7 +62,7 @@ export default function Privacy() {
         <ul>
           <li><b>Email:</b> messages to clients go through the server owner’s email provider.</li>
           <li><b>Online payments:</b> clients pay on Stripe’s own page. {APP_NAME} never sees card numbers.</li>
-          <li><b>AI features:</b> these need an AI key, added by the chef or the server owner. Pasted recipe text goes to the AI provider. Menu suggestions send household size, allergies and food preferences, not the client’s name or contact details.</li>
+          <li><b>AI features:</b> these need an AI key, added by the chef or the server owner. Pasted recipe text goes to the AI provider. Menu suggestions send the household’s type and size, allergies, food preferences and dietary notes, your recipe names, and your business name and location. They don’t send the client’s name or contact details, unless those are typed into the notes.</li>
         </ul>
 
         <h2 id="your-data">Your data: take it or delete it</h2>

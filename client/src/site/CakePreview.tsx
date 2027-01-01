@@ -12,7 +12,7 @@ import { fmtCents } from '../utils/money';
  * The cake calculator on the home page: the full calculator's own state and
  * math (`cakeCalculatorState`, `cakePricing`) behind seven fields, filled in
  * with an example. Nothing is sent to the server. Opening the full calculator
- * after a change takes the numbers along.
+ * takes the numbers along, but never replaces a cake saved there without asking.
  */
 const MAX_TIERS = 3;
 
@@ -25,6 +25,9 @@ const EXAMPLE: CakeCalcState = {
   orderLabor: [{ name: 'Your time', hours: '5' }],
   overheadPerCake: '20',
 };
+
+/** What was last typed here, so it's still there after Back from another page. */
+let lastCake = EXAMPLE;
 
 /** One more tier: the next size up, underneath. */
 function addTier(tiers: Tier[]): Tier[] {
@@ -66,9 +69,13 @@ function Field({ id, label, value, before, after, bad, onChange }: FieldProps) {
 }
 
 export default function CakePreview() {
-  const [cake, setCake] = useState(EXAMPLE);
+  const [cake, setCake] = useState(lastCake);
   const outcome = useMemo(() => priceCake(stateToInput(cake)), [cake]);
-  const change = (patch: Partial<CakeCalcState>) => setCake(c => ({ ...c, ...patch }));
+  const change = (patch: Partial<CakeCalcState>) => {
+    const next = { ...cake, ...patch };
+    lastCake = next;
+    setCake(next);
+  };
 
   const ingredients = cake.ingredients[0].amount;
   const supplies = cake.supplies[0].amount;
@@ -76,9 +83,9 @@ export default function CakePreview() {
 
   // The link opens the full calculator either way; saying no keeps the cake saved there.
   const handOver = () => {
-    if (cake === EXAMPLE) return;
-    if (!wouldReplaceSavedCake(cake)
-      || window.confirm('You already have a cake saved in the full calculator. Replace it with these numbers?')) {
+    if (!wouldReplaceSavedCake(cake)) saveCake(cake);
+    // The example, untouched, isn't worth a question: their own cake stays.
+    else if (cake !== EXAMPLE && window.confirm('You already have a cake saved in the full calculator. Replace it with these numbers?')) {
       saveCake(cake);
     }
   };

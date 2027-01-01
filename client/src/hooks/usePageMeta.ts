@@ -2,6 +2,7 @@
 // Copyright (c) 2026 taliesin-fios. Platebook: https://github.com/taliesin-fios/platebook
 
 import { useEffect } from 'react';
+import { useAppSettings } from '../App';
 import { APP_NAME } from '../constants';
 
 /**
@@ -16,16 +17,18 @@ export const DEFAULT_DESCRIPTION = 'Clients, menus, grocery lists, quotes, invoi
 /**
  * Sets the page's title and description while it's open. The server already
  * sends the same tags for link previews (`server-rs/src/page_meta.rs`), so the
- * values found on open may be this page's own, not the app's.
+ * values found on open may be this page's own, not the app's. A signed-in chef
+ * who leaves for the app gets their business name back as the title.
  */
 export function usePageMeta(title: string, description: string) {
+  const { business_name: businessName } = useAppSettings();
   useEffect(() => {
     const meta = document.querySelector<HTMLMetaElement>('meta[name="description"]');
     document.title = title;
     if (meta) meta.content = description;
     return () => {
-      document.title = DEFAULT_TITLE;
+      document.title = businessName || DEFAULT_TITLE;
       if (meta) meta.content = DEFAULT_DESCRIPTION;
     };
-  }, [title, description]);
+  }, [title, description, businessName]);
 }

@@ -30,8 +30,10 @@ export function writeStored(key: string, value: string) {
 export const loadCake = (): CakeCalcState => parseSavedState(readStored(STATE_KEY));
 export const saveCake = (state: CakeCalcState) => writeStored(STATE_KEY, JSON.stringify(state));
 
+const same = (a: CakeCalcState, b: CakeCalcState) => JSON.stringify(a) === JSON.stringify(b);
+
 /** Whether a cake other than `state` is saved here, so handing `state` over would replace it. */
 export function wouldReplaceSavedCake(state: CakeCalcState): boolean {
-  const saved = JSON.stringify(loadCake());
-  return saved !== JSON.stringify(STARTING_STATE) && saved !== JSON.stringify(state);
+  const saved = loadCake();
+  return !same(saved, STARTING_STATE) && !same(saved, state);
 }
