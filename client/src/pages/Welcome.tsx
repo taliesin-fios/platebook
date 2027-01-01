@@ -2,208 +2,222 @@
 // Copyright (c) 2026 taliesin-fios. Platebook: https://github.com/taliesin-fios/platebook
 
 import { Link } from 'react-router';
-import { APP_AUTHOR, APP_NAME, APP_REPO_URL } from '../constants';
-import { useSignupStatus } from '../hooks/useSignupOpen';
 import TryDemoButton from '../components/TryDemoButton';
+import { APP_NAME, INVITE_REQUEST_URL } from '../constants';
+import { useSignupStatus } from '../hooks/useSignupOpen';
+import CakePreview from '../site/CakePreview';
+import SiteLayout from '../site/SiteLayout';
+import grocery480 from '../site/img/grocery-480.webp';
+import grocery from '../site/img/grocery.webp';
+import invoices480 from '../site/img/invoices-480.webp';
+import invoices from '../site/img/invoices.webp';
+import limits from '../site/img/limits.webp';
+import pnl from '../site/img/pnl.webp';
+import quote480 from '../site/img/quote-480.webp';
+import quote from '../site/img/quote.webp';
+import session from '../site/img/session.webp';
+
+/**
+ * The public home page. Every picture is a real screen of the app with the
+ * demo's sample data, and the copy claims only what the code does today: when
+ * a feature changes, change its words here too.
+ *
+ * Servers other than menustead.com show it as well, so the button and the
+ * invite-only notes follow the server's own sign-up setting.
+ */
+
+// Hero phones: [480px file, 640px file, alt]. The side two repeat screens described further down.
+const PHONES = [
+  [quote480, quote, `An event quote in ${APP_NAME}: $55.00 per guest, $660.00 for 10 guests`],
+  [grocery480, grocery, ''],
+  [invoices480, invoices, ''],
+] as const;
 
 const FEATURES = [
-  { icon: '👥', title: 'Client profiles', body: 'Households, allergies, dietary styles, kitchen equipment and parking notes, all in one place.' },
-  { icon: '📝', title: 'Online booking form', body: 'Share your own booking link. New inquiries land in your inbox with every preference filled in.' },
-  { icon: '✨', title: 'AI recipe import', body: 'Paste a link or any recipe text and it’s parsed into ingredients, times and store sections.' },
-  { icon: '🗓️', title: 'Session planning', body: 'Build menus that fit the time you have, with each household’s allergies and preferences in view.' },
-  { icon: '🛒', title: 'Smart grocery lists', body: 'Ingredients merged and scaled across dishes, sorted by store aisle, ready to check off.' },
-  { icon: '📄', title: 'Meal-plan PDFs', body: 'Branded menus with the dishes and allergies on file, emailed straight to your client.' },
-  { icon: '💳', title: 'Invoices & deposits', body: 'Invoice from a session in one tap, track deposits and see what’s outstanding.' },
-  { icon: '📈', title: 'Profit tracking', body: 'Revenue, grocery costs and margin per session and per client, plus CSV export for tax time.' },
+  {
+    title: 'Quote a dinner by the guest',
+    body: `Enter guests, food cost for each course, your hours, extras and travel. ${APP_NAME} works out a price per guest, the total and the deposit. Download the quote as a PDF, then turn it into an invoice draft.`,
+    src: quote, width: 640, height: 1387,
+    alt: 'Event quote screen: $55.00 per guest, $660.00 total for 10 guests and a $165.00 deposit to book',
+  },
+  {
+    title: 'See who has paid and who hasn’t',
+    body: 'Make an invoice from a cook day or a quote and email it. Drafts, sent, paid and overdue are marked in one list. Ask for a booking deposit and record when it arrives.',
+    src: invoices, width: 640, height: 1387,
+    alt: 'Invoice list with draft, sent, paid and overdue invoices',
+  },
+  {
+    title: 'Know what each job really earned',
+    body: 'Record the fee and what the ingredients cost for each cook day and see the margin straight away. For cakes, work out ingredient costs from package prices.',
+    src: session, width: 640, height: 575,
+    alt: 'Cook day screen: $340.00 service fee, $144.00 ingredient cost, 57.6% gross margin',
+  },
+  {
+    title: 'Profit and loss, with the driving counted',
+    body: 'Paid invoices less ingredient costs, month by month. Add the miles for each job and your own rate per mile, and see what’s left. Export income, expenses and a mileage log for your accountant.',
+    src: pnl, width: 720, height: 1113,
+    alt: 'Profit and Loss for 2026: revenue, costs, mileage and net after mileage for each month',
+  },
+  {
+    title: 'Keep an eye on California’s home kitchen limits',
+    body: 'Optional. Counts meals a day, meals a week and yearly sales against the limits on a California home kitchen permit. It’s a guide: it doesn’t check legal compliance.',
+    src: limits, width: 640, height: 776,
+    alt: 'Home kitchen limits card: 18 of 30 meals today, 18 of 90 this week, $7,206 of $110,442 in 2026 sales',
+  },
 ];
 
-// Hero buttons: a <button> (the demo) and links, sized the same.
-const CTA = 'inline-flex items-center justify-center px-7 py-3.5 rounded-xl text-base leading-6 font-semibold';
-
-const SELF_HOSTING_URL = `${APP_REPO_URL}/blob/main/docs/SELF_HOSTING.md`;
-const FEEDBACK_URL = `${APP_REPO_URL}/discussions`;
-const DATA_URL = `${APP_REPO_URL}/blob/main/docs/DATA.md`;
-
-const HIGHLIGHTS = [
-  ['Each household on file', 'Allergies, preferences and notes for every family you cook for.'],
-  ['Recipes that fit the household', 'Scale a recipe to the people you’re feeding.'],
-  ['One grocery list per cook day', 'Plan the menu, then shop from a single list.'],
-  ['Meal-plan PDFs and invoices', 'Make the client’s meal-plan PDF and your invoice from the same place.'],
-  ['Works on your phone', 'Open it in the browser at the store or in the client’s kitchen.'],
+const WHO = [
+  {
+    title: 'Private chefs',
+    body: 'You cook in clients’ homes, for weekly meal prep, dinner parties and events.',
+    points: [
+      'Allergies, preferences and kitchen notes for each household',
+      'Menus scaled to the people you’re feeding',
+      'One grocery list per cook day, sorted by store section',
+    ],
+  },
+  {
+    title: 'Home bakers',
+    body: 'You sell custom cakes from your own kitchen and need a price you can stand behind.',
+    points: [
+      'Tiers, servings, batches, delivery and tax',
+      'Your hours counted as a cost, not a favor',
+      'A cake price becomes an invoice draft in one tap',
+    ],
+  },
 ];
 
-const WHO = ['In-home personal chefs', 'Weekly meal prep', 'Dinner parties & events', 'Special-diet cooking'];
-
-// A made-up cook day for the illustration beside "What it does".
-const SAMPLE_DISHES = [['Lemon herb chicken', '45 min'], ['Coconut lentil curry', '40 min'], ['Roasted vegetable orzo', '35 min']];
-
-const EYEBROW = 'text-xs font-semibold uppercase tracking-wider text-terracotta';
-
-const STEPS = [
-  ['Choose where to run Menustead', 'Use the demo if enabled, or follow the self-hosting guide to run your own server.'],
-  ['Set up your business', 'Name, services, pricing and booking policy on your own server.'],
-  ['Share your booking link', 'Clients tell you everything you need up front.'],
+interface Faq { q: string; a: string }
+const FAQ_INVITE: Faq[] = [
+  { q: 'What does it cost?', a: 'Nothing during the beta. There’s no paid plan today.' },
+  { q: 'Why is it invite-only?', a: 'It’s an early beta, so new accounts open by invite. The cake price calculator is open to everyone, with no account.' },
+];
+const FAQ: Faq[] = [
+  { q: 'Do I need to install anything?', a: `No, it runs in your phone’s browser. You can add it to your home screen, and the last few cook days you opened, with their grocery lists, still open when there’s no signal.` },
+  { q: 'Can I take my data with me?', a: 'Yes. Export everything from Settings, or delete your account and its data there. Copies can stay in backups until those expire.' },
+  { q: `Is ${APP_NAME} open source?`, a: `No, it’s source-available. You can read the code, change it and run it yourself under the PolyForm Shield license, which doesn’t allow using it to compete with ${APP_NAME}.` },
 ];
 
 export default function Welcome() {
-  const { open: signupOpen, demo, invite_only: inviteOnly } = useSignupStatus();
+  const { open, demo, invite_only, loading } = useSignupStatus();
+  // Until the server answers, show what menustead.com shows, so its button doesn't change under a visitor.
+  const inviteOnly = loading || invite_only;
+
+  const cta = inviteOnly
+    ? <a href={INVITE_REQUEST_URL} className="site-btn">Request an invite</a>
+    : open
+      ? <Link to="/signup" className="site-btn">Create an account</Link>
+      : <Link to="/login" className="site-btn">Sign in</Link>;
+
   return (
-    <div className="min-h-dvh bg-ivory font-sans text-olive">
-      {/* Top bar */}
-      <header className="max-w-5xl mx-auto flex items-center justify-between px-4 py-5">
-        <div className="font-display text-xl font-bold text-green-dark">🍳 {APP_NAME}</div>
-        <Link to="/login" className="text-sm font-semibold text-green-dark hover:underline">Sign in</Link>
-      </header>
-
-      <main>
-      {/* Hero */}
-      <section className="max-w-3xl mx-auto px-4 pt-8 pb-12 text-center">
-        <h1 className="font-display text-3xl sm:text-5xl font-bold leading-tight text-olive">
-          Every household you cook for, in one place.
-        </h1>
-        <p className="mt-5 text-base sm:text-lg text-gray-600 leading-relaxed">
-          {APP_NAME} is a web app for personal chefs. Allergies and preferences, scaled recipes,
-          cook-day grocery lists, meal plans and invoices, kept together for each client household.
-        </p>
-        <div className="mt-8 flex flex-col sm:flex-row gap-3 justify-center">
-          {demo && (
-            <TryDemoButton className={`${CTA} bg-herb text-white shadow-card hover:shadow-card-hover transition-shadow`} />
-          )}
-          {signupOpen && (
-            <Link to="/signup" className={`${CTA} ${demo
-              ? 'bg-white text-green-dark border border-herb'
-              : 'bg-herb text-white shadow-card hover:shadow-card-hover transition-shadow'}`}>
-              Create an account on this server
-            </Link>
-          )}
-          <a href={SELF_HOSTING_URL} target="_blank" rel="noopener noreferrer" className={`${CTA} bg-white text-green-dark border border-gray-200`}>
-            Self-host Menustead
-          </a>
-          <Link to="/login" className={`${CTA} bg-white text-green-dark border border-gray-200`}>
-            I already have an account
-          </Link>
-        </div>
-        {demo && (
-          <p className="mt-3 text-xs text-gray-500">No sign-up needed: the shared demo uses sample data, may be reset at any time, and is not for private information.</p>
-        )}
-        <p className="mt-5 text-sm text-gray-600">
-          Bake cakes? Try the{' '}
-          <Link to="/cake-price-calculator" className="font-semibold text-green-dark underline">free cake price calculator</Link>,
-          no account needed.
-        </p>
-        <ul className="mt-6 flex flex-wrap gap-2 justify-center" aria-label="Who it’s for">
-          {WHO.map(w => (
-            <li key={w} className="bg-sage text-green-dark text-sm font-medium px-3.5 py-1.5 rounded-full">{w}</li>
-          ))}
-        </ul>
-      </section>
-
-      {/* What it does */}
-      <section className="max-w-5xl mx-auto px-4 pb-12" aria-labelledby="what-it-does">
-        <div className="grid gap-8 md:grid-cols-2 items-center">
+    <SiteLayout>
+      <section className="site-hero">
+        <div className="site-w">
           <div>
-            <div className={EYEBROW}>Made for the work</div>
-            <h2 id="what-it-does" className="font-display text-2xl sm:text-3xl font-semibold mt-1 mb-4 text-green-dark">What it does</h2>
-            <ul>
-              {HIGHLIGHTS.map(([title, body]) => (
-                <li key={title} className="relative pl-7 py-2.5 border-b border-gray-200 last:border-0">
-                  <span className="absolute left-0 top-2.5 font-bold text-herb" aria-hidden="true">✓</span>
-                  <span className="font-semibold text-sm">{title}.</span>{' '}
-                  <span className="text-sm text-gray-500">{body}</span>
-                </li>
-              ))}
-            </ul>
+            <h1>Run your home food business from your phone</h1>
+            <p>Clients, menus, quotes, invoices and profit in one web app, for private chefs and home bakers.</p>
+            {cta}
+            {inviteOnly && <p className="site-note">Free during the invite-only beta.</p>}
           </div>
-          <figure className="bg-white rounded-2xl shadow-card p-5">
-            <div aria-hidden="true">
-              <div className="flex justify-between items-center gap-3 py-2.5 border-b border-gray-100 text-sm">
-                <span className="font-semibold text-green-dark">Thursday · A sample family</span>
-                <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-sage text-green-dark">Confirmed</span>
+          <div className="site-phones">
+            {PHONES.map(([small, large, alt], i) => (
+              <div key={large}>
+                <img src={small} srcSet={`${small} 480w, ${large} 640w`} sizes="(min-width: 900px) 274px, 234px"
+                  width={480} height={1040} alt={alt} fetchPriority={i === 0 ? 'high' : undefined} />
               </div>
-              {SAMPLE_DISHES.map(([dish, time]) => (
-                <div key={dish} className="flex justify-between gap-3 py-2.5 border-b border-gray-100 text-sm">
-                  <span>{dish}</span><span className="text-gray-500">{time}</span>
-                </div>
-              ))}
-              <div className="flex justify-between gap-3 py-2.5 border-b border-gray-100 text-sm">
-                <span>Allergies on file</span><span className="text-gray-500">Tree nuts</span>
-              </div>
-              <div className="flex justify-between gap-3 py-2.5 text-sm">
-                <span>Grocery list</span><span className="font-semibold text-green-dark">1 list, sorted by aisle</span>
-              </div>
-            </div>
-            <figcaption className="mt-3 text-xs text-gray-500">An example cook day with made-up dishes.</figcaption>
-          </figure>
+            ))}
+          </div>
         </div>
-        {inviteOnly && (
-          <p className="mt-6 text-sm text-gray-600 text-center leading-relaxed">
-            Accounts on this server are by invite for now. If you cook weekly for families, honest feedback is welcome.
-          </p>
-        )}
       </section>
 
-      {/* How it works */}
-      <section className="max-w-4xl mx-auto px-4 pb-12" aria-labelledby="how-it-works">
-        <div className={`${EYEBROW} text-center`}>How it works</div>
-        <h2 id="how-it-works" className="font-display text-2xl font-semibold text-center mt-1 mb-6 text-green-dark">Set up your kitchen office</h2>
-        <ol className="grid gap-3 sm:grid-cols-3">
-          {STEPS.map(([title, body], i) => (
-            <li key={title} className="card flex gap-3 items-start">
-              <span className="shrink-0 w-8 h-8 rounded-full bg-sage text-green-dark font-bold flex items-center justify-center">{i + 1}</span>
-              <div>
-                <div className="font-semibold text-sm">{title}</div>
-                <div className="text-xs text-gray-500 mt-0.5">{body}</div>
-              </div>
-            </li>
-          ))}
-        </ol>
+      <section className="site-butter" aria-labelledby="calculator">
+        <div className="site-w">
+          <h2 id="calculator">What should that cake cost?</h2>
+          <p>Try the free calculator. These are example numbers, so change any of them.</p>
+          <CakePreview />
+        </div>
       </section>
 
-      {/* Features */}
-      <section className="max-w-5xl mx-auto px-4 pb-16">
-        <div className={`${EYEBROW} text-center`}>Features</div>
-        <h2 className="font-display text-2xl font-semibold text-center mt-1 mb-8 text-green-dark">Everything between a new inquiry and a paid invoice</h2>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <section aria-labelledby="features">
+        <div className="site-w">
+          <h2 id="features">From the first quote to the year’s profit</h2>
           {FEATURES.map(f => (
-            <div key={f.title} className="card">
-              <div className="text-2xl mb-2" aria-hidden="true">{f.icon}</div>
-              <div className="font-semibold text-sm mb-1">{f.title}</div>
-              <p className="text-xs text-gray-500 leading-relaxed">{f.body}</p>
-            </div>
+            <article key={f.title} className="site-feature">
+              <div>
+                <h3>{f.title}</h3>
+                <p>{f.body}</p>
+              </div>
+              <div className="site-shot">
+                <img src={f.src} width={f.width} height={f.height} alt={f.alt} loading="lazy" decoding="async" />
+              </div>
+            </article>
           ))}
+          <p className="site-note site-center">Screens show sample data.</p>
+          {demo && (
+            <div className="site-demo">
+              <p>Want to look around first? The demo is shared, uses sample data and resets regularly, so don’t put real details in it.</p>
+              <TryDemoButton className="site-btn site-btn-quiet" />
+            </div>
+          )}
         </div>
       </section>
 
-      {/* Closing CTA */}
-      <section className="bg-green-dark text-white">
-        <div className="max-w-3xl mx-auto px-4 py-12 text-center">
-          <h2 className="font-display text-2xl sm:text-3xl font-semibold">Run your chef business from one app</h2>
-          <p className="mt-3 text-sage/90 text-sm">Your account and data belong to this server. Run Menustead yourself with the self-hosting guide.</p>
-          <div className="mt-6 flex flex-col sm:flex-row gap-3 justify-center">
-            {signupOpen && (
-              <Link to="/signup" className="inline-block px-7 py-3.5 rounded-xl bg-white text-green-dark font-semibold">
-                Create an account on this server
-              </Link>
-            )}
-            <Link to="/login" className="inline-block px-7 py-3.5 rounded-xl border border-white/40 text-white font-semibold">
-              Sign in
-            </Link>
+      <section className="site-light" aria-labelledby="who">
+        <div className="site-w">
+          <h2 id="who">Made for food made at home</h2>
+          <div className="site-who">
+            {WHO.map(w => (
+              <div key={w.title}>
+                <h3>{w.title}</h3>
+                <p>{w.body}</p>
+                <ul>{w.points.map(p => <li key={p}>{p}</li>)}</ul>
+              </div>
+            ))}
           </div>
         </div>
       </section>
-      </main>
 
-      <footer className="text-center text-xs text-gray-400 py-6 px-4">
-        <div className="flex flex-wrap justify-center gap-x-5 gap-y-2 mb-3">
-          <a href={APP_REPO_URL} target="_blank" rel="noopener noreferrer" className="underline decoration-dotted">Source code</a>
-          <a href={SELF_HOSTING_URL} target="_blank" rel="noopener noreferrer" className="underline decoration-dotted">Self-hosting guide</a>
-          <a href={FEEDBACK_URL} target="_blank" rel="noopener noreferrer" className="underline decoration-dotted">Give feedback</a>
-          <Link to="/cake-price-calculator" className="underline decoration-dotted">Free cake price calculator</Link>
-          <a href={DATA_URL} target="_blank" rel="noopener noreferrer" className="underline decoration-dotted">Your data and privacy</a>
+      <section aria-labelledby="how">
+        <div className="site-w">
+          <h2 id="how">How it works</h2>
+          <ol className="site-steps">
+            {inviteOnly ? (
+              <li><h3>Request an invite</h3><p>When there’s room, you get a one-time link to create your account.</p></li>
+            ) : (
+              <li><h3>Create your account</h3><p>All it takes is your business name, an email address and a password.</p></li>
+            )}
+            <li><h3>Set up your business</h3><p>Add your name, services, deposit and booking terms. Load starter recipes if you want them.</p></li>
+            <li><h3>Take your first booking</h3><p>Share your booking link, plan the menu, shop from one list and send the invoice.</p></li>
+          </ol>
         </div>
-        <div>{APP_NAME} by <a href={APP_REPO_URL} target="_blank" rel="noopener noreferrer" className="underline decoration-dotted">{APP_AUTHOR}</a></div>
-        <div className="mt-2">Source-available under <a href={`${APP_REPO_URL}/blob/main/LICENSE`} target="_blank" rel="noopener noreferrer" className="underline decoration-dotted">PolyForm Shield 1.0.0</a> (not an OSI-approved open-source license).</div>
-      </footer>
-    </div>
+      </section>
+
+      <section className="site-after" aria-labelledby="faq">
+        <div className="site-w site-faq">
+          <h2 id="faq">Questions</h2>
+          <div>
+            {[...(inviteOnly ? FAQ_INVITE : []), ...FAQ].map(({ q, a }) => (
+              <details key={q}><summary>{q}</summary><p>{a}</p></details>
+            ))}
+            <details>
+              <summary>Who can see my clients’ details?</summary>
+              <p>
+                Each business’s data is kept apart, so other chefs can’t open yours. Whoever runs the server can
+                technically reach the database. There are no advertising or analytics trackers.{' '}
+                <Link to="/privacy">Read what’s stored and who can see it</Link>.
+              </p>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      <section className="site-green" aria-labelledby="start">
+        <div className="site-w">
+          <h2 id="start">Bring your next booking</h2>
+          <p>{inviteOnly ? 'Tell us what you cook and we’ll send an invite when there’s room.' : 'Your clients, menus, quotes and invoices in one place.'}</p>
+          {cta}
+        </div>
+      </section>
+    </SiteLayout>
   );
 }

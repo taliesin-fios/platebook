@@ -17,6 +17,9 @@ export const APPLE_TOUCH_ICON = '/icons/apple-touch-icon.png';
 /** Public files cached with the build (og-image.png is only for link previews). */
 const PUBLIC_FILES = [...ICONS.map(i => i.src), APPLE_TOUCH_ICON];
 
+/** The public website's pictures and font (`src/site/`): no use to a signed-in chef offline. */
+const SITE_ONLY = /\.(?:webp|woff2)$/;
+
 /** FNV-1a: a short, stable hash of the build's file list (names are content-hashed already). */
 export function buildVersion(parts: readonly string[]): string {
   let h = 0x811c9dc5;
@@ -29,7 +32,7 @@ export function buildVersion(parts: readonly string[]): string {
 
 /** The URLs the service worker caches, from the build's output file names. */
 export function precacheList(bundleFiles: readonly string[]): string[] {
-  const built = bundleFiles.filter(f => f !== SW_FILE && !f.endsWith('.map') && !f.startsWith('.vite/'));
+  const built = bundleFiles.filter(f => f !== SW_FILE && !f.endsWith('.map') && !f.startsWith('.vite/') && !SITE_ONLY.test(f));
   return [...new Set([...built.map(f => `/${f}`), MANIFEST_PATH, ...PUBLIC_FILES])].sort();
 }
 

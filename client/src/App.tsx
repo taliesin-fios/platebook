@@ -39,6 +39,7 @@ const Templates      = lazy(() => import('./pages/Templates'));
 const Costs          = lazy(() => import('./pages/Costs'));
 const CakePricing    = lazy(() => import('./pages/CakePricing'));
 const CakePriceCalculator = lazy(() => import('./pages/CakePriceCalculator'));
+const Privacy        = lazy(() => import('./pages/Privacy'));
 const QuoteList      = lazy(() => import('./pages/QuoteList'));
 const QuoteBuilder   = lazy(() => import('./pages/QuoteBuilder'));
 const Settings       = lazy(() => import('./pages/Settings'));
@@ -71,9 +72,10 @@ export const useAppSettings = () => useContext(SettingsContext);
 // ── Routes that work without being logged in ──────────────────────────────────
 // Account pages: signed-in chefs get bounced from these to the dashboard.
 const ACCOUNT_PATHS = ['/welcome', '/login', '/signup', '/forgot', '/reset'];
-// Free tools for anyone: no account, nothing sent to the server.
-const isFreeToolPath = (pathname: string) => pathname === '/cake-price-calculator';
-// Client-facing booking pages and free public tools: always reachable, signed in or not.
+// The public website's pages that open for anyone, signed in or not (no account,
+// nothing sent to the server). The home page, /welcome, is an account path.
+const isSitePath = (pathname: string) => pathname === '/cake-price-calculator' || pathname === '/privacy';
+// Client-facing booking pages and the public website: always reachable, signed in or not.
 const isBookingPath = (pathname: string) =>
   pathname === '/intake/new' ||
   /^\/book\/[a-z0-9-]+$/.test(pathname) ||
@@ -81,8 +83,7 @@ const isBookingPath = (pathname: string) =>
   /^\/intake\/\d+$/.test(pathname) ||
   // /invoice/:id (numeric) — client invoice link with ?token=
   /^\/invoice\/\d+$/.test(pathname) ||
-  // Free tools for anyone (no account, nothing sent to the server)
-  isFreeToolPath(pathname);
+  isSitePath(pathname);
 const isAccountPath = (pathname: string) => ACCOUNT_PATHS.includes(pathname);
 const isPublicPath  = (pathname: string) => isAccountPath(pathname) || isBookingPath(pathname);
 
@@ -288,8 +289,8 @@ export default function App() {
       .then(r => r.ok ? r.json() : null)
       .then((s: Partial<Settings> | null) => {
         setAppSettings(s || {});
-        // Signed-out pages and the free tools keep their own title.
-        if (s && !isFreeToolPath(window.location.pathname)) document.title = s.business_name || APP_NAME;
+        // Signed-out pages and the public website keep their own title.
+        if (s && !isSitePath(window.location.pathname)) document.title = s.business_name || APP_NAME;
       })
       .catch(() => {});
   };
@@ -315,6 +316,7 @@ export default function App() {
                 <Route path="/intake/:id" element={<IntakeForm />} />
                 <Route path="/invoice/:id" element={<InvoicePay />} />
                 <Route path="/cake-price-calculator" element={<CakePriceCalculator />} />
+                <Route path="/privacy" element={<Privacy />} />
 
                 {/* First-run setup for new accounts */}
                 <Route path="/onboarding" element={<Onboarding />} />

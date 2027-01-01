@@ -1,6 +1,6 @@
 # What data Platebook stores, and who can see it
 
-*Draft, November 2026. Plain-English summary for chefs and their clients. It describes the software; whoever runs a Platebook server (the "server owner") decides where it is hosted, how it is backed up and which outside services are switched on.*
+*Draft, November 2026. Plain-English summary for chefs and their clients. A shorter version is the website's privacy page (`client/src/pages/Privacy.tsx`): change both together. It describes the software; whoever runs a Platebook server (the "server owner") decides where it is hosted, how it is backed up and which outside services are switched on.*
 
 ## What is stored
 

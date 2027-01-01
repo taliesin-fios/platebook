@@ -402,7 +402,7 @@ Financial tracking and analysis across all sessions.
 
 **Event quotes:** the **Event quotes** button at the top of Costs lists your quotes for dinner parties and events; **+ New quote** (or **Quote an event** on a client's Invoices tab) starts one. Enter the guests, each course's food cost per guest (add dishes from your recipes to name them on the quote), your hours and hourly rate, any extras charged at what they cost you (rentals, extra staff, a venue fee) and travel miles × your rate a mile, then a profit margin or your own price per guest, a service fee or gratuity, sales tax and a deposit. The price per guest is (food + your time) ÷ guests ÷ (1 − margin), rounded up like the cake calculator; the service fee is on the menu price and tax is on everything, as on the invoice. The summary shows the total, the deposit, the break-even per guest, your profit and what you earn an hour, and warns when your own price is below cost. **Save quote** keeps it; set its status to Sent once you've sent it (Menustead doesn't send quotes), then Accepted or Declined. **Download PDF to print or send** makes the client's quote with your logo and business details, the menu, the prices, total, deposit, your note and your booking terms, never your costs or margin; **Copy as text** puts the same in a message. **Make invoice draft** turns the quote into a draft invoice with the same total and records the food and extras as its private Materials Cost for Profit & Loss; pressing it again opens that invoice.
 
-**Free cake price calculator:** anyone can use the same calculator without an account at `/cake-price-calculator` (linked from the welcome page). Nothing is sent to the server; it's kept in that browser only. It can print or copy a customer quote that shows the cake and what the customer pays, not your costs or margin.
+**Free cake price calculator:** anyone can use the same calculator without an account at `/cake-price-calculator` (the home page has a short version, and its numbers carry over to the full one). Nothing is sent to the server; it's kept in that browser only. It can print or copy a customer quote that shows the cake and what the customer pays, not your costs or margin.
 
 ---
 
@@ -724,7 +724,7 @@ The quickest customization — no code needed:
 3. Tap "Save Settings"
 4. Your name and business will now appear on your booking page, PDFs and invoices
 
-**Renaming the product itself** (for whoever runs the server): change `APP_NAME` and `APP_TAGLINE` in `client/src/constants.ts`, the `<title>` in `client/index.html`, and the static `landing-page/index.html`.
+**Renaming the product itself** (for whoever runs the server): change `APP_NAME` and `APP_TAGLINE` in `client/src/constants.ts`, the titles and descriptions in `client/index.html`, `client/src/hooks/usePageMeta.ts` and `server-rs/src/page_meta.rs`, and the share pictures (`client/public/og-*.png`).
 
 ---
 

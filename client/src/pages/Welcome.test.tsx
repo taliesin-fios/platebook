@@ -1,64 +1,79 @@
 // SPDX-License-Identifier: LicenseRef-PolyForm-Shield-1.0.0
 // Copyright (c) 2026 taliesin-fios. Platebook: https://github.com/taliesin-fios/platebook
 
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
+import { CONTACT_URL, INVITE_REQUEST_URL } from '../constants';
+import Privacy from './Privacy';
 import Welcome from './Welcome';
 
-const status = vi.hoisted(() => ({ open: false, demo: false, invite_only: false, loading: false }));
+const status = vi.hoisted(() => ({ open: false, demo: false, invite_only: true, loading: false }));
 vi.mock('../hooks/useSignupOpen', () => ({ useSignupStatus: () => status }));
 vi.mock('../components/TryDemoButton', () => ({ default: () => <button>Try the live demo</button> }));
 
-function markup() { return renderToStaticMarkup(<MemoryRouter><Welcome /></MemoryRouter>); }
+const render = (page = <Welcome />) => renderToStaticMarkup(<MemoryRouter>{page}</MemoryRouter>);
+const hero = (html: string) => html.slice(html.indexOf('<section class="site-hero"'), html.indexOf('<section class="site-butter"'));
+const count = (html: string, text: string) => html.split(text).length - 1;
 
-describe('Welcome marketing and next steps', () => {
-  it('shows demo only when enabled and clearly routes to self-hosting and feedback', () => {
-    status.open = false; status.demo = true;
-    const html = markup();
-    expect(html).toContain('Try the live demo');
-    expect(html).toContain('shared demo uses sample data, may be reset at any time, and is not for private information.');
-    expect(html).toContain('Self-host Menustead');
-    expect(html).toMatch(/<a[^>]*href="https:\/\/github.com\/taliesin-fios\/platebook"[^>]*>Source code<\/a>/);
-    expect(html).toMatch(/<a[^>]*href="https:\/\/github.com\/taliesin-fios\/platebook\/blob\/main\/docs\/SELF_HOSTING.md"[^>]*>(?:Self-hosting guide|Self-host Menustead)<\/a>/);
-    expect(html).toMatch(/<a[^>]*href="https:\/\/github.com\/taliesin-fios\/platebook\/discussions"[^>]*>Give feedback<\/a>/);
+describe('home page', () => {
+  beforeEach(() => { Object.assign(status, { open: false, demo: false, invite_only: true, loading: false }); });
+
+  it('asks for an invite on an invite-only server, with one button in the hero', () => {
+    status.demo = true;
+    const html = render();
+    expect(hero(html)).toContain(`<a href="${INVITE_REQUEST_URL}" class="site-btn">Request an invite</a>`);
+    expect(count(hero(html), 'site-btn')).toBe(1);
+    expect(hero(html)).not.toContain('<button');
+    expect(html).toContain('Free during the invite-only beta.');
+    expect(html).toContain('Why is it invite-only?');
     expect(html).not.toContain('href="/signup"');
   });
-  it('leads with what Menustead does and links to the data and privacy notes', () => {
-    status.open = false; status.demo = false; status.invite_only = true;
-    const html = markup();
-    expect(html).toContain('Every household you cook for, in one place.');
-    expect(html).toContain('One grocery list per cook day');
-    expect(html).toContain('In-home personal chefs');
-    expect(html).toContain('An example cook day with made-up dishes.');
-    expect(html).toContain('Accounts on this server are by invite for now.');
-    expect(html).toMatch(/<a[^>]*href="https:\/\/github.com\/taliesin-fios\/platebook\/blob\/main\/docs\/DATA.md"[^>]*>Your data and privacy<\/a>/);
-    expect(html).not.toMatch(/open[- ]source(?! license)/i);
+
+  it('shows the same while the server has not answered yet', () => {
+    Object.assign(status, { open: true, invite_only: false, loading: true });
+    expect(hero(render())).toContain('Request an invite');
+  });
+
+  it('offers an account where sign-up is open, and says nothing about a beta', () => {
+    Object.assign(status, { open: true, invite_only: false });
+    const html = render();
+    expect(hero(html)).toMatch(/href="\/signup"[^>]*>Create an account</);
+    expect(html).not.toMatch(/invite-only|beta|Request an invite/);
+  });
+
+  it('only offers sign-in where sign-up is closed', () => {
     status.invite_only = false;
-    expect(markup()).not.toContain('by invite for now');
+    const html = render();
+    expect(hero(html)).toMatch(/href="\/login"[^>]*>Sign in</);
+    expect(html).not.toContain('href="/signup"');
   });
-  it('offers account creation on this server only when registration is open', () => {
-    status.open = true; status.demo = false;
-    const html = markup();
-    expect(html).toContain('Create an account on this server');
-    expect(html).toContain('href="/signup"');
-    expect(html).toContain('Sign in');
-    expect(html).not.toContain('Try the live demo');
+
+  it('offers the demo only where the server has one', () => {
+    expect(render()).not.toContain('Try the live demo');
+    status.demo = true;
+    expect(render()).toContain('Try the live demo');
   });
-  it('offers the real signup route when registration is open with or without demo', () => {
-    for (const demo of [false, true]) {
-      status.open = true; status.demo = demo;
-      const html = markup();
-      expect(html.match(/href="\/signup"/g)).toHaveLength(2);
-      expect(html).toContain('Create an account on this server');
+
+  it('opens with a priced example cake', () => {
+    const html = render();
+    expect(html).toContain('$235.00');
+    expect(html).toContain('$7.34');
+  });
+
+  it('describes its screens and links to privacy, data and contact', () => {
+    const html = render();
+    for (const img of html.match(/<img [^>]*>/g) ?? []) expect(img).toMatch(/ alt="/);
+    for (const href of ['/privacy', '/privacy#your-data', '/cake-price-calculator', CONTACT_URL]) {
+      expect(html).toContain(`href="${href}"`);
     }
   });
-  it('does not send closed-registration visitors to login as a signup action', () => {
-    status.open = false; status.demo = false;
-    const html = markup();
-    expect(html).not.toContain('href="/signup"');
-    expect(html).not.toContain('Get started');
-    expect(html).toContain('Source code');
-    expect(html).toContain('PolyForm Shield 1.0.0');
+
+  it('never calls the license open source or promises allergen detection', () => {
+    for (const html of [render(), render(<Privacy />)]) {
+      expect(html).toContain('not an open-source license');
+      expect(html).not.toMatch(/detect|allergen/i);
+      expect(html).not.toMatch(/Platebook/); // the product's old name, which is still in the repo's address in lower case
+    }
   });
 });

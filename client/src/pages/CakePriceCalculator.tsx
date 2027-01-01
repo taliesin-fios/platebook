@@ -7,15 +7,17 @@ import CakeCalculatorForm, { PriceSummary } from '../components/CakeCalculatorFo
 import TryDemoButton from '../components/TryDemoButton';
 import { useToast } from '../components/Toast';
 import { useAuth } from '../App';
-import { APP_AUTHOR, APP_NAME, APP_REPO_URL } from '../constants';
+import { APP_NAME, INVITE_REQUEST_URL } from '../constants';
+import { usePageMeta } from '../hooks/usePageMeta';
 import { useSignupStatus } from '../hooks/useSignupOpen';
+import SiteLayout from '../site/SiteLayout';
+import { loadCake, readStored, saveCake, writeStored } from '../utils/cakeCalculatorStorage';
 import { priceCake } from '../utils/cakePricing';
 import {
   type CakeCalcState,
   type QuoteDetails,
   STARTING_STATE,
   fmtQuoteDate,
-  parseSavedState,
   quoteLines,
   quoteText,
   stateToInput,
@@ -27,7 +29,6 @@ import {
  * typed is kept only in this browser (localStorage) so it's there next time.
  */
 
-const STATE_KEY = 'platebook.cakeCalculator.v1';
 const QUOTE_KEY = 'platebook.cakeQuote.v1';
 const EMPTY_QUOTE: QuoteDetails = { businessName: '', customerName: '', eventDate: '' };
 
@@ -36,34 +37,10 @@ const EMPTY_QUOTE: QuoteDetails = { businessName: '', customerName: '', eventDat
 const TITLE = `Free cake price calculator | ${APP_NAME}`;
 const DESCRIPTION = 'Price a custom cake from what it really costs: ingredients, supplies, your time, overhead and profit, '
   + 'with servings by tier, delivery, tax, deposit and a customer quote. Free, no sign-up.';
-// index.html's own title and description, put back when the page closes. On a
-// direct visit the server already sent the cake tags, so the values found on
-// open aren't the app's.
-const DEFAULT_TITLE = `${APP_NAME} — for home & personal chefs`;
-const DEFAULT_DESCRIPTION = 'Menustead keeps each household’s allergies, recipes, grocery lists, meal plans and invoices '
-  + 'in one place for home and personal chefs. It’s self-hostable and source-available, with a public demo.';
-
-// Browsers can refuse storage (private windows, blocked site data): then the
-// calculator still works, it just starts fresh next time.
-function load(key: string): string | null {
-  try {
-    return window.localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-function save(key: string, value: string | null) {
-  try {
-    if (value === null) window.localStorage.removeItem(key);
-    else window.localStorage.setItem(key, value);
-  } catch {
-    // Nothing to do: it just won't be remembered.
-  }
-}
 
 function loadQuote(): QuoteDetails {
   try {
-    const raw = JSON.parse(load(QUOTE_KEY) || 'null') as Record<string, unknown> | null;
+    const raw = JSON.parse(readStored(QUOTE_KEY) || 'null') as Record<string, unknown> | null;
     const text = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '');
     if (!raw || typeof raw !== 'object') return EMPTY_QUOTE;
     return {
@@ -76,29 +53,16 @@ function loadQuote(): QuoteDetails {
   }
 }
 
-/** Sets the page's title and description while it's open, for search results and shared links. */
-function usePageMeta(title: string, description: string) {
-  useEffect(() => {
-    const meta = document.querySelector<HTMLMetaElement>('meta[name="description"]');
-    document.title = title;
-    if (meta) meta.content = description;
-    return () => {
-      document.title = DEFAULT_TITLE;
-      if (meta) meta.content = DEFAULT_DESCRIPTION;
-    };
-  }, [title, description]);
-}
-
 export default function CakePriceCalculator() {
   usePageMeta(TITLE, DESCRIPTION);
   const { show } = useToast();
-  const { open: signupOpen, demo } = useSignupStatus();
+  const { open: signupOpen, invite_only: inviteOnly, demo } = useSignupStatus();
   const { chef } = useAuth();
 
-  const [state, setState] = useState<CakeCalcState>(() => parseSavedState(load(STATE_KEY)));
+  const [state, setState] = useState<CakeCalcState>(loadCake);
   const [quote, setQuote] = useState<QuoteDetails>(loadQuote);
-  useEffect(() => { save(STATE_KEY, JSON.stringify(state)); }, [state]);
-  useEffect(() => { save(QUOTE_KEY, JSON.stringify(quote)); }, [quote]);
+  useEffect(() => { saveCake(state); }, [state]);
+  useEffect(() => { writeStored(QUOTE_KEY, JSON.stringify(quote)); }, [quote]);
 
   const outcome = useMemo(() => priceCake(stateToInput(state)), [state]);
   const lines = outcome.ok ? quoteLines(state, outcome) : [];
@@ -144,16 +108,12 @@ export default function CakePriceCalculator() {
   );
 
   return (
-    <div className="min-h-dvh bg-ivory font-sans text-olive">
-      <div className="cake-calc-screen">
-        <header className="max-w-5xl mx-auto flex items-center justify-between px-4 py-5">
-          <Link to="/welcome" className="font-display text-xl font-bold text-green-dark">🍳 {APP_NAME}</Link>
-          {chef
-            ? <Link to="/pricing/cake" className="text-sm font-semibold text-green-dark hover:underline">Open {APP_NAME}</Link>
-            : <Link to="/login" className="text-sm font-semibold text-green-dark hover:underline">Sign in</Link>}
-        </header>
-
-        <main className="max-w-5xl mx-auto">
+    <>
+      <SiteLayout
+        className="cake-calc-screen"
+        action={chef ? <Link to="/pricing/cake">Open {APP_NAME}</Link> : undefined}
+      >
+        <div className="max-w-5xl mx-auto pt-8 pb-10">
           <section className="px-4 pb-4">
             <h1 className="font-display text-3xl sm:text-4xl font-bold leading-tight text-olive">Free cake price calculator</h1>
             <p className="mt-3 text-sm sm:text-base text-gray-600 max-w-2xl">
@@ -244,7 +204,12 @@ export default function CakePriceCalculator() {
                       Open the calculator in {APP_NAME}
                     </Link>
                   )}
-                  {!chef && demo && <TryDemoButton className="inline-flex justify-center px-5 py-3 rounded-xl bg-white text-green-dark font-semibold" />}
+                  {!chef && inviteOnly && (
+                    <a href={INVITE_REQUEST_URL} className="inline-flex justify-center px-5 py-3 rounded-xl bg-white text-green-dark font-semibold">
+                      Request an invite
+                    </a>
+                  )}
+                  {!chef && demo && <TryDemoButton className="inline-flex justify-center px-5 py-3 rounded-xl border border-white/40 text-white font-semibold" />}
                   {!chef && signupOpen && (
                     <Link to="/signup" className="inline-flex justify-center px-5 py-3 rounded-xl bg-white text-green-dark font-semibold">
                       Create an account
@@ -259,24 +224,15 @@ export default function CakePriceCalculator() {
               </section>
             </div>
           </div>
-        </main>
-
-        <footer className="text-center text-xs text-gray-500 py-6 px-4">
-          <div>{APP_NAME} by <a href={APP_REPO_URL} target="_blank" rel="noopener noreferrer" className="underline decoration-dotted">{APP_AUTHOR}</a></div>
-          <div className="mt-2">
-            Source-available under{' '}
-            <a href={`${APP_REPO_URL}/blob/main/LICENSE`} target="_blank" rel="noopener noreferrer" className="underline decoration-dotted">PolyForm Shield 1.0.0</a>
-            {' '}(not an OSI-approved open-source license).
-          </div>
-        </footer>
-      </div>
+        </div>
+      </SiteLayout>
 
       {/* What prints: the customer quote alone. */}
-      <div className="cake-quote-print p-8 text-olive">
+      <div className="cake-quote-print p-8 font-sans text-olive">
         {quoteHead}
         {quoteTable}
         <p className="mt-6 text-xs text-gray-500">Made with the free cake price calculator from {APP_NAME}.</p>
       </div>
-    </div>
+    </>
   );
 }
