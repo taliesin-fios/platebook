@@ -15,15 +15,17 @@ const savedCopies = (page) => page.evaluate(() => new Promise((resolve) => {
     const db = req.result;
     const all = db.transaction('sessions', 'readonly').objectStore('sessions').getAll();
     all.onsuccess = () => {
-      resolve(all.result.map((s) => ({ key: s.key, grocery: s.grocery ? s.grocery.length : null, json: JSON.stringify(s) })));
+      resolve(all.result.map((s) => ({
+        key: s.key, grocery: s.grocery ? s.grocery.length : null, prefetched: !!s.prefetched, json: JSON.stringify(s),
+      })));
       db.close();
     };
   };
 }));
 
-async function seedSession(chef, date) {
+async function seedSession(chef, date, name = 'Okafor Household') {
   const client = await chef.api('POST', '/api/clients', {
-    name: 'Okafor Household', email: 'okafor@example.test', serving_size: 4,
+    name, email: `${name.split(' ')[0].toLowerCase()}@example.test`, serving_size: 4,
   });
   expect(client.status).toBe(201);
   const recipe = await chef.api('POST', '/api/recipes', {
@@ -94,6 +96,51 @@ test('a session and its grocery list open offline once viewed, read-only; sign-o
   expect(await page.evaluate(() => caches.keys())).toEqual([]);
 
   // Offline errors are expected above (failed fetches); nothing else.
+  const unexpected = errors.filter((e) => !/net::ERR_INTERNET_DISCONNECTED|Failed to fetch|Failed to load resource/.test(e));
+  expect(unexpected).toEqual([]);
+});
+
+test('the Dashboard saves today’s and tomorrow’s sessions ahead: one never opened here, and its grocery list, open offline; sign-out deletes them', async ({ page, context, chef }) => {
+  const errors = watchErrors(page);
+  const tomorrow = await seedSession(chef, await localToday(page, 1), 'Maple Household');
+  // Next week's is not saved ahead.
+  await seedSession(chef, await localToday(page, 6), 'Birch Household');
+
+  // Online: only the Dashboard, with the service worker in control.
+  await page.goto('/');
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  await expect.poll(async () => (await savedCopies(page)).map((c) => [c.key, c.grocery, c.prefetched]))
+    .toEqual([[`${chef.id}:${tomorrow.id}`, 2, true]]);
+  const copy = (await savedCopies(page))[0].json;
+  expect(copy).not.toContain('maple@example.test');
+
+  // No signal: the session that was never opened here opens from its saved copy.
+  await context.setOffline(true);
+  await page.goto(`/sessions/${tomorrow.id}`);
+  await expect(page.getByText(/Offline — showing the copy saved ahead at \d{1,2}:\d{2} [AP]M/)).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Maple Household' })).toBeVisible();
+  await expect(page.getByText('Side door, the code is on the fridge note')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Edit costs' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Grocery', exact: true }).click();
+  await expect(page.getByText('carrots')).toBeVisible();
+  await expect(page.getByText('celery')).toBeVisible();
+
+  // The offline page lists it, labelled as saved ahead; next week's isn't there.
+  await page.goto('/clients');
+  await expect(page.getByRole('heading', { name: 'You’re offline' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Maple Household/ })).toBeVisible();
+  await expect(page.getByText(/Saved ahead at \d{1,2}:\d{2} [AP]M · with its grocery list/)).toBeVisible();
+  await expect(page.getByRole('link', { name: /Birch Household/ })).toHaveCount(0);
+
+  // Back online, signing out deletes the copies saved ahead too.
+  await context.setOffline(false);
+  await expect(page.getByRole('heading', { name: 'Clients' })).toBeVisible({ timeout: 20_000 });
+  await page.goto('/settings');
+  await page.getByRole('button', { name: 'Sign Out' }).click();
+  await page.waitForURL(/\/login$/);
+  expect(await savedCopies(page)).toEqual([]);
+
   const unexpected = errors.filter((e) => !/net::ERR_INTERNET_DISCONNECTED|Failed to fetch|Failed to load resource/.test(e));
   expect(unexpected).toEqual([]);
 });

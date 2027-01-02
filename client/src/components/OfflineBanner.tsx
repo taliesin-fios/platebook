@@ -18,14 +18,20 @@ interface OfflineBannerProps {
   now?: number;
   /** Ask the server again now (else the app re-checks by itself). */
   onRetry?: () => void;
+  /** A copy saved ahead from the Dashboard, never opened here: "saved", not "last saw". */
+  savedAhead?: boolean;
 }
 
 /** The strip above a saved copy of a page, shown while offline. */
-export default function OfflineBanner({ savedAt, detail = 'It’s read-only until you’re back online.', now, onRetry }: OfflineBannerProps) {
+export default function OfflineBanner({ savedAt, detail = 'It’s read-only until you’re back online.', now, onRetry, savedAhead = false }: OfflineBannerProps) {
   return (
     <div className="offline-banner flex flex-wrap items-center gap-x-3 gap-y-1 bg-amber/15 border-b border-amber text-olive px-4 py-2 text-xs sm:text-sm">
       <span role="status" className="flex-1 min-w-0">
-        <strong className="font-semibold">Offline — showing what you last saw at {lastSawLabel(savedAt, now)}.</strong>{' '}
+        <strong className="font-semibold">
+          {savedAhead
+            ? `Offline — showing the copy saved ahead at ${lastSawLabel(savedAt, now)}.`
+            : `Offline — showing what you last saw at ${lastSawLabel(savedAt, now)}.`}
+        </strong>{' '}
         {detail}
       </span>
       {onRetry && <TryAgainButton onRetry={onRetry} />}

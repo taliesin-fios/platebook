@@ -9,8 +9,11 @@
  * - Only what the session page shows is kept (see `toSessionData` /
  *   `toGroceryItems`): no client email, no invoice, no payment links.
  * - Only the signed-in account's sessions, and only the last
- *   `MAX_SNAPSHOTS` opened. Each expires `SNAPSHOT_TTL_MS` after it was saved
- *   (on the demo account, at its next reset, whichever comes first).
+ *   `MAX_SNAPSHOTS` opened, plus up to `MAX_PREFETCHED` upcoming ones saved
+ *   ahead from the Dashboard (`savePrefetched`, see `prefetch.ts`), each kind
+ *   with its own quota so a session saved ahead never pushes out one the chef
+ *   opened. Each expires `SNAPSHOT_TTL_MS` after it was saved (on the demo
+ *   account, at its next reset, whichever comes first).
  * - Sign-out, a different account signing in, being signed out by the server
  *   and deleting the account all delete every copy (`clearAll` /
  *   `forgetOtherAccounts`).
@@ -26,6 +29,10 @@ import { parseUtcTimestamp } from '../utils/dateUtils';
 export const SNAPSHOT_VERSION = 1;
 /** The last few sessions opened are kept, no more. */
 export const MAX_SNAPSHOTS = 3;
+/** Upcoming sessions saved ahead (never opened here): their own, separate quota. */
+export const MAX_PREFETCHED = 4;
+/** A session saved ahead is fetched again at most this often. */
+export const PREFETCH_EVERY_MS = 60 * 60 * 1000;
 /** Each copy is deleted two weeks after it was saved. */
 export const SNAPSHOT_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 
@@ -73,6 +80,18 @@ export interface SessionSnapshot {
   grocerySavedAt: number | null;
   /** Deleted after this (ms since the epoch). */
   expiresAt: number;
+  /**
+   * Saved ahead from the Dashboard, not opened on this device. Opening the
+   * session makes it an ordinary (opened) copy. Absent on older copies.
+   */
+  prefetched?: boolean;
+  /**
+   * When the chef last opened it here (session or grocery list), which is what
+   * the opened quota keeps by. Absent on older copies, and on ones saved ahead.
+   */
+  openedAt?: number;
+  /** When the Dashboard last saved it ahead (throttles `isPrefetchDue`). */
+  prefetchedAt?: number;
   session: SnapshotSession;
   grocery: SnapshotGroceryItem[] | null;
 }
@@ -128,11 +147,25 @@ export function toGroceryItems(items: readonly GroceryItem[]): SnapshotGroceryIt
 }
 
 const viewedAt = (s: SessionSnapshot) => Math.max(s.savedAt, s.grocerySavedAt ?? 0);
+/** When an opened copy was last opened (a refresh saved ahead doesn't count). */
+const openedRank = (s: SessionSnapshot) => s.openedAt ?? viewedAt(s);
+
+/**
+ * Whether the Dashboard should save session `existing` ahead again: it has no
+ * copy yet, or neither the chef nor the Dashboard saved it in the last
+ * `PREFETCH_EVERY_MS`.
+ */
+export function isPrefetchDue(existing: SessionSnapshot | null | undefined, now: number): boolean {
+  if (!existing) return true;
+  const last = Math.max(viewedAt(existing), existing.prefetchedAt ?? 0);
+  return now - last >= PREFETCH_EVERY_MS;
+}
 
 /**
  * Which stored snapshots to delete: expired ones, ones in an old format,
- * other accounts' (when `accountId` is given), and all but the
- * `MAX_SNAPSHOTS` most recently opened.
+ * other accounts' (when `accountId` is given), all but the `MAX_SNAPSHOTS`
+ * most recently opened, and all but the `MAX_PREFETCHED` most recently saved
+ * ahead. The two quotas are separate: saving ahead never drops an opened copy.
  */
 export function snapshotsToDrop(list: readonly SessionSnapshot[], now: number, accountId?: number): string[] {
   const drop = new Set<string>();
@@ -149,8 +182,10 @@ export function snapshotsToDrop(list: readonly SessionSnapshot[], now: number, a
   const perAccount = new Map<number, SessionSnapshot[]>();
   for (const s of live) perAccount.set(s.accountId, [...(perAccount.get(s.accountId) ?? []), s]);
   for (const group of perAccount.values()) {
-    group.sort((a, b) => viewedAt(b) - viewedAt(a));
-    for (const s of group.slice(MAX_SNAPSHOTS)) drop.add(s.key);
+    const opened = group.filter(s => !s.prefetched).sort((a, b) => openedRank(b) - openedRank(a));
+    const ahead = group.filter(s => s.prefetched).sort((a, b) => viewedAt(b) - viewedAt(a));
+    for (const s of opened.slice(MAX_SNAPSHOTS)) drop.add(s.key);
+    for (const s of ahead.slice(MAX_PREFETCHED)) drop.add(s.key);
   }
   return [...drop];
 }
@@ -158,11 +193,22 @@ export function snapshotsToDrop(list: readonly SessionSnapshot[], now: number, a
 export interface SaveOptions {
   /** On the demo account: its next reset (`YYYY-MM-DD HH:MM:SS` UTC); copies expire then. */
   demoResetAt?: string | null;
+  /**
+   * `clearCount` when the caller started: if a clear (sign-out) came since,
+   * nothing is saved (a fetch that finished after the sign-out).
+   */
+  clearCount?: number;
 }
 
 export class SnapshotStore {
   /** Calls run one at a time, in order, so a sign-out's clear always comes after a save in flight. */
   private queue: Promise<unknown> = Promise.resolve();
+  private clears = 0;
+
+  /** How many times `clearAll` has been called (see `SaveOptions.clearCount`). */
+  get clearCount(): number {
+    return this.clears;
+  }
 
   constructor(private backend: SnapshotBackend, private now: () => number = Date.now) {}
 
@@ -200,6 +246,9 @@ export class SnapshotStore {
         savedAt: now,
         grocerySavedAt: existing?.grocerySavedAt ?? null,
         expiresAt: this.expiry(now, opts),
+        prefetched: false,
+        openedAt: now,
+        ...(existing?.prefetchedAt ? { prefetchedAt: existing.prefetchedAt } : {}),
         session: toSessionData(detail),
         grocery: existing?.grocery ?? null,
       });
@@ -217,10 +266,54 @@ export class SnapshotStore {
         ...existing,
         grocerySavedAt: now,
         expiresAt: this.expiry(now, opts),
+        prefetched: false,
+        openedAt: now,
         grocery: toGroceryItems(items),
       });
       await this.prune(accountId);
     });
+  }
+
+  /**
+   * Saves an upcoming session ahead (from the Dashboard), with its grocery
+   * list when that loaded (`null` keeps any list saved before). A session the
+   * chef already opened here stays an opened copy, refreshed, and keeps its
+   * place in the opened quota.
+   */
+  async savePrefetched(
+    accountId: number, detail: SessionDetail, items: readonly GroceryItem[] | null, opts: SaveOptions = {},
+  ): Promise<void> {
+    await this.serial(async () => {
+      if (opts.clearCount !== undefined && opts.clearCount !== this.clears) return;
+      const now = this.now();
+      const key = snapshotKey(accountId, detail.id);
+      const existing = (await this.prune(accountId)).find(s => s.key === key);
+      const opened = !!existing && !existing.prefetched;
+      await this.backend.put({
+        key,
+        version: SNAPSHOT_VERSION,
+        accountId,
+        sessionId: detail.id,
+        savedAt: now,
+        grocerySavedAt: items ? now : existing?.grocerySavedAt ?? null,
+        expiresAt: this.expiry(now, opts),
+        prefetched: !opened,
+        ...(opened && existing ? { openedAt: openedRank(existing) } : {}),
+        prefetchedAt: now,
+        session: toSessionData(detail),
+        grocery: items ? toGroceryItems(items) : existing?.grocery ?? null,
+      });
+      await this.prune(accountId);
+    });
+  }
+
+  /** Which of `sessionIds` are due to be saved ahead again (see `isPrefetchDue`). */
+  async dueForPrefetch(accountId: number, sessionIds: readonly number[]): Promise<number[]> {
+    return (await this.serial(async () => {
+      const live = await this.prune(accountId);
+      const now = this.now();
+      return sessionIds.filter(id => isPrefetchDue(live.find(s => s.key === snapshotKey(accountId, id)), now));
+    })) ?? [];
   }
 
   /** One session's snapshot, unless it's gone or expired. */
@@ -259,6 +352,7 @@ export class SnapshotStore {
 
   /** Sign-out, signed out by the server, account deleted: delete everything. */
   async clearAll(): Promise<void> {
+    this.clears += 1;
     await this.serial(() => this.backend.clear());
   }
 }

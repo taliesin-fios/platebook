@@ -2,7 +2,7 @@
 // Copyright (c) 2026 taliesin-fios. Platebook: https://github.com/taliesin-fios/platebook
 
 import { describe, it, expect } from 'vitest';
-import { parseLocalDate, fmtSessionDate, fmtUtcTimestamp, fmtTimeUntilUtc, parseUtcTimestamp, localTodayStr, localDateStrOffset, fmtSessionTime, clientSessionLabel } from './dateUtils';
+import { parseLocalDate, fmtSessionDate, fmtUtcTimestamp, fmtTimeUntilUtc, parseUtcTimestamp, localTodayStr, localDateStrOffset, zonedDateStrOffset, fmtSessionTime, clientSessionLabel } from './dateUtils';
 
 describe('parseLocalDate', () => {
   it('anchors a date-only string to local noon, not UTC midnight', () => {
@@ -152,5 +152,24 @@ describe('parseUtcTimestamp', () => {
     expect(parseUtcTimestamp(null)).toBeNull();
     expect(parseUtcTimestamp('')).toBeNull();
     expect(parseUtcTimestamp('soon')).toBeNull();
+  });
+});
+
+describe('zonedDateStrOffset', () => {
+  // 7:30 am UTC on Dec 31: still Dec 30 in Los Angeles, already Dec 31 in Auckland.
+  const at = new Date(Date.UTC(2026, 11, 31, 7, 30));
+
+  it('is the date on the account’s clock, then days after it (across months and years)', () => {
+    expect(zonedDateStrOffset('America/Los_Angeles', 0, at)).toBe('2026-12-30');
+    expect(zonedDateStrOffset('America/Los_Angeles', 1, at)).toBe('2026-12-31');
+    expect(zonedDateStrOffset('Pacific/Auckland', 0, at)).toBe('2026-12-31');
+    expect(zonedDateStrOffset('Pacific/Auckland', 1, at)).toBe('2027-01-01');
+    expect(zonedDateStrOffset('UTC', -1, at)).toBe('2026-12-30');
+  });
+
+  it('with no zone, or one the browser does not know, the local date', () => {
+    expect(zonedDateStrOffset(null, 1, at)).toBe(localDateStrOffset(1, at));
+    expect(zonedDateStrOffset('', 0, at)).toBe(localDateStrOffset(0, at));
+    expect(zonedDateStrOffset('Not/AZone', 0, at)).toBe(localDateStrOffset(0, at));
   });
 });

@@ -8,16 +8,29 @@ import PageHeader from '../components/PageHeader';
 import { SkeletonStatGrid } from '../components/Skeleton';
 import { FirstRunTour } from '../components/Tour';
 import { STATUS_COLORS, FEASIBILITY_COLORS, calcFeasibility, APP_NAME, bookingUrl } from '../constants';
-import { SettingsContext } from '../App';
+import { SettingsContext, useAuth } from '../App';
 import { parseNum } from '../utils/numbers';
 import { mtdTrend } from '../utils/trend';
 import { clientsTile, invoiceSummary, marginTile, parseStringList } from '../utils/dashboardStats';
-import type { ClientListItem, CostSummary, IntakeRow, SessionListItem } from '../types';
+import type { Chef, ClientListItem, CostSummary, IntakeRow, SessionListItem } from '../types';
 import { pressable } from '../utils/keyboardActivate';
 import { apiCall } from '../hooks/useApi';
 import { dishes } from '../utils/plural';
 import { HomeKitchenCard } from '../components/HomeKitchenCard';
 import { useHomeKitchenSummary } from '../hooks/useHomeKitchenSummary';
+import { prefetchUpcomingSessions, type PrefetchInput } from '../offline/prefetch';
+
+/**
+ * What to save ahead for offline once the Dashboard has loaded: today's and
+ * tomorrow's sessions from its upcoming list (see `offline/prefetch.ts`), or
+ * null while it's loading, signed out, or the upcoming list didn't load.
+ */
+export function dashboardPrefetchInput(
+  loading: boolean, chef: Chef | null, upcoming: readonly SessionListItem[] | null, timeZone: string | null | undefined,
+): PrefetchInput | null {
+  if (loading || !chef || !upcoming) return null;
+  return { accountId: chef.id, upcoming, timeZone, demoResetAt: chef.demo?.next_reset_at };
+}
 
 function IntakeLinkCard() {
   const navigate = useNavigate();
@@ -98,6 +111,9 @@ export default function Dashboard() {
   const appSettings = useContext(SettingsContext);
   const [summary, setSummary] = useState<CostSummary | null>(null);
   const [upcoming, setUpcoming] = useState<SessionListItem[]>([]);
+  // The upcoming list as the server sent it (null until then, or if it failed).
+  const [upcomingLoaded, setUpcomingLoaded] = useState<SessionListItem[] | null>(null);
+  const { chef } = useAuth();
   const [recent, setRecent] = useState<SessionListItem[]>([]);
   const [clients, setClients] = useState<ClientListItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -114,6 +130,7 @@ export default function Dashboard() {
     ]).then(([s, up, all, cl]) => {
       setSummary(s as CostSummary | null);
       setUpcoming(Array.isArray(up) ? up : []);
+      setUpcomingLoaded(Array.isArray(up) ? up : null);
       // The list is newest date first, so future bookings come first: keep
       // the ones on or before today.
       const today = localTodayStr();
@@ -121,6 +138,14 @@ export default function Dashboard() {
       setClients(Array.isArray(cl) ? cl : []);
     }).catch(console.error).finally(() => setLoading(false));
   }, []);
+
+  // With a connection, save today's and tomorrow's sessions (and grocery
+  // lists) on this device, so they open offline even if never opened here.
+  const timeZone = appSettings.timezone;
+  useEffect(() => {
+    const input = dashboardPrefetchInput(loading, chef, upcomingLoaded, timeZone);
+    if (input) void prefetchUpcomingSessions(input);
+  }, [loading, chef, upcomingLoaded, timeZone]);
 
   const nextSession = upcoming[0];
   // "This week" = today plus the next six days.
