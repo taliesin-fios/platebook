@@ -3,7 +3,7 @@
 
 //! Port of `server/routes/invoices.js`.
 //!
-//! GET    /api/invoices                          — list (client_id, session_id, status)
+//! GET    /api/invoices                          — list (client_id, session_id, status; status=overdue)
 //! GET    /api/invoices/:id                      — one invoice with line items
 //! POST   /api/invoices                          — blank invoice
 //! POST   /api/invoices/from-session/:session_id
@@ -481,10 +481,22 @@ async fn list(
         qb.push(" AND i.session_id = ")
             .push_bind(parse_id(s).unwrap_or(-1));
     }
-    if let Some(s) = q.get("status").filter(|s| !s.is_empty()) {
+    let overdue = q.get("status").is_some_and(|s| s == "overdue");
+    if overdue {
+        // The rule of the dashboard's overdue count (costs summary): sent,
+        // unpaid and due before the account's local today.
+        let today = accounts::local_clock(&mut t.tx, t.account.id).await?.today;
+        qb.push(" AND i.status = 'sent' AND i.due_date < ")
+            .push_bind(today);
+    } else if let Some(s) = q.get("status").filter(|s| !s.is_empty()) {
         qb.push(" AND i.status = ").push_bind(s.clone());
     }
-    qb.push(" ORDER BY i.created_at DESC, i.id DESC");
+    // Overdue ones oldest due date first: the order a chef follows up in.
+    qb.push(if overdue {
+        " ORDER BY i.due_date ASC, i.id ASC"
+    } else {
+        " ORDER BY i.created_at DESC, i.id DESC"
+    });
     let rows = qb
         .build_query_as::<InvoiceListItem>()
         .fetch_all(&mut *t.tx)

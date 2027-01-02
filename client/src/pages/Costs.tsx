@@ -6,7 +6,8 @@ import { useNavigate } from 'react-router';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { format } from 'date-fns';
 import { useAppSettings } from '../App';
-import { localTodayStr, parseLocalDate, zonedDateStrOffset } from '../utils/dateUtils';
+import { parseLocalDate, zonedDateStrOffset } from '../utils/dateUtils';
+import { daysOverdue } from '../utils/invoiceOverdue';
 import PageHeader from '../components/PageHeader';
 import ProfitLoss from '../components/ProfitLoss';
 import AccountantExport from '../components/AccountantExport';
@@ -40,7 +41,8 @@ export default function Costs() {
   const [pnlKey, setPnlKey] = useState(0);
   // The year-to-date figures are for this year on the account's clock.
   const { timezone } = useAppSettings();
-  const ytdYear = zonedDateStrOffset(timezone, 0).slice(0, 4);
+  const today = zonedDateStrOffset(timezone, 0);
+  const ytdYear = today.slice(0, 4);
 
   useEffect(() => {
     const safeJson = (r: Response) => r.ok ? r.json() : Promise.resolve(null);
@@ -199,7 +201,8 @@ export default function Costs() {
                   </div>
                   {summary.overdue_count > 0 && (
                     <button
-                      onClick={() => navigate('/invoices?status=sent')}
+                      onClick={() => navigate('/invoices?status=overdue')}
+                      aria-label="View overdue invoices"
                       className="text-xs text-danger underline mt-0.5"
                       style={{ minHeight: 'auto' }}
                     >
@@ -264,9 +267,8 @@ export default function Costs() {
                       sent:  { label: 'Sent',  cls: 'bg-blue-100 text-blue-700' },
                       paid:  { label: 'Paid',  cls: 'bg-green-100 text-green-700' },
                     };
-                    const today = localTodayStr();
-                    // Only a sent invoice can be overdue: a draft hasn't reached the client.
-                    const overdue = s.invoice_status === 'sent' && s.invoice_due_date && s.invoice_due_date < today;
+                    // The overdue list's rule, on the account's clock (not the device's).
+                    const overdue = daysOverdue(s.invoice_due_date, s.invoice_status, today) !== null;
                     const pill = s.invoice_status ? (INV_PILL[s.invoice_status] || INV_PILL.draft) : null;
 
                     return (

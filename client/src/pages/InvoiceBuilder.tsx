@@ -4,16 +4,19 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router';
 import { format } from 'date-fns';
-import { localDateStrOffset, localTodayStr, parseLocalDate } from '../utils/dateUtils';
+import { localDateStrOffset, localTodayStr, parseLocalDate, zonedDateStrOffset } from '../utils/dateUtils';
+import { useAppSettings } from '../App';
 import PageHeader from '../components/PageHeader';
 import EmailFailedBanner from '../components/EmailFailedBanner';
 import ConfirmModal from '../components/ConfirmModal';
+import { useCopyReminder } from '../components/CopyReminder';
 import { useToast } from '../components/Toast';
 import { downloadServerPdf, pdfFilename } from '../utils/serverPdf';
 import { parseNum, type NumInput } from '../utils/numbers';
 import { fmtCents, invoiceTotals, toCents } from '../utils/money';
 import { isBadAmount, readNumber } from '../utils/cakePricing';
 import { FINAL_STATUSES, needsFinalConfirm } from '../utils/invoiceStatus';
+import { daysOverdue, overdueLabel } from '../utils/invoiceOverdue';
 import { emailSentMessage, isRecordedEmailFailure } from '../utils/emailResult';
 import { useSingleFlight } from '../hooks/useSingleFlight';
 import type { ClientLink, EmailSentResponse, Invoice, Settings } from '../types';
@@ -116,11 +119,16 @@ export default function InvoiceBuilder() {
   const [emailFailedAt, setEmailFailedAt] = useState<string | null>(null);
   const [savedKey,    setSavedKey]    = useState('');
   const [savedStatus, setSavedStatus] = useState('draft');
+  const [savedDue,    setSavedDue]    = useState('');
   // An invoice for a session takes its costs from the session.
   const [hasSession,  setHasSession]  = useState(false);
   // Asking before a save that makes the invoice paid or void (both are final).
   const [confirmFinal, setConfirmFinal] = useState<string | null>(null);
   const locked = !isNew && (savedStatus === 'paid' || savedStatus === 'void');
+  // Overdue as saved, on the account's clock (the invoice list's rule).
+  const { timezone } = useAppSettings();
+  const late = isNew ? null : daysOverdue(savedDue, savedStatus, zonedDateStrOffset(timezone, 0));
+  const { copyReminder, dialog: reminderDialog } = useCopyReminder();
   const presetsRef = useRef<HTMLDivElement>(null);
   const createdFromRef = useRef<string | null>(null); // StrictMode runs effects twice: POST once per source
 
@@ -240,6 +248,7 @@ export default function InvoiceBuilder() {
         setForm(loaded);
         setSavedKey(formKey(loaded));
         setSavedStatus(loaded.status);
+        setSavedDue(loaded.due_date);
         setHasSession(inv.session_id !== null);
       })
       .finally(() => setLoading(false));
@@ -335,6 +344,7 @@ export default function InvoiceBuilder() {
         setForm(saved);
         setSavedKey(formKey(saved));
         setSavedStatus(saved.status);
+        setSavedDue(saved.due_date);
         show('Invoice saved', 'success');
       }
       return { id: inv.id, invoice_number: inv.invoice_number || '' };
@@ -462,6 +472,26 @@ export default function InvoiceBuilder() {
 
         {/* ══ LEFT: BUILDER ══════════════════════════════════════════════════ */}
         <div className="invoice-builder-panel space-y-4">
+
+          {late !== null && (
+            <div className="card flex items-center gap-3 border border-red-200 bg-red-50">
+              <div className="flex-1 min-w-0 text-sm">
+                <div className="font-semibold text-danger">{overdueLabel(late)}</div>
+                <div className="text-xs text-gray-600">
+                  Copy a short reminder with the client&apos;s invoice link and paste it into your own email or text.
+                  Nothing is sent.
+                </div>
+              </div>
+              <button
+                onClick={() => void copyReminder(Number(id))}
+                disabled={saving || emailing}
+                className="shrink-0 text-xs font-semibold text-navy px-3 py-2 rounded-xl border border-gray-200 bg-white hover:bg-blue-light transition-colors disabled:opacity-60"
+                style={{ minHeight: 'auto' }}
+              >
+                📋 Copy reminder
+              </button>
+            </div>
+          )}
 
           {locked && (
             <div className="card text-sm text-gray-600" role="status">
@@ -808,6 +838,7 @@ export default function InvoiceBuilder() {
         onConfirm={async () => { const status = confirmFinal ?? undefined; await handleSave(status); setConfirmFinal(null); }}
         onCancel={() => setConfirmFinal(null)}
       />
+      {reminderDialog}
 
       {/* ── Fixed action bar ──────────────────────────────────────────────── */}
       <div className="fixed fixed-action-bar left-0 right-0 bg-white border-t border-gray-100 px-4 py-3 z-20 md:left-[220px] invoice-no-print">

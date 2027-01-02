@@ -4,10 +4,15 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { format } from 'date-fns';
-import { localTodayStr, parseLocalDate } from '../utils/dateUtils';
+import { parseLocalDate, zonedDateOfUtcTimestamp, zonedDateStrOffset } from '../utils/dateUtils';
+import { useAppSettings } from '../App';
 import PageHeader from '../components/PageHeader';
+import { useCopyReminder } from '../components/CopyReminder';
 import type { InvoiceListItem } from '../types';
 import { pressable } from '../utils/keyboardActivate';
+import {
+  INVOICE_FILTERS, daysOverdue, fetchInvoiceList, invoiceFilterFromParam, overdueLabel, type InvoiceFilter,
+} from '../utils/invoiceOverdue';
 
 const STATUS_CONFIG: Record<string, { label: string; bg: string; text: string }> = {
   draft: { label: 'Draft', bg: 'bg-gray-100',  text: 'text-gray-600' },
@@ -15,40 +20,41 @@ const STATUS_CONFIG: Record<string, { label: string; bg: string; text: string }>
   paid:  { label: 'Paid',  bg: 'bg-green-100', text: 'text-green-700' },
   void:  { label: 'Void',  bg: 'bg-red-100',   text: 'text-red-600' },
 };
+const FILTER_LABELS: Record<InvoiceFilter, string> = {
+  all: 'All', draft: 'Draft', sent: 'Sent', overdue: 'Overdue', paid: 'Paid', void: 'Void',
+};
 
 const fmt$ = (v: number | string | null | undefined) => `$${(parseFloat(String(v)) || 0).toFixed(2)}`;
 const fmtDate = (str: string | null) => {
   try { return format(parseLocalDate(str), 'MMM d, yyyy'); } catch { return str; }
 };
-const isOverdue = (due: string | null, status: string) => {
-  // Only a sent invoice can be overdue: a draft hasn't reached the client.
-  if (!due || status !== 'sent') return false;
-  // Overdue from the day after the due date, on the chef's local calendar.
-  return due < localTodayStr();
-};
 
 export default function Invoices() {
   const navigate      = useNavigate();
-  const [searchParams] = useSearchParams();
+  const { timezone }  = useAppSettings();
+  // The filter lives in ?status= so links open it (the dashboard's overdue
+  // alert and the Costs page open ?status=overdue).
+  const [searchParams, setSearchParams] = useSearchParams();
+  const filter = invoiceFilterFromParam(searchParams.get('status'));
+  const setFilter = (f: InvoiceFilter) =>
+    setSearchParams(f === 'all' ? {} : { status: f }, { replace: true });
   const [invoices, setInvoices]   = useState<InvoiceListItem[]>([]);
   const [loading,  setLoading]    = useState(true);
-  // Initialise from ?status= URL param so deep-links work (e.g. from Costs page)
-  const [filter,   setFilter]     = useState(() => {
-    const p = searchParams.get('status');
-    return p && ['draft','sent','paid','void'].includes(p) ? p : 'all';
-  });
+  const { copyReminder, dialog }  = useCopyReminder();
+  // The account's today, as the server's overdue count uses (not the device's).
+  const today = zonedDateStrOffset(timezone, 0);
 
   useEffect(() => {
+    // A reply for a filter the chef has already left is ignored.
+    const ctrl = new AbortController();
     setLoading(true);
-    const q = filter !== 'all' ? `?status=${filter}` : '';
-    fetch(`/api/invoices${q}`)
-      .then(r => r.ok ? r.json() : Promise.reject(new Error(String(r.status))))
-      .then(data => setInvoices(Array.isArray(data) ? data : []))
-      .catch(() => setInvoices([]))
-      .finally(() => setLoading(false));
+    void fetchInvoiceList(filter, ctrl.signal).then(rows => {
+      if (rows === null) return;
+      setInvoices(rows);
+      setLoading(false);
+    });
+    return () => ctrl.abort();
   }, [filter]);
-
-  const filters = ['all', 'draft', 'sent', 'paid', 'void'];
 
   return (
     <div className="page">
@@ -67,7 +73,7 @@ export default function Invoices() {
 
       {/* Filter tabs */}
       <div className="flex gap-1 px-4 py-2 overflow-x-auto border-b border-gray-100 bg-white sticky top-[57px] z-10">
-        {filters.map(f => (
+        {INVOICE_FILTERS.map(f => (
           <button
             key={f}
             aria-pressed={filter === f}
@@ -78,7 +84,7 @@ export default function Invoices() {
                 : 'bg-gray-100 text-gray-500 hover:bg-gray-200'
             }`}
           >
-            {f === 'all' ? 'All' : STATUS_CONFIG[f]?.label || f}
+            {FILTER_LABELS[f]}
           </button>
         ))}
       </div>
@@ -86,6 +92,12 @@ export default function Invoices() {
       <div className="px-4 pt-4 space-y-3 pb-24">
         {loading ? (
           [1,2,3].map(i => <div key={i} className="skeleton h-20 rounded-2xl" />)
+        ) : invoices.length === 0 && filter === 'overdue' ? (
+          <div className="card text-center py-12">
+            <div className="text-3xl mb-3">✅</div>
+            <div className="text-gray-500 font-medium mb-1">No overdue invoices</div>
+            <div className="text-xs text-gray-400">Every sent invoice is paid or not due yet</div>
+          </div>
         ) : invoices.length === 0 ? (
           <div className="card text-center py-12">
             <div className="text-3xl mb-3">🧾</div>
@@ -101,6 +113,8 @@ export default function Invoices() {
         ) : (
           invoices.map(inv => {
             const cfg = STATUS_CONFIG[inv.status] || STATUS_CONFIG.draft;
+            const late = daysOverdue(inv.due_date, inv.status, today);
+            const number = inv.invoice_number || `INV-${inv.id}`;
             return (
               <div
                 key={inv.id}
@@ -112,12 +126,12 @@ export default function Invoices() {
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 mb-0.5">
                       <span className="text-sm font-bold text-navy">
-                        {inv.invoice_number || `INV-${inv.id}`}
+                        {number}
                       </span>
                       <span className={`text-xs px-2 py-0.5 rounded-full font-semibold ${cfg.bg} ${cfg.text}`}>
                         {cfg.label}
                       </span>
-                      {isOverdue(inv.due_date, inv.status) && (
+                      {late !== null && (
                         <span className="text-xs px-2 py-0.5 rounded-full font-semibold bg-red-100 text-red-600">
                           Overdue
                         </span>
@@ -135,11 +149,12 @@ export default function Invoices() {
                     <div className="text-xs text-gray-400 mt-0.5">
                       {inv.status === 'paid' && inv.paid_at ? (
                         <span className="text-green-600 font-medium">
-                          ✓ Paid {fmtDate(inv.paid_at.slice(0, 10))}
+                          {/* The day it was paid on the account's clock, not the UTC day. */}
+                          ✓ Paid {fmtDate(zonedDateOfUtcTimestamp(inv.paid_at, timezone))}
                         </span>
                       ) : inv.due_date ? (
-                        <span className={isOverdue(inv.due_date, inv.status) ? 'text-red-500 font-medium' : ''}>
-                          Due {fmtDate(inv.due_date)}
+                        <span className={late !== null ? 'text-red-500 font-medium' : ''}>
+                          Due {fmtDate(inv.due_date)}{late !== null && ` · ${overdueLabel(late)}`}
                         </span>
                       ) : inv.issue_date ? (
                         `Issued ${fmtDate(inv.issue_date)}`
@@ -155,11 +170,25 @@ export default function Invoices() {
                     )}
                   </div>
                 </div>
+                {late !== null && (
+                  <div className="mt-2 pt-2 border-t border-gray-100 flex justify-end">
+                    <button
+                      onClick={e => { e.stopPropagation(); void copyReminder(inv.id); }}
+                      aria-label={`Copy reminder for ${number}`}
+                      title="Copy a short payment reminder with the client's invoice link, to paste into your own email or text. Nothing is sent."
+                      className="text-xs font-semibold text-navy px-3 py-1.5 rounded-full border border-gray-200 bg-warm-white hover:bg-blue-light transition-colors"
+                      style={{ minHeight: 'auto' }}
+                    >
+                      📋 Copy reminder
+                    </button>
+                  </div>
+                )}
               </div>
             );
           })
         )}
       </div>
+      {dialog}
     </div>
   );
 }

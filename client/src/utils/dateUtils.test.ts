@@ -2,7 +2,7 @@
 // Copyright (c) 2026 taliesin-fios. Platebook: https://github.com/taliesin-fios/platebook
 
 import { describe, it, expect } from 'vitest';
-import { parseLocalDate, fmtSessionDate, fmtUtcTimestamp, fmtTimeUntilUtc, parseUtcTimestamp, localTodayStr, localDateStrOffset, zonedDateStrOffset, fmtSessionTime, clientSessionLabel } from './dateUtils';
+import { parseLocalDate, fmtSessionDate, fmtUtcTimestamp, fmtTimeUntilUtc, parseUtcTimestamp, localTodayStr, localDateStrOffset, zonedDateStrOffset, zonedDateOfUtcTimestamp, fmtSessionTime, clientSessionLabel } from './dateUtils';
 
 describe('parseLocalDate', () => {
   it('anchors a date-only string to local noon, not UTC midnight', () => {
@@ -152,6 +152,23 @@ describe('parseUtcTimestamp', () => {
     expect(parseUtcTimestamp(null)).toBeNull();
     expect(parseUtcTimestamp('')).toBeNull();
     expect(parseUtcTimestamp('soon')).toBeNull();
+  });
+});
+
+describe('zonedDateOfUtcTimestamp', () => {
+  it('is the day a UTC timestamp falls on in the account’s zone, not the UTC day', () => {
+    // 3:30 am UTC on Dec 12 is still the evening of Dec 11 in Los Angeles.
+    expect(zonedDateOfUtcTimestamp('2026-12-12 03:30:00', 'America/Los_Angeles')).toBe('2026-12-11');
+    expect(zonedDateOfUtcTimestamp('2026-12-12 03:30:00', 'UTC')).toBe('2026-12-12');
+    // 11 pm UTC on Dec 31 is already Jan 1 in Auckland.
+    expect(zonedDateOfUtcTimestamp('2026-12-31 23:00:00', 'Pacific/Auckland')).toBe('2027-01-01');
+  });
+
+  it('with no zone, the local date; empty for a missing or unreadable timestamp', () => {
+    const ts = '2026-06-01 12:00:00';
+    expect(zonedDateOfUtcTimestamp(ts, null)).toBe(localDateStrOffset(0, new Date('2026-06-01T12:00:00Z')));
+    expect(zonedDateOfUtcTimestamp(null, 'UTC')).toBe('');
+    expect(zonedDateOfUtcTimestamp('not a date', 'UTC')).toBe('');
   });
 });
 

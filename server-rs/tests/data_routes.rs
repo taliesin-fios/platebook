@@ -8,6 +8,8 @@
 
 mod common;
 
+use std::collections::HashMap;
+
 use axum::http::StatusCode;
 use chef_server::db::MIGRATOR;
 use common::{Chef, app, get, post, put};
@@ -2759,6 +2761,69 @@ async fn recipe_list_flags_allergens_and_save_refuses_the_lasagna(pool: PgPool) 
         )
         .await;
     assert_eq!(ok.status, StatusCode::CREATED, "{}", ok.body);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn the_overdue_list_matches_the_overdue_count(pool: PgPool) {
+    // GET /api/invoices?status=overdue lists what the dashboard counts:
+    // sent, unpaid and due before the account's local today (UTC+14 here,
+    // whose date is ahead of UTC's), the longest overdue first.
+    let c = chef(&pool, "Overdue Kitchen").await;
+    c.put("/api/settings", json!({ "timezone": "Pacific/Kiritimati" }))
+        .await;
+    let today = today_at(14);
+    let day = chrono::Duration::days(1);
+    let client = c.post("/api/clients", json!({ "name": "Ola" })).await;
+    let cid = client.body["id"].as_i64().unwrap();
+    let mut ids = HashMap::new();
+    for (label, status, due) in [
+        ("week", "sent", Some(today - day * 7)),
+        ("yesterday", "sent", Some(today - day)),
+        ("today", "sent", Some(today)),
+        ("draft", "draft", Some(today - day * 3)),
+        ("paid", "paid", Some(today - day * 3)),
+        ("void", "void", Some(today - day * 3)),
+        ("no date", "sent", None),
+    ] {
+        let inv = c
+            .post(
+                "/api/invoices",
+                json!({ "client_id": cid, "status": status,
+                        "due_date": due.map(|d| d.to_string()),
+                        "line_items": [{ "quantity": 1, "unit_price": 10 }] }),
+            )
+            .await;
+        assert_eq!(inv.status, StatusCode::CREATED, "{}", inv.body);
+        ids.insert(inv.body["id"].as_i64().unwrap(), label);
+    }
+    let res = c.get("/api/invoices?status=overdue").await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.body);
+    let listed: Vec<&str> = res
+        .body
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| ids[&i["id"].as_i64().unwrap()])
+        .collect();
+    assert_eq!(listed, vec!["week", "yesterday"]);
+    let s = c.get("/api/costs/summary").await.body;
+    assert_eq!(s["overdue_count"], listed.len(), "{s}");
+
+    // Another account's overdue invoice isn't in this list, and theirs
+    // doesn't show this one.
+    let other = chef(&pool, "Other Kitchen").await;
+    let oc = other.post("/api/clients", json!({ "name": "Oz" })).await;
+    other
+        .post(
+            "/api/invoices",
+            json!({ "client_id": oc.body["id"], "status": "sent",
+                    "due_date": (today_at(0) - day * 30).to_string() }),
+        )
+        .await;
+    let again = c.get("/api/invoices?status=overdue").await.body;
+    assert_eq!(again.as_array().unwrap().len(), 2, "{again}");
+    let theirs = other.get("/api/invoices?status=overdue").await.body;
+    assert_eq!(theirs.as_array().unwrap().len(), 1, "{theirs}");
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
