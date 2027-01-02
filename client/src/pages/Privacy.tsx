@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-PolyForm-Shield-1.0.0
 // Copyright (c) 2026 taliesin-fios. Platebook: https://github.com/taliesin-fios/platebook
 
-import { APP_NAME, CONTACT_URL } from '../constants';
+import { APP_NAME, CONTACT_EMAIL, CONTACT_URL } from '../constants';
 import { usePageMeta } from '../hooks/usePageMeta';
 import SiteLayout from '../site/SiteLayout';
 
@@ -46,7 +46,7 @@ export default function Privacy() {
         </ul>
         <p>
           Signing in sets one cookie. A signed-in chef’s browser also keeps a copy of the last few cook days they
-          opened, so those work with no signal. Signing out deletes it.
+          opened, and of today’s and tomorrow’s, so those work with no signal. Signing out deletes it.
         </p>
 
         <h2>Who can see it</h2>
@@ -74,7 +74,7 @@ export default function Privacy() {
         </ul>
 
         <h2>Questions</h2>
-        <p><a href={CONTACT_URL}>Contact us</a>. Please leave out private details about clients.</p>
+        <p>Email <a href={CONTACT_URL}>{CONTACT_EMAIL}</a>. Please leave out private details about clients.</p>
       </div>
     </SiteLayout>
   );

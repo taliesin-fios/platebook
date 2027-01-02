@@ -140,7 +140,7 @@ To see who is using the server, run `chef-server stats` in the same kind of shel
 
 ## The public website
 
-Signed-out visitors to your server land on the home page (`/welcome`), which describes Menustead and follows your `SIGNUP_MODE`: its button creates an account when sign-up is open, asks for an invite when it's invite-only, and signs in otherwise. **Request an invite** and **Contact** go to `INVITE_REQUEST_URL` and `CONTACT_URL` in `client/src/constants.ts`: point them at yourself before you build. `/privacy` describes what the software stores; it isn't a privacy policy for your business, so check it against how you run your server.
+Signed-out visitors to your server land on the home page (`/welcome`), which describes Menustead and follows your `SIGNUP_MODE`: its button creates an account when sign-up is open, asks for an invite when it's invite-only, and signs in otherwise. **Request an invite** and **Contact** open an email to `CONTACT_EMAIL` in `client/src/constants.ts`, the project maintainer's address: put in your own before you build. `/privacy` describes what the software stores; it isn't a privacy policy for your business, so check it against how you run your server.
 
 ## A public demo
 

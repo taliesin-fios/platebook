@@ -4,7 +4,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
-import { CONTACT_URL, INVITE_REQUEST_URL } from '../constants';
+import { CONTACT_EMAIL, CONTACT_URL, INVITE_REQUEST_URL } from '../constants';
 import Privacy from './Privacy';
 import Welcome from './Welcome';
 
@@ -69,6 +69,7 @@ describe('home page', () => {
   it('describes its screens and links to privacy, data and contact', () => {
     const html = render();
     for (const img of html.match(/<img [^>]*>/g) ?? []) expect(img).toMatch(/ alt="/);
+    expect([INVITE_REQUEST_URL, CONTACT_URL]).toEqual(Array(2).fill(`mailto:${CONTACT_EMAIL}`));
     for (const href of ['/privacy', '/privacy#your-data', '/cake-price-calculator', CONTACT_URL]) {
       expect(html).toContain(`href="${href}"`);
     }
