@@ -102,16 +102,25 @@ test('a list that fails to load says so on any tab, never "No overdue invoices"'
 
   // The invoice list's request fails (as it does offline); every other call goes through.
   let failing = true;
-  await page.route(url => url.pathname === '/api/invoices', (route) =>
-    failing ? route.abort('internetdisconnected') : route.fallback());
+  const failed = [];
+  await page.route(url => url.pathname === '/api/invoices', (route) => {
+    if (!failing) return route.fallback();
+    failed.push(new URL(route.request().url()).search);
+    return route.abort('internetdisconnected');
+  });
 
   await page.goto('/invoices?status=overdue');
+  await expect.poll(() => failed).toEqual(['?status=overdue']);
   const error = page.getByRole('alert').filter({ hasText: "Couldn't load invoices. Check your connection and try again." });
   await expect(error).toBeVisible();
   await expect(page.getByText('No overdue invoices')).toHaveCount(0);
   await expect(page.getByText('✅')).toHaveCount(0);
 
+  // The tab change renders as a transition: wait until the All request
+  // itself has failed, so the Overdue tab's error isn't what's checked.
   await page.getByRole('button', { name: 'All', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'All', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => failed).toEqual(['?status=overdue', '']);
   await expect(error).toBeVisible();
   await expect(page.getByText('No invoices yet')).toHaveCount(0);
 
