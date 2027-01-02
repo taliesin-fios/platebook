@@ -5,7 +5,8 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { format } from 'date-fns';
-import { localTodayStr, parseLocalDate } from '../utils/dateUtils';
+import { useAppSettings } from '../App';
+import { localTodayStr, parseLocalDate, zonedDateStrOffset } from '../utils/dateUtils';
 import PageHeader from '../components/PageHeader';
 import ProfitLoss from '../components/ProfitLoss';
 import AccountantExport from '../components/AccountantExport';
@@ -37,6 +38,9 @@ export default function Costs() {
   const [editValues, setEditValues] = useState<CostEdit>({});
   // Bumped after an expense is saved or deleted, so Profit & Loss reloads.
   const [pnlKey, setPnlKey] = useState(0);
+  // The year-to-date figures are for this year on the account's clock.
+  const { timezone } = useAppSettings();
+  const ytdYear = zonedDateStrOffset(timezone, 0).slice(0, 4);
 
   useEffect(() => {
     const safeJson = (r: Response) => r.ok ? r.json() : Promise.resolve(null);
@@ -151,7 +155,7 @@ export default function Costs() {
               <div className="card mb-3 border border-green-light">
                 <div className="flex items-center justify-between mb-2">
                   <div className="section-header mb-0">Year-to-Date</div>
-                  <span className="text-xs text-gray-400">{new Date().getFullYear()}</span>
+                  <span className="text-xs text-gray-400">{ytdYear}</span>
                 </div>
                 <div className="grid grid-cols-4 gap-2 text-center">
                   <div>

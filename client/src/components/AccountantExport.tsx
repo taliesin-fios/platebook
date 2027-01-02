@@ -2,7 +2,9 @@
 // Copyright (c) 2026 taliesin-fios. Platebook: https://github.com/taliesin-fios/platebook
 
 import { useState } from 'react';
+import { useAppSettings } from '../App';
 import { errorMessage } from '../hooks/useApi';
+import { zonedDateStrOffset } from '../utils/dateUtils';
 import {
   ACCOUNTANT_FILES, MONTH_NAMES, accountantExportFilename, accountantExportUrl, exportYears,
   monthRangeError, type AccountantFile,
@@ -14,8 +16,15 @@ import { downloadServerCsv } from '../utils/serverPdf';
  * files: income, expenses and mileage log, whose totals match Profit & Loss
  * for the same months, and a QuickBooks Online bank-upload file.
  */
-export default function AccountantExport({ thisYear = new Date().getFullYear() }: { thisYear?: number }) {
-  const [year, setYear] = useState(thisYear);
+export default function AccountantExport({ thisYear: givenYear }: { thisYear?: number }) {
+  // This year on the account's clock (Settings → time zone), as the server
+  // reads it; the device's until settings load.
+  const { timezone } = useAppSettings();
+  const thisYear = givenYear ?? Number(zonedDateStrOffset(timezone, 0).slice(0, 4));
+  // null until the chef picks a year, so the default follows the time zone
+  // once settings arrive.
+  const [pickedYear, setYear] = useState<number | null>(null);
+  const year = pickedYear ?? thisYear;
   const [fromMonth, setFromMonth] = useState(1);
   const [toMonth, setToMonth] = useState(12);
   const [busy, setBusy] = useState<AccountantFile | null>(null);

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: LicenseRef-PolyForm-Shield-1.0.0
 // Copyright (c) 2026 taliesin-fios. Platebook: https://github.com/taliesin-fios/platebook
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { SettingsContext } from '../App';
 import AccountantExport from './AccountantExport';
 
 describe('AccountantExport', () => {
@@ -35,5 +36,20 @@ describe('AccountantExport', () => {
     expect(html).toContain('Dates are day/month/year');
     expect(html).toContain('up to 1,000 lines per upload');
     expect(html).toContain('each payment will show twice');
+  });
+});
+
+describe("AccountantExport's default year", () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("is this year on the account's clock", () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    // 3 am UTC on Jan 1 2027: still Dec 31 2026 in Los Angeles.
+    vi.setSystemTime(new Date('2027-01-01T03:00:00Z'));
+    const inZone = (timezone: string) => renderToStaticMarkup(
+      <SettingsContext.Provider value={{ timezone, refreshSettings: () => {} }}><AccountantExport /></SettingsContext.Provider>,
+    );
+    expect(inZone('America/Los_Angeles')).toContain('<option value="2026" selected="">2026</option>');
+    expect(inZone('Pacific/Auckland')).toContain('<option value="2027" selected="">2027</option>');
   });
 });

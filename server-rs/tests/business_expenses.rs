@@ -427,6 +427,49 @@ async fn descriptions_are_defused_in_the_export(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
+async fn bidirectional_controls_are_dropped_from_descriptions(pool: PgPool) {
+    let c = chef(&pool, "Plain Kitchen").await;
+    let e = add(
+        &c,
+        json!({ "expense_date": "2024-03-01", "category": "supplies",
+                "description": "\u{2067}Cake\u{202E} boxes\u{200F}\u{2069}", "amount": 12 }),
+    )
+    .await;
+    assert_eq!(e["description"], "Cake boxes");
+    let r = c
+        .put(
+            &format!("/api/costs/expenses/{}", id(&e)),
+            json!({ "expense_date": "2024-03-01", "category": "supplies",
+                    "description": "Ribbon\u{202D}\u{061C}\u{200E}", "amount": 12 }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.body["description"], "Ribbon");
+    let expenses = csv_rows(&c.get("/api/costs/accountant/expenses?year=2024").await.text);
+    assert_eq!(expenses[0][2], "Ribbon");
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn an_expense_keeps_a_removed_client_when_edited(pool: PgPool) {
+    let c = chef(&pool, "Loyal Kitchen").await;
+    let bo = c.post("/api/clients", json!({ "name": "Bo" })).await.body;
+    let body = json!({ "expense_date": "2024-04-01", "category": "equipment",
+                       "description": "Chafing dish", "amount": 80, "client_id": id(&bo) });
+    let e = add(&c, body.clone()).await;
+    let gone = c.delete(&format!("/api/clients/{}", id(&bo))).await;
+    assert!(gone.status.is_success(), "{}", gone.body);
+    // The editor sends the same client back: still saved, still named.
+    let mut edited = body;
+    edited["amount"] = json!(85);
+    let r = c
+        .put(&format!("/api/costs/expenses/{}", id(&e)), edited)
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.body["client_id"], id(&bo));
+    assert_eq!(r.body["client_name"], "Bo");
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
 async fn the_data_export_sample_clearing_and_account_deletion_include_them(pool: PgPool) {
     let c = chef(&pool, "Archive Kitchen").await;
     let bo = c.post("/api/clients", json!({ "name": "Bo" })).await.body;

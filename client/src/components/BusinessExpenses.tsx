@@ -2,19 +2,20 @@
 // Copyright (c) 2026 taliesin-fios. Platebook: https://github.com/taliesin-fios/platebook
 
 import { useId, useState, type FormEvent } from 'react';
+import { useAppSettings } from '../App';
 import { apiCall, errorMessage, useApi } from '../hooks/useApi';
 import type { BusinessExpense, ClientListItem, Id } from '../types';
-import { fmtSessionDate, localTodayStr } from '../utils/dateUtils';
+import { fmtSessionDate, zonedDateStrOffset } from '../utils/dateUtils';
 import { fmtCents } from '../utils/money';
 import {
-  EXPENSE_CATEGORIES, MAX_DESCRIPTION_LEN, categoryLabel, emptyExpenseForm, expenseBody, expenseFormError,
-  formFromExpense, totalCents, type ExpenseForm,
+  EXPENSE_CATEGORIES, MAX_DESCRIPTION_LEN, MIN_EXPENSE_YEAR, categoryLabel, clientChoices, defaultExpenseDate,
+  emptyExpenseForm, expenseBody, expenseFormError, formFromExpense, lastExpenseYear, totalCents, type ExpenseForm,
 } from '../utils/businessExpenses';
 import ConfirmModal from './ConfirmModal';
 import { useToast } from './Toast';
 
-/** The server accepts years from 2000. */
-const MIN_YEAR = 2000;
+/** At phone width a 44 px tap target; from `sm` up, as small as the text. */
+const SMALL_TAP = 'inline-flex items-center justify-center min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0';
 
 /**
  * Other business expenses (equipment, supplies, insurance, software…) for a
@@ -24,8 +25,15 @@ const MIN_YEAR = 2000;
  */
 export default function BusinessExpenses({ onChange }: { onChange?: () => void }) {
   const { show } = useToast();
-  const [year, setYear] = useState(() => Number(localTodayStr().slice(0, 4)));
-  const thisYear = Number(localTodayStr().slice(0, 4));
+  // "Today" and "this year" on the account's clock (Settings → time zone),
+  // like the server's Profit & Loss; the device's date until settings load.
+  const { timezone } = useAppSettings();
+  const today = zonedDateStrOffset(timezone, 0);
+  const thisYear = Number(today.slice(0, 4));
+  // null until the chef pages to another year, so this year follows the
+  // account's time zone once settings arrive.
+  const [pickedYear, setYear] = useState<number | null>(null);
+  const year = pickedYear ?? thisYear;
   const { data, loading, error, refetch } = useApi<BusinessExpense[]>(`/api/costs/expenses?year=${year}`, [year]);
   const { data: clients } = useApi<ClientListItem[]>('/api/clients');
   // null: no form open; 'new': adding; an id: editing that expense.
@@ -59,13 +67,13 @@ export default function BusinessExpenses({ onChange }: { onChange?: () => void }
       <div className="flex items-center justify-between mb-2">
         <h2 id={headingId} className="section-header mb-0">Other business expenses</h2>
         <div className="flex items-center gap-2">
-          <button type="button" aria-label="Previous year" onClick={() => setYear(y => y - 1)}
-            disabled={year <= MIN_YEAR}
-            className="px-2 text-navy disabled:opacity-30" style={{ minHeight: 'auto' }}>‹</button>
+          <button type="button" aria-label="Previous year" onClick={() => setYear(year - 1)}
+            disabled={year <= MIN_EXPENSE_YEAR}
+            className={`${SMALL_TAP} px-2 text-navy disabled:opacity-30`}>‹</button>
           <span className="text-sm font-medium text-navy">{year}</span>
-          <button type="button" aria-label="Next year" onClick={() => setYear(y => y + 1)}
-            disabled={year >= thisYear}
-            className="px-2 text-navy disabled:opacity-30" style={{ minHeight: 'auto' }}>›</button>
+          <button type="button" aria-label="Next year" onClick={() => setYear(year + 1)}
+            disabled={year >= lastExpenseYear(thisYear)}
+            className={`${SMALL_TAP} px-2 text-navy disabled:opacity-30`}>›</button>
         </div>
       </div>
       <p className="text-xs text-gray-400 mb-3">
@@ -90,6 +98,7 @@ export default function BusinessExpenses({ onChange }: { onChange?: () => void }
                 <ExpenseEditor
                   initial={formFromExpense(r)}
                   clients={clients ?? []}
+                  clientName={r.client_name}
                   submitLabel="Save changes"
                   onCancel={() => setEditing(null)}
                   onSave={async body => {
@@ -116,7 +125,7 @@ export default function BusinessExpenses({ onChange }: { onChange?: () => void }
 
       {editing === 'new' ? (
         <ExpenseEditor
-          initial={emptyExpenseForm(year === thisYear ? localTodayStr() : `${year}-12-31`)}
+          initial={emptyExpenseForm(defaultExpenseDate(year, today))}
           clients={clients ?? []}
           submitLabel="Add expense"
           onCancel={() => setEditing(null)}
@@ -164,9 +173,9 @@ export function ExpenseRow({ expense: r, onEdit, onDelete }: { expense: Business
         <div className="text-sm font-semibold text-navy">{fmtCents(r.amount_cents)}</div>
         <div className="flex gap-2 justify-end mt-0.5">
           <button type="button" onClick={onEdit} aria-label={`Edit ${what}, ${fmtCents(r.amount_cents)}`}
-            className="text-xs text-navy-mid underline" style={{ minHeight: 'auto' }}>Edit</button>
+            className={`${SMALL_TAP} text-xs text-navy-mid underline`}>Edit</button>
           <button type="button" onClick={onDelete} aria-label={`Delete ${what}, ${fmtCents(r.amount_cents)}`}
-            className="text-xs text-danger underline" style={{ minHeight: 'auto' }}>Delete</button>
+            className={`${SMALL_TAP} text-xs text-danger underline`}>Delete</button>
         </div>
       </div>
     </div>
@@ -175,9 +184,11 @@ export function ExpenseRow({ expense: r, onEdit, onDelete }: { expense: Business
 
 type Body = ReturnType<typeof expenseBody>;
 
-export function ExpenseEditor({ initial, clients, submitLabel, onSave, onCancel }: {
+export function ExpenseEditor({ initial, clients, clientName = null, submitLabel, onSave, onCancel }: {
   initial: ExpenseForm;
   clients: ClientListItem[];
+  /** The saved expense's client name, shown even if that client was removed. */
+  clientName?: string | null;
   submitLabel: string;
   onSave: (body: Body) => Promise<void>;
   onCancel: () => void;
@@ -212,6 +223,7 @@ export function ExpenseEditor({ initial, clients, submitLabel, onSave, onCancel 
   };
 
   const label = 'block text-xs font-medium text-gray-700 mb-1';
+  const choices = clientChoices(clients, { client_id: initial.client_id, client_name: clientName });
   return (
     <form onSubmit={e => { void submit(e); }} noValidate
       className="p-3 rounded-xl bg-warm-white border border-gray-100 space-y-3"
@@ -246,12 +258,12 @@ export function ExpenseEditor({ initial, clients, submitLabel, onSave, onCancel 
           placeholder="What it was for, e.g. stand mixer"
           value={form.description} onChange={e => set('description', e.target.value)} {...invalid('description')} />
       </div>
-      {clients.length > 0 && (
+      {choices.length > 0 && (
         <div>
           <label htmlFor={fid('client_id')} className={label}>Client <span className="font-normal text-gray-400">(optional)</span></label>
           <select id={fid('client_id')} value={form.client_id} onChange={e => set('client_id', e.target.value)}>
             <option value="">No client</option>
-            {clients.map(c => <option key={c.id} value={String(c.id)}>{c.name}</option>)}
+            {choices.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
           </select>
         </div>
       )}
