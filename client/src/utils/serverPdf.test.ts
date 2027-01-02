@@ -94,3 +94,17 @@ describe('pdfFilename', () => {
     expect(pdfFilename.invoice('INV-0001')).toBe('invoice-INV-0001.pdf');
   });
 });
+
+describe('pdfFilename.cookDay', () => {
+  it('matches the server: date, then a short, ASCII-only client name', () => {
+    expect(pdfFilename.cookDay({ client_name: 'Morgan Lee', session_date: '2026-03-15' })).toBe('cook-day-2026-03-15-morgan-lee.pdf');
+    expect(pdfFilename.cookDay({ client_name: '#strong[Pat] *Lee* $x$', session_date: '2026-03-15' }))
+      .toBe('cook-day-2026-03-15-strong-pat-lee-x.pdf');
+    expect(pdfFilename.cookDay({ client_name: '  #1 *Fan* "O\'Neil"/../x ', session_date: '2026-03-15' }))
+      .toBe('cook-day-2026-03-15-1-fan-o-neil-x.pdf');
+    expect(pdfFilename.cookDay({ client_name: 'The Very Long Household Name Family Trust', session_date: '2026-03-15' }))
+      .toBe('cook-day-2026-03-15-the-very-long-household.pdf');
+    expect(pdfFilename.cookDay({ client_name: 'Zoë', session_date: null })).toBe('cook-day-undated-zo.pdf');
+    expect(pdfFilename.cookDay({ client_name: '李', session_date: '2026-03-15' })).toBe('cook-day-2026-03-15-client.pdf');
+  });
+});

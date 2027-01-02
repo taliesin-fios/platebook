@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-PolyForm-Shield-1.0.0
 // Copyright (c) 2026 taliesin-fios. Platebook: https://github.com/taliesin-fios/platebook
 
+import fs from 'node:fs';
 import { test, expect, expectNoSidewaysScroll, watchErrors } from './fixtures.mjs';
 
 // 8:30 pm on Dec 11 in Los Angeles is already Dec 12 in UTC: a session on
@@ -123,4 +124,32 @@ test('another account\'s session is "not found", and its data never shows', asyn
   await expect(page.getByText(/not found/i).first()).toBeVisible();
   await expect(page.getByText('Secret Household')).toHaveCount(0);
   expect((await chef.api('GET', `/api/sessions/${sid}`)).status).toBe(404);
+});
+
+test('the cook-day sheet downloads as a PDF, and says it needs a connection when offline', async ({ page, context, chef }) => {
+  const errors = watchErrors(page);
+  const { client, stew } = await seedClientAndRecipes(chef);
+  const created = await chef.api('POST', '/api/sessions', {
+    client_id: client.id, session_date: '2026-12-20', session_time: '10:00', recipe_ids: [stew.id],
+  });
+  expect(created.status).toBe(201);
+  await page.goto(`/sessions/${created.body.id}`);
+
+  const button = page.getByRole('button', { name: 'Print cook-day sheet' });
+  await expect(button).toBeVisible();
+  const box = await button.boundingBox();
+  expect(box.height).toBeGreaterThanOrEqual(44);
+  const [download] = await Promise.all([page.waitForEvent('download'), button.click()]);
+  expect(download.suggestedFilename()).toBe('cook-day-2026-12-20-rivera-household.pdf');
+  const bytes = fs.readFileSync(await download.path());
+  expect(bytes.subarray(0, 4).toString()).toBe('%PDF');
+  expect(bytes.length).toBeGreaterThan(1000);
+  await expectNoSidewaysScroll(page);
+  expect(errors).toEqual([]);
+
+  // With no signal there is nothing to fetch: it says so.
+  await context.setOffline(true);
+  await button.click();
+  await expect(page.getByText(/the cook-day sheet needs a connection/)).toBeVisible();
+  await context.setOffline(false);
 });

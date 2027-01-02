@@ -332,6 +332,7 @@ Each session card shows: client name, date, time, status badge, dish count, serv
 
 #### Tab 1: Overview
 - **✓ Mark as Completed** at the top (filled in once the session's day has come)
+- **Print cook-day sheet** (see [Generating Client PDFs](#generating-client-pdfs))
 - Session summary (date, time, client, serving size, status)
 - Session feasibility indicator (GREEN / AMBER / RED)
 - The session's invoice, or **Create Invoice →** when it has none
@@ -572,7 +573,7 @@ Copies expire after **14 days**, and on the shared demo account at its next rese
 
 ### Generating Client PDFs
 
-There are two PDFs you can generate for each session:
+There are three PDFs you can generate for each session:
 
 **Client Leave-Behind PDF:**
 - Professional one-page summary for the client
@@ -585,7 +586,12 @@ There are two PDFs you can generate for each session:
 - Includes source dishes for each ingredient
 - Download from: Session Detail → Overview tab → "Download Grocery PDF"
 
-Both PDFs automatically use your business name from Settings.
+**Cook-day sheet (for you, not the client):**
+- One printable page to take to the client's kitchen: the date and time, how long you're on site, the address, parking and access notes, the client's phone, your session notes, the client's allergies in a red box at the top (with the dishes on the menu that contain them, and any allergy Platebook can't check against ingredients), their diet, foods to avoid and dietary notes, the menu with servings and each recipe's prep and cook times, and the grocery list as a checklist
+- No fee, costs, prices or margin, and not the client's email
+- Download from: Session Detail → Overview tab → **Print cook-day sheet**. It's the same information as the prep sheet email (see [Reminder Emails](#reminder-emails)), so you have it even when email isn't set up. It needs a connection: offline, the button says so, and your saved copy of the session still opens
+
+All of these PDFs use your business name from Settings.
 
 **If an email doesn't go through:** when emailing a meal plan (✉️ Email on a session) or an invoice fails, Platebook tries once more automatically. If that fails too, the session or invoice page shows a red banner with the time and a **Try again** button, and the Sessions and Invoices lists show "⚠ Email failed" until a send succeeds. A missing client email address isn't counted as a failure: add one to the client (or invoice) and send again.
 

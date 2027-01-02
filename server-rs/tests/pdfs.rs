@@ -389,3 +389,169 @@ async fn meal_plan_pdf_does_not_claim_unchecked_avoidance(pool: PgPool) {
     assert!(!t.contains("planned to avoid"), "{t}");
     assert!(!t.contains("No ingredient in these dishes matched"), "{t}");
 }
+
+/// A client whose name and notes are full of Typst markup, on a session with
+/// a fee and costs, and a dish that contains one of their allergens.
+async fn cook_day_fixture(pool: &PgPool) -> (Chef, i64) {
+    let app = app(pool.clone());
+    let chef = Chef::new(pool, &app, "Ignored").await;
+    let res = chef
+        .put(
+            "/api/settings",
+            json!({ "business_name": "Saffron & Thyme", "website": "saffronthyme.example",
+                    "timezone": "America/Los_Angeles" }),
+        )
+        .await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.body);
+    let id = |v: &Value| v["id"].as_i64().unwrap();
+    let client = chef
+        .post(
+            "/api/clients",
+            json!({ "name": "#strong[Pat] *Lee* $x$", "phone": "(555) 010-2030",
+                    "email": "pat@example.com",
+                    "address": "12 Elm St #4, Springfield", "parking_notes": "Gate code *1234*, park on _Oak_",
+                    "allergens": ["Peanuts", "Shellfish", "Kiwi"],
+                    "dietary_styles": ["Pescatarian"], "disliked_foods": "Cilantro <b>",
+                    "dietary_notes": "No raw onion @ all" }),
+        )
+        .await;
+    assert_eq!(client.status, StatusCode::CREATED, "{}", client.body);
+    let satay = chef
+        .post(
+            "/api/recipes",
+            json!({ "name": "Peanut Satay", "category": "Entrée", "prep_time_min": 20, "cook_time_min": 15,
+                    "cost_per_serving": 4.25, "ingredients": [
+                { "name": "peanut butter", "qty_4_serving": "1 cup", "qty_6_serving": "1.5 cup",
+                  "store_section": "Pantry & Dry Goods" }
+            ] }),
+        )
+        .await
+        .body;
+    let soup = chef
+        .post(
+            "/api/recipes",
+            json!({ "name": "Carrot Soup", "ingredients": [
+                { "name": "Carrots", "qty_4_serving": "2 lb", "qty_6_serving": "3 lb", "store_section": "Produce" }
+            ] }),
+        )
+        .await
+        .body;
+    let session = chef
+        .post(
+            "/api/sessions",
+            json!({ "client_id": id(&client.body), "session_date": "2026-03-15", "session_time": "14:30",
+                    "session_window_hours": 3, "serving_size": 6,
+                    "service_fee": 425, "ingredient_cost": 87.35,
+                    "chef_notes": "Use the blue containers = [#] \\ done",
+                    "recipe_ids": [id(&satay), id(&soup)], "allergen_acknowledged": true }),
+        )
+        .await;
+    assert_eq!(session.status, StatusCode::CREATED, "{}", session.body);
+    (chef, id(&session.body))
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn cook_day_sheet_pdf(pool: PgPool) {
+    let (chef, session) = cook_day_fixture(&pool).await;
+    let res = chef
+        .get(&format!("/api/sessions/{session}/cook-day/pdf"))
+        .await;
+    let t = pdf_text(&res);
+    assert_has(
+        &t,
+        &[
+            "SAFFRON & THYME",
+            "Sunday, March 15, 2026 · 2:30 PM",
+            "3 hours on site",
+            "Times are America/Los Angeles time",
+            "Serves 6",
+            // The allergy banner, as the meal plan computes it.
+            "ALLERGIES: Peanuts, Shellfish, Kiwi",
+            "contains Peanuts: Peanut Satay.",
+            "Not checked against the ingredients: Kiwi.",
+            "Diet: Pescatarian",
+            "Avoid: Cilantro <b>",
+            "Dietary notes: No raw onion @ all",
+            // Where and who.
+            "12 Elm St #4, Springfield",
+            "Gate code *1234*, park on _Oak_",
+            "(555) 010-2030",
+            "Use the blue containers = [#] \\ done",
+            // Menu with servings and the recipe's times.
+            "6 servings each",
+            "Peanut Satay",
+            "Entrée · Prep 20 min · Cook 15 min",
+            "Carrot Soup",
+            // Grocery checklist, scaled to 6.
+            "Grocery checklist",
+            "Produce",
+            "Carrots",
+            "3 lb",
+            "peanut butter",
+            "saffronthyme.example",
+        ],
+    );
+    // Typst markup in the client's name renders as the text it is.
+    assert!(t.contains("#strong[Pat] *Lee* $x$"), "{t}");
+    // No fee, cost, price or margin anywhere.
+    for money in [
+        "$4", "$8", "425", "87.35", "4.25", "Margin", "margin", "Fee", "fee", "Cost", "Price",
+        "price",
+    ] {
+        assert!(!t.contains(money), "{money:?} in {t}");
+    }
+    // Nor the client's email (the sheet is for the kitchen).
+    assert!(!t.contains("pat@example.com"), "{t}");
+    assert_eq!(
+        disposition(&res),
+        "attachment; filename=\"cook-day-2026-03-15-strong-pat-lee-x.pdf\""
+    );
+    assert_eq!(res.headers[header::CACHE_CONTROL], "no-store");
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn cook_day_sheet_with_nothing_on_file(pool: PgPool) {
+    let app = app(pool.clone());
+    let chef = Chef::new(&pool, &app, "Plain Kitchen").await;
+    let client = chef
+        .post("/api/clients", json!({ "name": "Sam" }))
+        .await
+        .body["id"]
+        .as_i64()
+        .unwrap();
+    let session = chef
+        .post("/api/sessions", json!({ "client_id": client }))
+        .await
+        .body["id"]
+        .as_i64()
+        .unwrap();
+    let res = chef
+        .get(&format!("/api/sessions/{session}/cook-day/pdf"))
+        .await;
+    let t = pdf_text(&res);
+    assert_has(
+        &t,
+        &[
+            "Cook-day sheet — Sam",
+            "No date set",
+            "No allergies on file",
+            "No address, phone or notes on file.",
+            "No dishes on this session yet.",
+        ],
+    );
+    // No time zone set: nothing claimed about one.
+    assert!(!t.contains("Times are"), "{t}");
+    assert_eq!(
+        disposition(&res),
+        "attachment; filename=\"cook-day-undated-sam.pdf\""
+    );
+    // Not a session id, and not signed in.
+    assert_eq!(
+        chef.get("/api/sessions/abc/cook-day/pdf").await.status,
+        StatusCode::NOT_FOUND
+    );
+    let anon = common::get(format!("/api/sessions/{session}/cook-day/pdf"))
+        .send(&chef.app)
+        .await;
+    assert_eq!(anon.status, StatusCode::UNAUTHORIZED);
+}

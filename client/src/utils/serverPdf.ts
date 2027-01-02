@@ -2,9 +2,9 @@
 // Copyright (c) 2026 taliesin-fios. Platebook: https://github.com/taliesin-fios/platebook
 
 /**
- * Server-rendered PDFs (meal plan, grocery list, planner, invoice): the API
- * renders them with Typst (GET …/pdf, see server-rs/src/pdf). Also server
- * CSV exports, downloaded the same way.
+ * Server-rendered PDFs (meal plan, grocery list, cook-day sheet, planner,
+ * invoice): the API renders them with Typst (GET …/pdf, see
+ * server-rs/src/pdf). Also server CSV exports, downloaded the same way.
  */
 
 /**
@@ -61,6 +61,13 @@ export const pdfFilename = {
     `meal-plan-${slug(s.client_name)}-${s.session_date || 'session'}.pdf`,
   grocery: (s: { client_name?: string | null; session_date?: string | null }) =>
     `grocery-${slug(s.client_name)}-${s.session_date || 'session'}.pdf`,
+  /** Like the server's `docs::cook_day_filename`: ASCII letters, digits and dashes, the name cut short. */
+  cookDay: (s: { client_name?: string | null; session_date?: string | null }) => {
+    const short = (s.client_name ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+/, '')
+      .slice(0, 24).replace(/-+$/, '');
+    const date = /^\d{4}-\d{2}-\d{2}/.test(s.session_date ?? '') ? (s.session_date as string).slice(0, 10) : 'undated';
+    return `cook-day-${date}-${short || 'client'}.pdf`;
+  },
   planner: (date: string) => `planner-${date}.pdf`,
   invoice: (invoiceNumber: string) => `invoice-${invoiceNumber}.pdf`,
 };

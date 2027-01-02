@@ -14,6 +14,7 @@
 //! POST   /api/sessions/from-template/:template_id
 //! POST   /api/sessions/:id/email-pdf            — email the meal plan PDF to the client
 //! GET    /api/sessions/:id/pdf                  — the meal plan PDF
+//! GET    /api/sessions/:id/cook-day/pdf         — the chef's cook-day sheet PDF
 //!
 //! Every `/:id` route first checks the session belongs to the account, like
 //! the Node `router.param('id')` guard.
@@ -60,6 +61,7 @@ pub fn router() -> Router<AppState> {
         .route("/{id}/dishes", post(replace_dishes))
         .route("/{id}/email-pdf", post(email_pdf))
         .route("/{id}/pdf", get(meal_plan_pdf))
+        .route("/{id}/cook-day/pdf", get(cook_day_pdf))
         .route("/from-template/{template_id}", post(from_template))
         .merge(crate::routes::grocery::session_router())
 }
@@ -942,6 +944,43 @@ async fn meal_plan_pdf(
     )
     .await?;
     Ok(pdf::response(bytes, &docs::meal_plan_filename(&session)))
+}
+
+/// GET /api/sessions/:id/cook-day/pdf: the chef's one-page sheet for the
+/// day (where, who, allergies and diet, menu, grocery checklist). The same
+/// details as the day-before prep sheet email, which only goes out when email
+/// is set up; no fee, cost or margin.
+async fn cook_day_pdf(
+    State(state): State<AppState>,
+    mut t: Tenant,
+    Path(raw_id): Path<String>,
+) -> DbResult<Response> {
+    pdf::check_limit(&state, t.account.id).await?;
+    let id = guard(&mut t, &raw_id).await?;
+    let sheet = crate::reminders::prep_sheet(&mut t.tx, id, t.account.id)
+        .await?
+        .ok_or_else(session_not_found)?;
+    let conflicts = allergens::session_conflicts(&mut t.tx, id).await?;
+    let groceries =
+        crate::routes::grocery::session_lines(&mut t.tx, id, sheet.serving_size).await?;
+    let settings = accounts::get_settings(&mut t.tx, t.account.id).await?;
+    let clock = accounts::local_clock(&mut t.tx, t.account.id).await?;
+    t.tx.commit().await?;
+    let filename = docs::cook_day_filename(sheet.session_date, &sheet.client_name);
+    let bytes = pdf::render_blocking(
+        Template::CookDay,
+        docs::cook_day(
+            &sheet,
+            &conflicts,
+            groceries,
+            &settings,
+            &clock.tz,
+            clock.today,
+        ),
+        vec![],
+    )
+    .await?;
+    Ok(pdf::response(bytes, &filename))
 }
 
 /// POST /api/sessions/:id/email-pdf and POST /api/invoices/:id/email.
