@@ -27,7 +27,9 @@ use std::time::Duration;
 
 use chrono::{DateTime, NaiveDate, Utc};
 use serde_json::Value;
+use sqlx::PgConnection;
 
+use crate::allergens;
 use crate::db::{Tx, enter_tenant};
 use crate::email::{self, Reminder};
 use crate::state::AppState;
@@ -178,17 +180,89 @@ async fn lock_next_due(
         .await
 }
 
+/// What the chef needs on the day, read through the caller's (tenant)
+/// transaction: the day-before prep sheet email ([`email::send_chef_reminder`])
+/// and the cook-day sheet PDF (`GET /api/sessions/:id/cook-day/pdf`) both read
+/// it with [`prep_sheet`].
 #[derive(sqlx::FromRow)]
-struct SessionForReminder {
-    session_date: Option<NaiveDate>,
-    session_time: Option<String>,
-    serving_size: Option<i32>,
-    client_name: String,
-    client_email: Option<String>,
-    client_phone: Option<String>,
-    address: Option<String>,
-    parking_notes: Option<String>,
-    allergens: Option<Value>,
+pub struct PrepSheet {
+    pub session_date: Option<NaiveDate>,
+    pub session_time: Option<String>,
+    pub session_window_hours: Option<rust_decimal::Decimal>,
+    pub serving_size: Option<i32>,
+    /// The session's own notes (gate codes, where things go).
+    pub chef_notes: Option<String>,
+    pub client_name: String,
+    pub client_email: Option<String>,
+    pub client_phone: Option<String>,
+    pub address: Option<String>,
+    pub parking_notes: Option<String>,
+    #[sqlx(rename = "allergens")]
+    allergens_raw: Option<Value>,
+    #[sqlx(rename = "dietary_styles")]
+    dietary_styles_raw: Option<Value>,
+    pub disliked_foods: Option<String>,
+    pub dietary_notes: Option<String>,
+    #[sqlx(skip)]
+    pub dishes: Vec<PrepDish>,
+}
+
+/// A dish on the session, in its menu order.
+#[derive(sqlx::FromRow)]
+pub struct PrepDish {
+    pub name: String,
+    pub category: Option<String>,
+    pub prep_time_min: Option<i32>,
+    pub cook_time_min: Option<i32>,
+}
+
+impl PrepSheet {
+    /// The client's allergies on file (`clients.allergens`).
+    pub fn allergens(&self) -> Vec<String> {
+        allergens::string_list(self.allergens_raw.as_ref())
+    }
+
+    /// The client's dietary styles ("Vegetarian", "Gluten-Free").
+    pub fn dietary_styles(&self) -> Vec<String> {
+        allergens::string_list(self.dietary_styles_raw.as_ref())
+    }
+
+    pub fn dish_names(&self) -> Vec<String> {
+        self.dishes.iter().map(|d| d.name.clone()).collect()
+    }
+}
+
+/// The session's [`PrepSheet`], if `account_id` owns it.
+pub async fn prep_sheet(
+    conn: &mut PgConnection,
+    session_id: i64,
+    account_id: i64,
+) -> Result<Option<PrepSheet>, sqlx::Error> {
+    let Some(mut s) = sqlx::query_as::<_, PrepSheet>(
+        "SELECT s.session_date, s.session_time, s.session_window_hours, s.serving_size,
+                s.chef_notes,
+                c.name AS client_name, c.email AS client_email, c.phone AS client_phone,
+                c.address, c.parking_notes, c.allergens, c.dietary_styles,
+                c.disliked_foods, c.dietary_notes
+         FROM sessions s JOIN clients c ON c.id = s.client_id
+         WHERE s.id = $1 AND s.account_id = $2",
+    )
+    .bind(session_id)
+    .bind(account_id)
+    .fetch_optional(&mut *conn)
+    .await?
+    else {
+        return Ok(None);
+    };
+    s.dishes = sqlx::query_as::<_, PrepDish>(
+        "SELECT r.name, r.category, r.prep_time_min, r.cook_time_min
+         FROM session_dishes sd JOIN recipes r ON r.id = sd.recipe_id
+         WHERE sd.session_id = $1 ORDER BY sd.sort_order, sd.id",
+    )
+    .bind(session_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(Some(s))
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -220,34 +294,11 @@ async fn deliver(
     .bind(session_id)
     .execute(&mut **tx)
     .await?;
-    let s = sqlx::query_as::<_, SessionForReminder>(
-        "SELECT s.session_date, s.session_time, s.serving_size,
-                c.name AS client_name, c.email AS client_email, c.phone AS client_phone,
-                c.address, c.parking_notes, c.allergens
-         FROM sessions s JOIN clients c ON c.id = s.client_id
-         WHERE s.id = $1 AND s.account_id = $2",
-    )
-    .bind(session_id)
-    .bind(account_id)
-    .fetch_optional(&mut **tx)
-    .await?
-    .ok_or(SendError::Missing)?;
-    let dishes: Vec<String> = sqlx::query_scalar(
-        "SELECT r.name FROM session_dishes sd JOIN recipes r ON r.id = sd.recipe_id
-         WHERE sd.session_id = $1 ORDER BY sd.sort_order, sd.id",
-    )
-    .bind(session_id)
-    .fetch_all(&mut **tx)
-    .await?;
-
-    let allergens: Vec<String> = match &s.allergens {
-        Some(Value::Array(a)) => a
-            .iter()
-            .filter_map(Value::as_str)
-            .map(str::to_string)
-            .collect(),
-        _ => vec![],
-    };
+    let s = prep_sheet(tx, session_id, account_id)
+        .await?
+        .ok_or(SendError::Missing)?;
+    let allergens = s.allergens();
+    let dishes = s.dish_names();
     let when = when_label(s.session_date, s.session_time.as_deref());
     let r = Reminder {
         account_id,
@@ -275,15 +326,21 @@ fn when_label(date: Option<NaiveDate>, time: Option<&str>) -> String {
     let day = date
         .map(|d| d.format("%A, %B %-d").to_string())
         .unwrap_or_else(|| "soon".into());
-    match time.map(str::trim).filter(|t| !t.is_empty()) {
-        Some(t) => {
-            let shown = chrono::NaiveTime::parse_from_str(t.get(..5).unwrap_or(t), "%H:%M")
-                .map(|tm| tm.format("%-I:%M %p").to_string())
-                .unwrap_or_else(|_| t.to_string());
-            format!("{day} at {shown}")
-        }
+    match time_label(time) {
+        Some(t) => format!("{day} at {t}"),
         None => day,
     }
+}
+
+/// A session time for people: "2:30 PM" for `14:30`, the chef's own words
+/// for anything that isn't `HH:MM`, `None` when blank.
+pub fn time_label(time: Option<&str>) -> Option<String> {
+    let t = time.map(str::trim).filter(|t| !t.is_empty())?;
+    Some(
+        chrono::NaiveTime::parse_from_str(t.get(..5).unwrap_or(t), "%H:%M")
+            .map(|tm| tm.format("%-I:%M %p").to_string())
+            .unwrap_or_else(|_| t.to_string()),
+    )
 }
 
 #[cfg(test)]

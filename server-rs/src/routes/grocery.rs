@@ -396,6 +396,26 @@ async fn list(mut t: Tenant, Path(raw_id): Path<String>) -> DbResult<Json<Grocer
     Ok(Json(res))
 }
 
+/// The session's grocery lines for a PDF: the stored list, or one generated
+/// on the fly (not stored) like GET .../grocery. The session's ownership must
+/// already be checked.
+pub async fn session_lines(
+    conn: &mut PgConnection,
+    id: i64,
+    serving: Option<i32>,
+) -> Result<Vec<docs::GroceryLine>, sqlx::Error> {
+    let items = stored(conn, id).await?;
+    Ok(if items.is_empty() {
+        generate_grocery_list(conn, id, serving)
+            .await?
+            .into_iter()
+            .map(Into::into)
+            .collect()
+    } else {
+        items.into_iter().map(Into::into).collect()
+    })
+}
+
 /// The stored list (or one generated on the fly, like GET .../grocery) as a PDF.
 async fn grocery_pdf(
     State(state): State<AppState>,
@@ -404,16 +424,7 @@ async fn grocery_pdf(
 ) -> DbResult<Response> {
     pdf::check_limit(&state, t.account.id).await?;
     let (id, serving) = owned_session(&mut t, &raw_id).await?;
-    let items = stored(&mut t.tx, id).await?;
-    let lines: Vec<docs::GroceryLine> = if items.is_empty() {
-        generate_grocery_list(&mut t.tx, id, serving)
-            .await?
-            .into_iter()
-            .map(Into::into)
-            .collect()
-    } else {
-        items.into_iter().map(Into::into).collect()
-    };
+    let lines = session_lines(&mut t.tx, id, serving).await?;
     let session = crate::routes::sessions::session_with_details(&mut t.tx, id)
         .await?
         .ok_or_else(session_not_found)?;

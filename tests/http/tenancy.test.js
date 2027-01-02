@@ -57,6 +57,7 @@ describe('account B cannot read account A records by id', () => {
     ['recipe',   () => `/api/recipes/${ids.recipe}`],
     ['session',  () => `/api/sessions/${ids.session}`],
     ['grocery',  () => `/api/sessions/${ids.session}/grocery`],
+    ['cook-day sheet', () => `/api/sessions/${ids.session}/cook-day/pdf`],
     ['invoice',  () => `/api/invoices/${ids.invoice}`],
     ['payments', () => `/api/payments/status/${ids.intake}`],
   ];
@@ -66,6 +67,14 @@ describe('account B cannot read account A records by id', () => {
       assert.equal(res.status, 404, `${name}: expected 404, got ${res.status}`);
     });
   }
+
+  test('A still gets its own cook-day sheet', async () => {
+    const res = await a.get(`/api/sessions/${ids.session}/cook-day/pdf`).buffer(true);
+    assert.equal(res.status, 200);
+    assert.match(res.headers['content-type'], /^application\/pdf/);
+    assert.equal(res.headers['cache-control'], 'no-store');
+    assert.match(res.headers['content-disposition'], /filename="cook-day-2026-11-01-alpha-client\.pdf"/);
+  });
 
   test('intake (signed in as another chef, no token) is refused', async () => {
     const res = await b.get(`/api/intake/${ids.intake}`);

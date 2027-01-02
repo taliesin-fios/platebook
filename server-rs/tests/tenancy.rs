@@ -195,6 +195,11 @@ async fn b_gets_404_for_every_id_of_a(pool: PgPool) {
             json!(null),
         ),
         (
+            "GET",
+            format!("/api/sessions/{}/cook-day/pdf", i.session),
+            json!(null),
+        ),
+        (
             "POST",
             format!("/api/sessions/{}/grocery/generate", i.session),
             json!({}),
@@ -1329,4 +1334,30 @@ async fn allergen_checks_stay_inside_the_account(pool: PgPool) {
         let r = b.post("/api/sessions", body).await;
         assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
     }
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn cook_day_sheet_stays_inside_the_account(pool: PgPool) {
+    let (a, b, i) = two_chefs(&pool).await;
+    let url = format!("/api/sessions/{}/cook-day/pdf", i.session);
+    // Another account's session: 404, and nothing of A's in the answer.
+    let res = b.get(&url).await;
+    assert_eq!(res.status, StatusCode::NOT_FOUND);
+    assert!(!res.text.contains("Alpha"), "{}", res.text);
+    assert_eq!(res.body["error"], "Session not found");
+    // A's own session renders.
+    let mine = a.get(&url).await;
+    assert_eq!(mine.status, StatusCode::OK, "{}", mine.text);
+    assert!(mine.bytes.starts_with(b"%PDF-"));
+
+    // The shared lookup behind it returns nothing as B's tenant, even handed
+    // A's account id (RLS is the backstop).
+    let mut tx = begin_tenant(&pool, b.id).await.unwrap();
+    for account in [b.id, a.id] {
+        let sheet = chef_server::reminders::prep_sheet(&mut tx, i.session, account)
+            .await
+            .unwrap();
+        assert!(sheet.is_none(), "B read A's session as account {account}");
+    }
+    tx.rollback().await.unwrap();
 }

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-PolyForm-Shield-1.0.0
 // Copyright (c) 2026 taliesin-fios. Platebook: https://github.com/taliesin-fios/platebook
 
-//! Server-side PDFs (meal plan, grocery list, planner list, invoice, event
-//! quote), rendered
+//! Server-side PDFs (meal plan, grocery list, cook-day sheet, planner list,
+//! invoice, event quote), rendered
 //! with Typst. Replaces the browser's jsPDF / html2canvas output.
 //!
 //! Each document is a Typst template (`templates/*.typ`, compiled into the
@@ -41,6 +41,7 @@ const THEME: &str = include_str!("templates/theme.typ");
 pub enum Template {
     MealPlan,
     Grocery,
+    CookDay,
     Planner,
     Invoice,
     Quote,
@@ -51,6 +52,7 @@ impl Template {
         match self {
             Template::MealPlan => include_str!("templates/meal_plan.typ"),
             Template::Grocery => include_str!("templates/grocery.typ"),
+            Template::CookDay => include_str!("templates/cook_day.typ"),
             Template::Planner => include_str!("templates/planner.typ"),
             Template::Invoice => include_str!("templates/invoice.typ"),
             Template::Quote => include_str!("templates/quote.typ"),

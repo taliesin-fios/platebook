@@ -15,6 +15,7 @@ import { emailSentMessage, errorCode, isRecordedEmailFailure } from '../utils/em
 import { useSingleFlight } from '../hooks/useSingleFlight';
 import { STATUS_COLORS, calcFeasibility, FEASIBILITY_COLORS, marginColor, REPEAT_OPTIONS } from '../constants';
 import { downloadServerPdf, pdfFilename } from '../utils/serverPdf';
+import CookDaySheetButton from '../components/CookDaySheetButton';
 import { parseNum, type NumInput } from '../utils/numbers';
 import { regenerateWarning } from '../utils/groceryList';
 import { fmtMiles, milesError, optionalNumber } from '../utils/mileage';
@@ -499,6 +500,8 @@ export default function SessionDetail() {
                 </button>
               );
             })()}
+
+            <CookDaySheetButton session={session} onResult={r => show(r.message, r.ok ? 'success' : 'error', r.ok ? 3000 : 6000)} />
 
             <div className="card">
               <div className="flex items-center justify-between mb-2">

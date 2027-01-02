@@ -13,6 +13,7 @@ use crate::accounts::Settings;
 use crate::allergens;
 use crate::models::{GroceryItemRow, InvoiceLineItem};
 use crate::money;
+use crate::reminders::{PrepSheet, time_label};
 use crate::routes::costs::js_num;
 use crate::routes::grocery::GeneratedGroceryItem;
 use crate::routes::invoices::InvoiceDetail;
@@ -88,6 +89,32 @@ fn string_list(v: Option<&Value>) -> Vec<String> {
     }
 }
 
+/// The allergens on file the app has no keywords for, so no dish was checked
+/// against them.
+fn unchecked_allergens(on_file: &[String]) -> Vec<&String> {
+    on_file
+        .iter()
+        .filter(|a| allergens::known(a).is_none())
+        .collect()
+}
+
+/// One line per allergen found in the session's dishes
+/// (`allergens::session_conflicts`): the dishes that contain it.
+fn allergen_matches(conflicts: &[allergens::DishConflict]) -> Vec<Value> {
+    allergens::KEYWORDS
+        .iter()
+        .map(|(a, _)| *a)
+        .filter_map(|a| {
+            let dishes: Vec<&str> = conflicts
+                .iter()
+                .filter(|c| c.allergens.contains(&a))
+                .map(|c| c.name.as_str())
+                .collect();
+            (!dishes.is_empty()).then(|| json!({ "allergen": a, "dishes": dishes }))
+        })
+        .collect()
+}
+
 // ── Meal plan (client PDF) ────────────────────────────────────────────────────
 
 /// The meal plan's data. `conflicts` are the session's dishes that contain the
@@ -110,23 +137,8 @@ pub fn meal_plan(
         .map(|d| json!({ "name": d.recipe.name }))
         .collect();
     let on_file = string_list(session.client_allergens.as_ref());
-    let unchecked: Vec<&String> = on_file
-        .iter()
-        .filter(|a| allergens::known(a).is_none())
-        .collect();
-    // One line per allergen found: the dishes that contain it.
-    let contains: Vec<Value> = allergens::KEYWORDS
-        .iter()
-        .map(|(a, _)| *a)
-        .filter_map(|a| {
-            let dishes: Vec<&str> = conflicts
-                .iter()
-                .filter(|c| c.allergens.contains(&a))
-                .map(|c| c.name.as_str())
-                .collect();
-            (!dishes.is_empty()).then(|| json!({ "allergen": a, "dishes": dishes }))
-        })
-        .collect();
+    let unchecked = unchecked_allergens(&on_file);
+    let contains = allergen_matches(conflicts);
     json!({
         "business": business_name(settings).to_uppercase(),
         "client": session.client_name.clone().filter(|s| !s.is_empty()).unwrap_or_else(|| "Client".into()),
@@ -199,7 +211,9 @@ fn plural(n: usize, word: &str) -> String {
     format!("{n} {word}{}", if n == 1 { "" } else { "s" })
 }
 
-pub fn grocery(session: &SessionDetail, items: Vec<GroceryLine>, settings: &Settings) -> Value {
+/// Grocery lines grouped into the store sections the PDFs print, in
+/// [`GROCERY_SECTIONS`] order, empty sections left out.
+fn grocery_sections(items: Vec<GroceryLine>) -> Vec<Value> {
     let mut sections: Vec<(String, Vec<GroceryLine>)> = GROCERY_SECTIONS
         .iter()
         .map(|s| (s.to_string(), vec![]))
@@ -211,7 +225,7 @@ pub fn grocery(session: &SessionDetail, items: Vec<GroceryLine>, settings: &Sett
             .unwrap_or(GROCERY_SECTIONS.len() - 1);
         sections[idx].1.push(item);
     }
-    let sections: Vec<Value> = sections
+    sections
         .into_iter()
         .filter(|(_, items)| !items.is_empty())
         .map(|(name, items)| {
@@ -225,14 +239,17 @@ pub fn grocery(session: &SessionDetail, items: Vec<GroceryLine>, settings: &Sett
                 })).collect::<Vec<_>>(),
             })
         })
-        .collect();
+        .collect()
+}
+
+pub fn grocery(session: &SessionDetail, items: Vec<GroceryLine>, settings: &Settings) -> Value {
     json!({
         "business": business_name(settings).to_uppercase(),
         "client": session.client_name.clone().filter(|s| !s.is_empty()).unwrap_or_else(|| "Client".into()),
         "date": long_date(session.session.session_date),
         "serves": serves(session.session.serving_size),
         "notes": session.session.chef_notes.clone().unwrap_or_default(),
-        "sections": sections,
+        "sections": grocery_sections(items),
         "website": website(settings),
     })
 }
@@ -246,6 +263,110 @@ pub fn grocery_filename(session: &SessionDetail) -> String {
             .session_date
             .map(|d| d.to_string())
             .unwrap_or_else(|| "session".into())
+    )
+}
+
+// ── Cook-day sheet (for the chef) ─────────────────────────────────────────────
+
+/// "3 hours", "1 hour", "2.5 hours".
+fn hours(h: Decimal) -> String {
+    let n = js_num(h);
+    if h == Decimal::ONE {
+        format!("{n} hour")
+    } else {
+        format!("{n} hours")
+    }
+}
+
+fn non_blank(s: &Option<String>) -> String {
+    s.as_deref().map(str::trim).unwrap_or_default().to_string()
+}
+
+/// The chef's one-page sheet for the day: when and where, who to call, the
+/// client's allergies and diet up top, the menu and the grocery checklist.
+/// Read from the same [`PrepSheet`] as the day-before prep sheet email, and
+/// the allergen matches the meal plan names. Never a fee, cost or margin.
+/// `tz` is the account's time zone (`accounts::local_clock`): the session's
+/// date and time are the chef's local ones, so it's only named.
+pub fn cook_day(
+    sheet: &PrepSheet,
+    conflicts: &[allergens::DishConflict],
+    groceries: Vec<GroceryLine>,
+    settings: &Settings,
+    tz: &str,
+    today: NaiveDate,
+) -> Value {
+    let on_file = sheet.allergens();
+    let unchecked = unchecked_allergens(&on_file);
+    let time = time_label(sheet.session_time.as_deref()).unwrap_or_default();
+    let window = sheet
+        .session_window_hours
+        .filter(|h| *h > Decimal::ZERO)
+        .map(hours)
+        .unwrap_or_default();
+    let menu: Vec<Value> = sheet
+        .dishes
+        .iter()
+        .map(|d| {
+            let mut detail: Vec<String> = Vec::new();
+            if let Some(c) = d.category.as_deref().filter(|c| !c.trim().is_empty()) {
+                detail.push(c.trim().to_string());
+            }
+            if let Some(m) = d.prep_time_min.filter(|m| *m > 0) {
+                detail.push(format!("Prep {m} min"));
+            }
+            if let Some(m) = d.cook_time_min.filter(|m| *m > 0) {
+                detail.push(format!("Cook {m} min"));
+            }
+            json!({ "name": d.name, "detail": detail.join(" · ") })
+        })
+        .collect();
+    json!({
+        "business": business_name(settings).to_uppercase(),
+        "client": Some(sheet.client_name.trim()).filter(|s| !s.is_empty()).unwrap_or("Client"),
+        "date": long_date(sheet.session_date),
+        "time": time,
+        "window": window,
+        "tz": if tz == "UTC" { String::new() } else { tz.replace('_', " ") },
+        "serves": serves(sheet.serving_size),
+        "address": non_blank(&sheet.address),
+        "parking": non_blank(&sheet.parking_notes),
+        "phone": non_blank(&sheet.client_phone),
+        "notes": non_blank(&sheet.chef_notes),
+        "allergens": on_file,
+        "contains": allergen_matches(conflicts),
+        "unchecked": unchecked,
+        "diet": sheet.dietary_styles(),
+        "dislikes": non_blank(&sheet.disliked_foods),
+        "diet_notes": non_blank(&sheet.dietary_notes),
+        "menu": menu,
+        "sections": grocery_sections(groceries),
+        "prepared": month_day_year(Some(today)),
+        "website": website(settings),
+    })
+}
+
+/// `cook-day-2026-03-15-morgan-lee.pdf`: ASCII letters, digits and dashes
+/// only, the client's name cut to a few words.
+pub fn cook_day_filename(date: Option<NaiveDate>, client_name: &str) -> String {
+    let mut short = String::new();
+    for c in client_name.to_lowercase().chars() {
+        let c = if c.is_ascii_alphanumeric() { c } else { '-' };
+        if c == '-' && (short.is_empty() || short.ends_with('-')) {
+            continue;
+        }
+        if short.len() >= 24 {
+            break;
+        }
+        short.push(c);
+    }
+    let short = short.trim_end_matches('-');
+    let date = date
+        .map(|d| d.to_string())
+        .unwrap_or_else(|| "undated".into());
+    format!(
+        "cook-day-{date}-{}.pdf",
+        if short.is_empty() { "client" } else { short }
     )
 }
 
@@ -466,5 +587,26 @@ mod tests {
         assert_eq!(usd(Some(Decimal::new(-6, 3))), "-$0.01");
         assert_eq!(slug(Some("Ann  Lee"), "client"), "ann-lee");
         assert_eq!(slug(None, "client"), "client");
+    }
+
+    #[test]
+    fn cook_day_filenames_are_short_and_safe() {
+        let d = NaiveDate::from_ymd_opt(2026, 3, 15);
+        assert_eq!(
+            cook_day_filename(d, "Morgan Lee"),
+            "cook-day-2026-03-15-morgan-lee.pdf"
+        );
+        assert_eq!(
+            cook_day_filename(d, "  #1 *Fan* \"O'Neil\"/../x "),
+            "cook-day-2026-03-15-1-fan-o-neil-x.pdf"
+        );
+        assert_eq!(
+            cook_day_filename(d, "The Very Long Household Name Family Trust"),
+            "cook-day-2026-03-15-the-very-long-household.pdf"
+        );
+        assert_eq!(cook_day_filename(None, "Zoë"), "cook-day-undated-zo.pdf");
+        assert_eq!(cook_day_filename(d, "李"), "cook-day-2026-03-15-client.pdf");
+        assert_eq!(hours(Decimal::ONE), "1 hour");
+        assert_eq!(hours(Decimal::new(25, 1)), "2.5 hours");
     }
 }
