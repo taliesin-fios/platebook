@@ -3,7 +3,8 @@
 
 /**
  * What a chef sees with no connection: the saved copy of a session they
- * opened recently (details, grocery list, timeline), read-only, or a
+ * opened recently, or of today's or tomorrow's saved ahead from the
+ * Dashboard (details, grocery list, timeline), read-only, or a
  * "You're offline" page that lists the sessions saved on this device.
  */
 import { useEffect, useState } from 'react';
@@ -58,6 +59,7 @@ export function OfflineSessionView({ snapshot, initialTab = 'overview', now, onR
         savedAt={savedAt}
         now={now}
         onRetry={onRetry}
+        savedAhead={!!snapshot.prefetched}
         detail={onGrocery
           ? 'Ticking items off needs a connection, so this list is read-only until you’re back online.'
           : 'It’s read-only until you’re back online.'}
@@ -157,7 +159,7 @@ function OfflineGroceryList({ snapshot }: { snapshot: SessionSnapshot }) {
   if (!snapshot.grocery) {
     return (
       <div className="card text-center py-8 text-sm text-gray-500">
-        This session’s grocery list wasn’t opened on this device while online, so there’s no saved copy.
+        This session’s grocery list wasn’t saved on this device while online, so there’s no saved copy.
         Open its Grocery tab once you have a connection, and it will be here next time.
       </div>
     );
@@ -214,7 +216,7 @@ export function OfflineHome({ saved, missing = false, now, onRetry }: OfflineHom
       <div className="px-4 pt-4 pb-24 space-y-4">
         <p className="text-sm text-gray-700">
           {missing
-            ? 'This session isn’t saved on this device: only the last few sessions opened here with a connection are.'
+            ? 'This session isn’t saved on this device: only the last few sessions opened here with a connection are, and today’s and tomorrow’s, saved ahead when the Dashboard opens.'
             : 'This page needs a connection.'}{' '}
           {APP_NAME} will pick up where you left off once you’re back online.
         </p>
@@ -224,7 +226,8 @@ export function OfflineHome({ saved, missing = false, now, onRetry }: OfflineHom
           {saved.length === 0 ? (
             <p className="text-sm text-gray-500">
               No sessions are saved yet. When you open a session (and its Grocery tab) with a connection,
-              the last few you opened are kept here for when the signal drops.
+              the last few you opened are kept here for when the signal drops. Opening the Dashboard with a
+              connection also saves today’s and tomorrow’s sessions ahead.
             </p>
           ) : (
             <ul className="space-y-2">
@@ -235,7 +238,7 @@ export function OfflineHome({ saved, missing = false, now, onRetry }: OfflineHom
                     {s.session.session_date ? ` · ${fmtSessionDate(s.session.session_date, 'EEE, MMM d')}` : ''}
                   </Link>
                   <div className="text-xs text-gray-500">
-                    Saved at {lastSawLabel(s.savedAt, now)}{s.grocery ? ' · with its grocery list' : ''}
+                    {s.prefetched ? 'Saved ahead' : 'Saved'} at {lastSawLabel(s.savedAt, now)}{s.grocery ? ' · with its grocery list' : ''}
                   </div>
                 </li>
               ))}
