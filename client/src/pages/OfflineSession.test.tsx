@@ -73,7 +73,7 @@ describe('a saved session, offline', () => {
 
   it('says so when the grocery list was never opened online', () => {
     const html = render(snapshot({ grocery: null, grocerySavedAt: null }), 'grocery');
-    expect(html).toContain('grocery list wasn’t opened on this device while online');
+    expect(html).toContain('grocery list wasn’t saved on this device while online');
     expect(html).toContain('Offline — showing what you last saw at 3:42 PM.');
   });
 
@@ -93,10 +93,27 @@ describe('other pages, offline', () => {
     expect(html).toContain('Saved at 3:42 PM · with its grocery list');
   });
 
+  it('labels sessions saved ahead from the Dashboard with when they were saved', () => {
+    const html = renderToStaticMarkup(<MemoryRouter><OfflineHome
+      saved={[snapshot({ key: '7:6', sessionId: 6, prefetched: true, savedAt: new Date(2026, 11, 30, 9, 5).getTime() }), snapshot()]}
+      now={SAME_DAY} /></MemoryRouter>);
+    expect(html).toContain('href="/sessions/6"');
+    expect(html).toContain('Saved ahead at 9:05 AM · with its grocery list');
+    expect(html).toContain('Saved at 3:42 PM · with its grocery list');
+  });
+
+  it('says a session saved ahead is a saved copy, not what the chef last saw', () => {
+    const html = render(snapshot({ prefetched: true }));
+    expect(html).toContain('Offline — showing the copy saved ahead at 3:42 PM.');
+    expect(html).not.toContain('what you last saw');
+    expect(html).toContain('Gate code 1234');
+  });
+
   it('explains an unsaved session, and an empty device', () => {
     const missing = renderToStaticMarkup(<MemoryRouter><OfflineHome saved={[]} missing /></MemoryRouter>);
     expect(missing).toContain('This session isn’t saved on this device');
     expect(missing).toContain('No sessions are saved yet.');
+    expect(missing).toContain('today’s and tomorrow’s');
   });
 
   it('finds the session in a path', () => {
