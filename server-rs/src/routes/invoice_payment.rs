@@ -15,7 +15,11 @@
 //!
 //! PUT /api/invoices/:id/payment changes them on an invoice that is already
 //! paid, unless it was paid online through Stripe (Stripe's record is the
-//! payment). Each field that is sent changes; the others stay.
+//! payment). Each field that is sent changes; the others stay. It also adds
+//! the date to an invoice marked paid before dates were recorded on every
+//! path (one created as paid had no `paid_at`, so Profit & Loss and the
+//! export left it out). PUT /api/invoices/:id refuses these fields on an
+//! invoice that is already paid (`409 ALREADY_PAID`).
 //!
 //! A past `paid_on` is stored as `paid_at` = noon of that day in the account's
 //! time zone. Noon is never skipped or repeated by a daylight-saving change
@@ -112,7 +116,9 @@ pub const MAX_PAYMENT_NOTE_LEN: usize = 200;
 /// Whether invoice `i` was paid online through Stripe: its recorded method,
 /// else (invoices paid before methods were recorded) a completed Stripe
 /// checkout logged at or before it was marked paid. One that came after a
-/// hand-marked payment doesn't make it an online payment.
+/// hand-marked payment doesn't make it an online payment, and [`update`]
+/// records "other" on such an invoice when its payment is edited without a
+/// method, so a later paid date can't take that checkout in.
 pub const PAID_ONLINE_SQL: &str = "CASE WHEN i.payment_method IS NOT NULL
              THEN i.payment_method = 'stripe'
              ELSE EXISTS (SELECT 1 FROM payment_events pe
@@ -216,6 +222,36 @@ fn method_list_error() -> AppError {
     )
 }
 
+/// Whether a body sent to PUT /api/invoices/:id for an invoice that is
+/// already paid asks to change its payment, which that route doesn't do
+/// (`409 ALREADY_PAID`): any `paid_on`, or a `payment_method` or
+/// `payment_note` other than the stored `method` / `note`. The invoice as
+/// fetched and sent back carries those two unchanged, and `paid_on` isn't
+/// part of it.
+pub fn asks_to_change(body: &JsonBody, method: Option<&str>, note: Option<&str>) -> bool {
+    let paid_on = match body.get("paid_on") {
+        None | Some(Value::Null) => false,
+        Some(Value::String(s)) => !s.trim().is_empty(),
+        Some(_) => true,
+    };
+    let method_changes = match body.get("payment_method") {
+        None => false,
+        Some(Value::Null) => method.is_some(),
+        Some(Value::String(s)) => s.trim() != method.unwrap_or_default(),
+        Some(_) => true,
+    };
+    let note_changes = match body.get("payment_note") {
+        None => false,
+        Some(Value::Null) => note.is_some(),
+        Some(Value::String(s)) => {
+            let line = one_line(s);
+            (!line.is_empty()).then_some(line.as_str()) != note
+        }
+        Some(_) => true,
+    };
+    paid_on || method_changes || note_changes
+}
+
 /// `paid_on` against the account's `today` and the invoice's issue date:
 /// not in the future, not before 2000, not more than a year before the issue
 /// date (a deposit can come in before the invoice is written, but not years).
@@ -301,6 +337,9 @@ struct PaidInvoice {
     issue_date: Option<NaiveDate>,
     paid_day: Option<NaiveDate>,
     paid_online: bool,
+    payment_method: Option<String>,
+    /// A completed Stripe checkout was logged for it at any time.
+    has_checkout: bool,
 }
 
 /// PUT /api/invoices/:id/payment: a paid invoice's paid date, method and
@@ -315,7 +354,10 @@ pub async fn update(
     let clock = accounts::local_clock(&mut t.tx, t.account.id).await?;
     let inv: PaidInvoice = sqlx::query_as(&format!(
         "SELECT i.status, i.issue_date, (i.paid_at AT TIME ZONE $2)::date AS paid_day,
-                {PAID_ONLINE_SQL} AS paid_online
+                {PAID_ONLINE_SQL} AS paid_online, i.payment_method,
+                EXISTS (SELECT 1 FROM payment_events pe
+                         WHERE pe.account_id = i.account_id AND pe.invoice_id = i.id
+                           AND pe.event_type = 'checkout.session.completed') AS has_checkout
            FROM invoices i WHERE i.id = $1 AND i.account_id = $3 FOR UPDATE OF i"
     ))
     .bind(id)
@@ -343,7 +385,8 @@ pub async fn update(
     if f.is_empty() {
         return Err(AppError::validation("Send paid_on, payment_method or payment_note").into());
     }
-    // A new day moves paid_at; the same day keeps the time it has.
+    // A new day moves paid_at (or sets it, on an invoice marked paid before
+    // dates were recorded); the same day keeps the time it has.
     let paid_at = match f.paid_on {
         Some(day) if Some(day) != inv.paid_day => {
             check_paid_on(day, clock.today, inv.issue_date)?;
@@ -351,18 +394,31 @@ pub async fn update(
         }
         _ => None,
     };
+    let method = match f.method {
+        Some(m) => m,
+        None => inv.payment_method.as_deref().and_then(PaymentMethod::parse),
+    };
+    // With no method, PAID_ONLINE_SQL looks for a checkout logged at or before
+    // paid_at. This invoice wasn't paid online (checked above), so a checkout
+    // logged for it didn't pay it (e.g. a duplicate that came after it was
+    // marked paid): record "other" in place of none, so that moving the date
+    // past that checkout, or adding a missing one, can't turn a hand-recorded
+    // payment into an online one.
+    let method = match method {
+        None if inv.has_checkout => Some(PaymentMethod::Other),
+        m => m,
+    };
     sqlx::query(
         "UPDATE invoices SET
            paid_at = COALESCE($2, paid_at),
-           payment_method = CASE WHEN $3 THEN $4 ELSE payment_method END,
-           payment_note = CASE WHEN $5 THEN $6 ELSE payment_note END,
+           payment_method = $3,
+           payment_note = CASE WHEN $4 THEN $5 ELSE payment_note END,
            updated_at = now()
-         WHERE id = $1 AND account_id = $7",
+         WHERE id = $1 AND account_id = $6",
     )
     .bind(id)
     .bind(paid_at)
-    .bind(f.method.is_some())
-    .bind(f.method.flatten().map(PaymentMethod::key))
+    .bind(method.map(PaymentMethod::key))
     .bind(f.note.is_some())
     .bind(f.note.flatten())
     .bind(t.account.id)
@@ -451,6 +507,34 @@ mod tests {
             Some("INVALID_PAYMENT_NOTE")
         );
         assert!(parse_fields(&body(json!({ "payment_note": "x".repeat(200) }))).is_ok());
+    }
+
+    #[test]
+    fn a_paid_invoice_sent_back_asks_no_change() {
+        let asks = |v: Value| asks_to_change(&body(v), Some("check"), Some("#1042"));
+        // Unchanged, as fetched (with stray spacing), or left out.
+        assert!(!asks(json!({})));
+        assert!(!asks(json!({ "internal_notes": "x", "paid_on": null })));
+        assert!(!asks(
+            json!({ "payment_method": "check", "payment_note": " #1042\n", "paid_on": "" })
+        ));
+        assert!(!asks_to_change(
+            &body(json!({ "payment_method": null, "payment_note": "" })),
+            None,
+            None
+        ));
+        assert!(!asks_to_change(
+            &body(json!({ "payment_method": "stripe" })),
+            Some("stripe"),
+            None
+        ));
+        // A new date, method or note.
+        assert!(asks(json!({ "paid_on": "2026-12-30" })));
+        assert!(asks(json!({ "payment_method": "cash" })));
+        assert!(asks(json!({ "payment_method": null })));
+        assert!(asks(json!({ "payment_note": "#1043" })));
+        assert!(asks(json!({ "payment_note": null })));
+        assert!(asks(json!({ "payment_method": 3 })));
     }
 
     #[test]

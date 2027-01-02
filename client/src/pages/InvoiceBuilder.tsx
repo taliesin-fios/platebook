@@ -10,6 +10,7 @@ import PageHeader from '../components/PageHeader';
 import EmailFailedBanner from '../components/EmailFailedBanner';
 import ConfirmModal from '../components/ConfirmModal';
 import PaymentModal from '../components/PaymentModal';
+import PaidBanner, { type SavedPayment } from '../components/PaidBanner';
 import { useCopyReminder } from '../components/CopyReminder';
 import { useToast } from '../components/Toast';
 import { downloadServerPdf, pdfFilename } from '../utils/serverPdf';
@@ -21,7 +22,7 @@ import { daysOverdue, overdueLabel } from '../utils/invoiceOverdue';
 import { emailSentMessage, isRecordedEmailFailure } from '../utils/emailResult';
 import { useSingleFlight } from '../hooks/useSingleFlight';
 import { apiCall } from '../hooks/useApi';
-import { paidSummary, paymentErrorField, savedPaymentForm, type PaymentBody } from '../utils/invoicePayment';
+import { paymentErrorField, paymentToday, savedPaymentForm, type PaymentBody } from '../utils/invoicePayment';
 import type { ClientLink, EmailSentResponse, Invoice, Settings } from '../types';
 
 interface LineItemDraft {
@@ -95,12 +96,6 @@ const fmtDate = (str: string) => {
 const formKey = (f: InvoiceForm) => JSON.stringify({ ...f, status: null });
 
 // ── Payment as saved ───────────────────────────────────────────────────────────
-interface SavedPayment {
-  paid_at: string | null;
-  payment_method: string | null;
-  payment_note: string | null;
-  paid_online: boolean;
-}
 const NO_PAYMENT: SavedPayment = { paid_at: null, payment_method: null, payment_note: null, paid_online: false };
 const paymentOf = (inv: Invoice): SavedPayment => ({
   paid_at: inv.paid_at,
@@ -149,6 +144,8 @@ export default function InvoiceBuilder() {
   // Overdue as saved, on the account's clock (the invoice list's rule).
   const { timezone } = useAppSettings();
   const accountToday = zonedDateStrOffset(timezone, 0);
+  // A paid date's today: the account's, else UTC as the server reads it.
+  const payToday = paymentToday(timezone);
   const late = isNew ? null : daysOverdue(savedDue, savedStatus, accountToday);
   const { copyReminder, busyId: reminderBusyId, dialog: reminderDialog } = useCopyReminder();
   const presetsRef = useRef<HTMLDivElement>(null);
@@ -390,7 +387,7 @@ export default function InvoiceBuilder() {
 
   const openSaved = (savedId: number) => navigate(`/invoices/${savedId}`, { replace: true });
 
-  // A paid invoice's date, method or note, corrected (not one paid online).
+  // A paid invoice's date, method or note, corrected or added (not one paid online).
   const savePayment = async (body: PaymentBody) => {
     const inv = await apiCall<Invoice>(`/api/invoices/${id}/payment`, 'PUT', body);
     setSavedPayment(paymentOf(inv));
@@ -534,26 +531,9 @@ export default function InvoiceBuilder() {
             </div>
           )}
 
-          {locked && savedStatus === 'paid' && savedPayment.paid_at && (
-            <div className="card flex items-center gap-3 border border-green-200 bg-green-50">
-              <div className="flex-1 min-w-0 text-sm">
-                <div className="font-semibold text-green-dark">
-                  ✓ {paidSummary(savedPayment.paid_at, savedPayment.payment_method, timezone, true)}
-                </div>
-                {savedPayment.payment_note && (
-                  <div className="text-xs text-gray-600 break-words">{savedPayment.payment_note}</div>
-                )}
-                {savedPayment.paid_online && (
-                  <div className="text-xs text-gray-600">Paid online: the date comes from Stripe.</div>
-                )}
-              </div>
-              {!savedPayment.paid_online && (
-                <button type="button" onClick={() => setEditingPayment(true)}
-                  className="shrink-0 text-xs font-semibold text-navy px-3 py-2 rounded-xl border border-gray-200 bg-white hover:bg-blue-light transition-colors">
-                  Edit payment
-                </button>
-              )}
-            </div>
+          {locked && (
+            <PaidBanner status={savedStatus} payment={savedPayment} timeZone={timezone}
+              onEdit={() => setEditingPayment(true)} />
           )}
 
           {locked && (
@@ -894,8 +874,8 @@ export default function InvoiceBuilder() {
         <PaymentModal
           title="Mark as paid?"
           message={`A paid invoice is a record: its lines, amounts and status can no longer be changed (internal notes${hasSession ? '' : ' and materials cost'} stay editable).`}
-          initial={{ paid_on: accountToday, payment_method: '', payment_note: '' }}
-          today={accountToday}
+          initial={{ paid_on: payToday, payment_method: '', payment_note: '' }}
+          today={payToday}
           issueDate={form.issue_date}
           confirmLabel="Mark as Paid"
           onConfirm={async body => { await handleSave('paid', false, body); setConfirmFinal(null); }}
@@ -913,10 +893,12 @@ export default function InvoiceBuilder() {
       />
       {editingPayment && (
         <PaymentModal
-          title="Edit payment"
-          message="Correct the day the money came in, or how it was paid. Profit & Loss and the accountant export follow it."
-          initial={savedPaymentForm(savedPayment.paid_at, savedPayment.payment_method, savedPayment.payment_note, timezone, accountToday)}
-          today={accountToday}
+          title={savedPayment.paid_at ? 'Edit payment' : 'Add payment date'}
+          message={savedPayment.paid_at
+            ? 'Correct the day the money came in, or how it was paid. Profit & Loss and the accountant export follow it.'
+            : 'This invoice was marked paid without a date, so Profit & Loss leaves it out. Add the day the money came in to count it then.'}
+          initial={savedPaymentForm(savedPayment.paid_at, savedPayment.payment_method, savedPayment.payment_note, timezone, payToday)}
+          today={payToday}
           issueDate={form.issue_date}
           confirmLabel="Save payment"
           confirmClass="bg-navy"

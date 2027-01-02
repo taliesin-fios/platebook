@@ -3,7 +3,7 @@
 
 // When and how an invoice was paid (server-rs/src/routes/invoice_payment.rs).
 import type { PaymentMethod } from '../types/generated/PaymentMethod';
-import { fmtSessionDate, zonedDateOfUtcTimestamp } from './dateUtils';
+import { fmtSessionDate, zonedDateOfUtcTimestamp, zonedDateStrOffset } from './dateUtils';
 
 /** The methods a chef can pick, with the names the page and the export use. */
 export const PAYMENT_METHODS: ReadonlyArray<{ key: Exclude<PaymentMethod, 'stripe'>; label: string }> = [
@@ -24,6 +24,17 @@ export function paymentMethodLabel(key: PaymentMethod | string | null | undefine
   if (key === 'stripe') return 'Online (Stripe)';
   return PAYMENT_METHODS.find(m => m.key === key)?.label ?? '';
 }
+
+/**
+ * The time zone a payment's day is read in: the account's, else UTC, as the
+ * server's `accounts::local_clock` reads it. Not the browser's: one ahead of
+ * UTC would offer a "today" that the server calls the future.
+ */
+export const paymentTimeZone = (timeZone: string | null | undefined): string => timeZone || 'UTC';
+
+/** Today (YYYY-MM-DD) for a payment's day: the default and latest paid date. */
+export const paymentToday = (timeZone: string | null | undefined, now: Date = new Date()): string =>
+  zonedDateStrOffset(paymentTimeZone(timeZone), 0, now);
 
 export const MAX_PAYMENT_NOTE_LEN = 200;
 export const MIN_PAID_YEAR = 2000;
@@ -93,7 +104,8 @@ export function paymentErrorField(code: unknown): PaymentField | null {
 
 /**
  * "Paid Dec 30 · Check" (or "Paid Dec 30, 2025 · Check" with `withYear`):
- * the day on the account's clock, as Profit & Loss counts it, and the
+ * the day on the account's clock (UTC if none is set), as Profit & Loss
+ * counts it, and the
  * method when one is recorded. '' without a paid time.
  */
 export function paidSummary(
@@ -102,7 +114,7 @@ export function paidSummary(
   timeZone: string | null | undefined,
   withYear = false,
 ): string {
-  const day = zonedDateOfUtcTimestamp(paidAt, timeZone);
+  const day = zonedDateOfUtcTimestamp(paidAt, paymentTimeZone(timeZone));
   if (!day) return '';
   const when = `Paid ${fmtSessionDate(day, withYear ? 'MMM d, yyyy' : 'MMM d')}`;
   const how = paymentMethodLabel(method);
@@ -118,7 +130,7 @@ export function savedPaymentForm(
   today: string,
 ): PaymentForm {
   return {
-    paid_on: zonedDateOfUtcTimestamp(paidAt, timeZone) || today,
+    paid_on: zonedDateOfUtcTimestamp(paidAt, paymentTimeZone(timeZone)) || today,
     payment_method: method && method !== 'stripe' ? method : '',
     payment_note: note ?? '',
   };

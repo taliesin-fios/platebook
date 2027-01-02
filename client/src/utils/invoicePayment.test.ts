@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   MAX_PAYMENT_NOTE_LEN, PAYMENT_METHODS, paidSummary, paymentBody, paymentErrorField, paymentFormError,
-  paymentMethodLabel, savedPaymentForm, type PaymentForm,
+  paymentMethodLabel, paymentTimeZone, paymentToday, savedPaymentForm, type PaymentForm,
 } from './invoicePayment';
 
 const form = (over: Partial<PaymentForm> = {}): PaymentForm => ({
@@ -77,5 +77,29 @@ describe('paidSummary', () => {
       .toEqual({ paid_on: '2025-12-31', payment_method: 'check', payment_note: '#77' });
     expect(savedPaymentForm(null, null, null, 'UTC', '2027-01-02'))
       .toEqual({ paid_on: '2027-01-02', payment_method: '', payment_note: '' });
+  });
+});
+
+describe('with no account time zone', () => {
+  // 11:30 PM on Dec 31 in UTC is already Jan 1 in a browser ahead of UTC,
+  // but the server (UTC) still says Dec 31.
+  const lateNight = new Date('2026-12-31T23:30:00Z');
+
+  it("reads a payment's day in UTC, as the server does, not the browser's zone", () => {
+    expect(paymentTimeZone(null)).toBe('UTC');
+    expect(paymentTimeZone(undefined)).toBe('UTC');
+    expect(paymentTimeZone('Asia/Tokyo')).toBe('Asia/Tokyo');
+    expect(paymentToday(null, lateNight)).toBe('2026-12-31');
+    expect(paymentToday('Asia/Tokyo', lateNight)).toBe('2027-01-01');
+    expect(paymentToday('America/Los_Angeles', lateNight)).toBe('2026-12-31');
+  });
+
+  it("so UTC's today is the default and is allowed", () => {
+    const today = paymentToday(null, lateNight);
+    expect(paymentFormError(form({ paid_on: today }), today)).toBeNull();
+    expect(savedPaymentForm(null, null, null, null, today).paid_on).toBe('2026-12-31');
+    // A saved payment's day and summary are UTC's too.
+    expect(savedPaymentForm('2026-12-31 23:00:00', 'cash', null, null, today).paid_on).toBe('2026-12-31');
+    expect(paidSummary('2026-12-31 23:00:00', 'cash', null)).toBe('Paid Dec 31 · Cash');
   });
 });

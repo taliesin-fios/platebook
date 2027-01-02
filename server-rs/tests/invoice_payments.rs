@@ -510,3 +510,163 @@ async fn another_account_cannot_touch_the_payment(pool: PgPool) {
     let kept = a.get(&format!("/api/invoices/{id}")).await.body;
     assert_eq!(kept["payment_method"], "cash");
 }
+
+/// An invoice marked paid before dates were recorded on every path (one
+/// created as paid got no `paid_at`) is left out of Profit & Loss and the
+/// export until the chef adds the day it came in with
+/// PUT /api/invoices/:id/payment; then it counts on that day.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_paid_invoice_without_a_date_gets_one(pool: PgPool) {
+    let app = app(pool.clone());
+    let c = chef(&pool, &app, "Old Kitchen", "America/Los_Angeles").await;
+    let id = sent_invoice(&c, "2025-06-01", 140).await;
+    sqlx::query("UPDATE invoices SET status = 'paid', paid_at = NULL WHERE id = $1")
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let inv = c.get(&format!("/api/invoices/{id}")).await.body;
+    assert!(inv["paid_at"].is_null(), "{inv}");
+    assert_eq!(inv["paid_online"], 0);
+    assert_eq!(revenue(&c, 2025, 6).await.0, Decimal::ZERO);
+    assert!(income(&c, 2025).await.is_empty());
+
+    // A method alone keeps it undated.
+    let pay = format!("/api/invoices/{id}/payment");
+    let r = c.put(&pay, json!({ "payment_method": "zelle" })).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert!(r.body["paid_at"].is_null(), "{}", r.body);
+
+    let r = c
+        .put(
+            &pay,
+            json!({ "paid_on": "2025-06-10", "payment_method": "zelle" }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    // Noon in Los Angeles (PDT, UTC-7).
+    assert_eq!(r.body["paid_at"], "2025-06-10 19:00:00");
+    assert_eq!(r.body["status"], "paid");
+    assert_eq!(
+        revenue(&c, 2025, 6).await,
+        (Decimal::from(140), Decimal::from(140))
+    );
+    let rows = income(&c, 2025).await;
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0][0], "2025-06-10");
+    assert_eq!(rows[0][6], "Zelle");
+    let list = c.get("/api/invoices").await.body;
+    assert_eq!(list[0]["paid_at"], "2025-06-10 19:00:00");
+}
+
+/// A completed checkout logged for an invoice after it was marked paid by
+/// hand (a duplicate) never makes it an online payment: moving its date past
+/// that checkout records "other" when no method was picked, so the lookup
+/// for invoices paid before methods were recorded doesn't find it.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_later_checkout_doesnt_make_a_hand_payment_online(pool: PgPool) {
+    let app = app(pool.clone());
+    let c = chef(&pool, &app, "Twice Kitchen", "America/Los_Angeles").await;
+    let id = sent_invoice(&c, "2025-03-01", 60).await;
+    let r = c
+        .put(
+            &format!("/api/invoices/{id}"),
+            json!({ "status": "paid", "paid_on": "2025-03-02" }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert!(r.body["payment_method"].is_null());
+    sqlx::query(
+        "INSERT INTO payment_events
+           (account_id, invoice_id, event_type, stripe_event_id, amount, status, created_at)
+         SELECT account_id, id, 'checkout.session.completed', 'evt_dup', total, 'paid',
+                '2025-03-05 18:00:00+00'
+           FROM invoices WHERE id = $1",
+    )
+    .bind(id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let pay = format!("/api/invoices/{id}/payment");
+    assert_eq!(
+        c.get(&format!("/api/invoices/{id}")).await.body["paid_online"],
+        0
+    );
+
+    let r = c
+        .put(
+            &pay,
+            json!({ "paid_on": "2025-03-10", "payment_method": null }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.body["paid_at"], "2025-03-10 19:00:00");
+    assert_eq!(r.body["payment_method"], "other");
+    assert_eq!(r.body["paid_online"], 0);
+    assert_eq!(income(&c, 2025).await[0][6], "Other");
+    // Still the chef's to change.
+    let r = c.put(&pay, json!({ "payment_method": "cash" })).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.body["payment_method"], "cash");
+
+    // Without a logged checkout, "not recorded" stays not recorded.
+    let plain = sent_invoice(&c, "2025-03-01", 20).await;
+    c.put(
+        &format!("/api/invoices/{plain}"),
+        json!({ "status": "paid", "paid_on": "2025-03-02" }),
+    )
+    .await;
+    let r = c
+        .put(
+            &format!("/api/invoices/{plain}/payment"),
+            json!({ "paid_on": "2025-03-10", "payment_method": null }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert!(r.body["payment_method"].is_null(), "{}", r.body);
+}
+
+/// PUT /api/invoices/:id doesn't change a paid invoice's payment, so it
+/// refuses a body that asks to (409 ALREADY_PAID, pointing to the payment
+/// route) rather than ignore it; the invoice as fetched and sent back, or a
+/// notes change, still goes through.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_paid_invoices_payment_isnt_changed_through_the_invoice(pool: PgPool) {
+    let app = app(pool.clone());
+    let c = chef(&pool, &app, "Record Kitchen", "America/Los_Angeles").await;
+    let id = sent_invoice(&c, "2025-09-01", 90).await;
+    let path = format!("/api/invoices/{id}");
+    c.put(
+        &path,
+        json!({ "status": "paid", "paid_on": "2025-09-03", "payment_method": "check",
+                "payment_note": "#5" }),
+    )
+    .await;
+    for body in [
+        json!({ "status": "paid", "paid_on": "2025-09-04" }),
+        json!({ "paid_on": "2025-09-04" }),
+        json!({ "status": "paid", "payment_method": "cash" }),
+        json!({ "payment_note": "#6" }),
+    ] {
+        let r = c.put(&path, body.clone()).await;
+        assert_eq!(r.status, StatusCode::CONFLICT, "{body}: {}", r.body);
+        assert_eq!(r.body["code"], "ALREADY_PAID", "{body}");
+        assert!(
+            r.body["error"]
+                .as_str()
+                .unwrap()
+                .contains("/api/invoices/:id/payment")
+        );
+    }
+    let mut fetched = c.get(&path).await.body;
+    fetched["internal_notes"] = json!("Paid at the door");
+    let r = c.put(&path, fetched).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.body["internal_notes"], "Paid at the door");
+    let r = c.put(&path, json!({ "status": "paid" })).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let kept = c.get(&path).await.body;
+    assert_eq!(kept["paid_at"], "2025-09-03 19:00:00");
+    assert_eq!(kept["payment_method"], "check");
+    assert_eq!(kept["payment_note"], "#5");
+}

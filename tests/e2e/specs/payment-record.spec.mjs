@@ -58,7 +58,10 @@ test('marking an invoice paid records the day the money came in and how, and it 
 
   // It was cash, the day before: corrected on the invoice.
   await page.goto(`/invoices/${id}`);
-  await page.getByRole('button', { name: 'Edit payment' }).click();
+  const editButton = page.getByRole('button', { name: 'Edit payment' });
+  await expect(editButton).toBeVisible();
+  expect((await editButton.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  await editButton.click();
   const edit = page.getByRole('dialog', { name: 'Edit payment' });
   await expect(edit.getByLabel('Date paid')).toHaveValue(received);
   await expect(edit.getByLabel('Method')).toHaveValue('check');
@@ -73,5 +76,51 @@ test('marking an invoice paid records the day the money came in and how, and it 
   const fixed = (await chef.api('GET', `/api/invoices/${id}`)).body;
   expect(fixed.payment_method).toBe('cash');
   expect(fixed.payment_note).toBeNull();
+  expect(errors).toEqual([]);
+});
+
+test('an invoice marked paid without a date says it is not counted and takes one', async ({ page, chef }) => {
+  const errors = watchErrors(page);
+  // No time zone in Settings: the paid date is UTC's, as on the server.
+  const utcToday = new Date().toISOString().slice(0, 10);
+  const inv = await chef.api('POST', '/api/invoices', {
+    status: 'paid', client_name: 'Sam Lee', issue_date: utcToday,
+    line_items: [{ description: 'Dinner party', quantity: 1, unit_price: 180 }],
+  });
+  expect(inv.status, JSON.stringify(inv.body)).toBe(201);
+  const id = inv.body.id;
+  // Invoices created as paid before payment dates were recorded have none:
+  // the server now always sets one, so the reads are shown as such an invoice.
+  const undated = (row) => ({ ...row, paid_at: null, payment_method: null });
+  await page.route('**/api/invoices**', async (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    if (req.method() !== 'GET' || (path !== '/api/invoices' && path !== `/api/invoices/${id}`)) {
+      return route.fallback();
+    }
+    const response = await route.fetch();
+    const body = await response.json();
+    const json = Array.isArray(body) ? body.map((r) => (r.id === id ? undated(r) : r)) : undated(body);
+    return route.fulfill({ response, json });
+  });
+
+  await page.goto('/invoices');
+  await expect(page.getByText('date not recorded')).toBeVisible();
+
+  await page.goto(`/invoices/${id}`);
+  await expect(page.getByText('Paid, date not recorded — not counted in Profit & Loss')).toBeVisible();
+  const add = page.getByRole('button', { name: 'Add payment date' });
+  // 44 px tap target at phone width.
+  await expect(add).toBeVisible();
+  const box = await add.boundingBox();
+  expect(box.height).toBeGreaterThanOrEqual(44);
+  await expectNoSidewaysScroll(page);
+  await add.click();
+  const dialog = page.getByRole('dialog', { name: 'Add payment date' });
+  await expect(dialog.getByLabel('Date paid')).toHaveValue(utcToday);
+  await expect(dialog.getByLabel('Date paid')).toHaveAttribute('max', utcToday);
+  await dialog.getByRole('button', { name: 'Save payment' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText(`✓ Paid ${longDay(utcToday)}`)).toBeVisible();
   expect(errors).toEqual([]);
 });

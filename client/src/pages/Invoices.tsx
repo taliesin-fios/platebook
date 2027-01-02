@@ -10,7 +10,7 @@ import PageHeader from '../components/PageHeader';
 import { useCopyReminder } from '../components/CopyReminder';
 import type { InvoiceListItem } from '../types';
 import { pressable } from '../utils/keyboardActivate';
-import { paymentMethodLabel } from '../utils/invoicePayment';
+import { paymentMethodLabel, paymentTimeZone } from '../utils/invoicePayment';
 import {
   INVOICE_FILTERS, copyReminderButton, daysOverdue, fetchInvoiceList, invoiceFilterFromParam, invoiceListView, overdueLabel,
   type InvoiceFilter, type InvoiceListFailure,
@@ -184,9 +184,15 @@ export default function Invoices() {
                     <div className="text-xs text-gray-400 mt-0.5">
                       {inv.status === 'paid' && inv.paid_at ? (
                         <span className="text-green-600 font-medium">
-                          {/* The day it was paid on the account's clock, not the UTC day, and how. */}
-                          ✓ Paid {fmtDate(zonedDateOfUtcTimestamp(inv.paid_at, timezone))}
+                          {/* The day it was paid on the account's clock (UTC if none is set), and how. */}
+                          ✓ Paid {fmtDate(zonedDateOfUtcTimestamp(inv.paid_at, paymentTimeZone(timezone)))}
                           {inv.payment_method && ` · ${paymentMethodLabel(inv.payment_method)}`}
+                        </span>
+                      ) : inv.status === 'paid' ? (
+                        // Marked paid before dates were recorded: Profit & Loss leaves it out.
+                        <span>
+                          <span className="text-green-600 font-medium">✓ Paid</span>
+                          {' · '}<span className="font-medium text-olive">date not recorded</span>
                         </span>
                       ) : inv.due_date ? (
                         <span className={late !== null ? 'text-red-500 font-medium' : ''}>

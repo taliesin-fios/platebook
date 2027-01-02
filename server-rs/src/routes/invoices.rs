@@ -12,12 +12,13 @@
 //!                                                 line_items: only the fields sent (a line_items
 //!                                                 that isn't a list is a 400; paid/void are terminal;
 //!                                                 with line items, service_fee / grocery_total
-//!                                                 alone don't change the totals)
+//!                                                 alone don't change the totals; status "paid"
+//!                                                 takes paid_on, payment_method and payment_note:
+//!                                                 `invoice_payment.rs`)
 //! POST   /api/invoices/:id/email                — email the PDF; draft → sent
-//!                                                 (status "paid" takes paid_on, payment_method
-//!                                                 and payment_note: `invoice_payment.rs`)
 //! PUT    /api/invoices/:id/payment              — a paid invoice's paid date, method, note
-//!                                                 (not for one paid online)
+//!                                                 (not for one paid online; PUT /:id refuses
+//!                                                 them on a paid invoice: 409 ALREADY_PAID)
 //! DELETE /api/invoices/:id                      — paid: refused; void: soft delete
 //! GET    /api/invoices/:id/pdf                  — the invoice as a PDF
 //! GET    /api/invoices/:id/client-link          — the client's invoice link, to send again
@@ -940,6 +941,8 @@ struct LockedInvoice {
     service_fee: Option<Decimal>,
     grocery_total: Option<Decimal>,
     tax_rate: Option<Decimal>,
+    payment_method: Option<String>,
+    payment_note: Option<String>,
 }
 
 async fn update(
@@ -958,9 +961,11 @@ async fn update(
         service_fee: existing_fee,
         grocery_total: existing_grocery,
         tax_rate: existing_tax_rate,
+        payment_method: existing_method,
+        payment_note: existing_note,
     } = sqlx::query_as(
         "SELECT status, issue_date, paid_at, total, stripe_session_id, service_fee, grocery_total,
-                tax_rate
+                tax_rate, payment_method, payment_note
            FROM invoices WHERE id = $1 FOR UPDATE",
     )
     .bind(id)
@@ -995,6 +1000,23 @@ async fn update(
     // fields (internal notes, materials cost) may change. A body whose amounts differ is refused; other fields
     // are left as they are.
     if let Some(old @ ("paid" | "void")) = existing_status.as_deref() {
+        // When and how it was paid is changed through its own route; here a
+        // change would be ignored, so say so. (The invoice as fetched, sent
+        // back, carries its method and note unchanged: that's fine.)
+        if old == "paid"
+            && invoice_payment::asks_to_change(
+                &body,
+                existing_method.as_deref(),
+                existing_note.as_deref(),
+            )
+        {
+            return Err(AppError::new(
+                StatusCode::CONFLICT,
+                "ALREADY_PAID",
+                "This invoice is already paid: change its paid date, method or note with PUT /api/invoices/:id/payment",
+            )
+            .into());
+        }
         if full_form
             && existing_total.map(money::to_cents).unwrap_or(0) != money::to_cents(totals.total)
         {
