@@ -3,8 +3,8 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  MAX_SNAPSHOTS, SNAPSHOT_TTL_MS, SNAPSHOT_VERSION, SnapshotStore, isGroceryFor, memoryBackend, snapshotsToDrop,
-  toGroceryItems, toSessionData, type SessionSnapshot,
+  MAX_PREFETCHED, MAX_SNAPSHOTS, PREFETCH_EVERY_MS, SNAPSHOT_TTL_MS, SNAPSHOT_VERSION, SnapshotStore, isGroceryFor,
+  isPrefetchDue, memoryBackend, snapshotsToDrop, toGroceryItems, toSessionData, type SessionSnapshot,
 } from './snapshotStore';
 import type { GroceryItem, SessionDetail } from '../types';
 
@@ -181,5 +181,144 @@ describe('which session a grocery list on screen belongs to', () => {
     expect(isGroceryFor(5, 9)).toBe(false);
     // Nothing loaded yet.
     expect(isGroceryFor(null, 5)).toBe(false);
+  });
+});
+
+describe('sessions saved ahead (from the Dashboard)', () => {
+  it('saves the session and its grocery list at once, marked as saved ahead, with the same fields', async () => {
+    const { store } = setup();
+    await store.savePrefetched(7, detail(5), grocery);
+    const s = await store.get(7, 5);
+    expect(s?.prefetched).toBe(true);
+    expect(s?.prefetchedAt).toBe(T0);
+    expect(s?.savedAt).toBe(T0);
+    expect(s?.grocerySavedAt).toBe(T0);
+    expect(s?.expiresAt).toBe(T0 + SNAPSHOT_TTL_MS);
+    expect(s?.session).toEqual(toSessionData(detail(5)));
+    expect(s?.grocery).toEqual(toGroceryItems(grocery));
+    expect(JSON.stringify(s)).not.toContain('rivera@example.test');
+  });
+
+  it('without a grocery list, keeps the details (and any list saved before)', async () => {
+    const { store, tick } = setup();
+    await store.savePrefetched(7, detail(5), null);
+    expect((await store.get(7, 5))?.grocery).toBeNull();
+    await store.savePrefetched(7, detail(6), grocery);
+    tick(PREFETCH_EVERY_MS);
+    await store.savePrefetched(7, detail(6, { chef_notes: 'Newer' }), null);
+    const six = await store.get(7, 6);
+    expect(six?.session.chef_notes).toBe('Newer');
+    expect(six?.grocery).toHaveLength(2);
+    expect(six?.grocerySavedAt).toBe(T0);
+  });
+
+  it(`keeps at most ${MAX_PREFETCHED}, in their own quota: never pushing out a session the chef opened`, async () => {
+    const { store, tick, backend } = setup();
+    for (const id of [1, 2, 3]) {
+      await store.saveSession(7, detail(id));
+      tick(1000);
+    }
+    for (const id of [11, 12, 13, 14, 15]) {
+      await store.savePrefetched(7, detail(id), grocery);
+      tick(1000);
+    }
+    const keys = [...backend.rows.keys()].sort();
+    expect(keys).toEqual(['7:1', '7:12', '7:13', '7:14', '7:15', '7:2', '7:3']);
+    expect(backend.rows.size).toBe(MAX_SNAPSHOTS + MAX_PREFETCHED);
+    // And opened sessions never push out ones saved ahead either.
+    await store.saveSession(7, detail(4));
+    expect(await store.get(7, 1)).toBeNull();
+    expect(await store.get(7, 12)).not.toBeNull();
+  });
+
+  it('opening a session saved ahead makes it an opened copy (it then counts as opened)', async () => {
+    const { store, tick } = setup();
+    await store.savePrefetched(7, detail(5), grocery);
+    tick(1000);
+    await store.saveSession(7, detail(5));
+    const s = await store.get(7, 5);
+    expect(s?.prefetched).toBe(false);
+    expect(s?.openedAt).toBe(T0 + 1000);
+    // Its grocery list, saved ahead, is kept.
+    expect(s?.grocery).toHaveLength(2);
+  });
+
+  it('refreshing an opened session ahead keeps it opened and in its place in the opened quota', async () => {
+    const { store, tick } = setup();
+    await store.saveSession(7, detail(1));
+    tick(1000);
+    await store.saveSession(7, detail(2));
+    tick(1000);
+    await store.saveSession(7, detail(3));
+    tick(PREFETCH_EVERY_MS);
+    // The Dashboard refreshes session 1 (the oldest opened): still opened, still oldest.
+    await store.savePrefetched(7, detail(1, { chef_notes: 'Fresh' }), grocery);
+    const one = await store.get(7, 1);
+    expect(one?.prefetched).toBe(false);
+    expect(one?.session.chef_notes).toBe('Fresh');
+    expect(one?.openedAt).toBe(T0);
+    tick(1000);
+    await store.saveSession(7, detail(4));
+    expect(await store.get(7, 1)).toBeNull();
+    expect(await store.get(7, 2)).not.toBeNull();
+  });
+
+  it('expires like any copy: two weeks, or the demo account’s next reset', async () => {
+    const { store, tick } = setup();
+    await store.savePrefetched(7, detail(5), grocery);
+    await store.savePrefetched(7, detail(6), grocery, { demoResetAt: '2026-12-30 20:00:00' });
+    tick(2 * 60 * 60 * 1000);
+    expect(await store.get(7, 6)).toBeNull();
+    tick(SNAPSHOT_TTL_MS - 2 * 60 * 60 * 1000 - 1);
+    expect(await store.get(7, 5)).not.toBeNull();
+    tick(1);
+    expect(await store.get(7, 5)).toBeNull();
+  });
+
+  it('is cleared on sign-out, and a save that started before the sign-out is not kept', async () => {
+    const { store, backend } = setup();
+    await store.savePrefetched(7, detail(5), grocery);
+    const startedAt = store.clearCount;
+    await store.clearAll();
+    expect(backend.rows.size).toBe(0);
+    // A fetch that finished after the sign-out.
+    await store.savePrefetched(7, detail(6), grocery, { clearCount: startedAt });
+    expect(backend.rows.size).toBe(0);
+    // After it, a new run saves as usual.
+    await store.savePrefetched(7, detail(6), grocery, { clearCount: store.clearCount });
+    expect(backend.rows.size).toBe(1);
+  });
+
+  it('is offered offline with the sessions the chef opened', async () => {
+    const { store, tick } = setup();
+    await store.saveSession(7, detail(1));
+    tick(1000);
+    await store.savePrefetched(7, detail(5), grocery);
+    expect((await store.listForOffline()).map(s => [s.sessionId, !!s.prefetched])).toEqual([[5, true], [1, false]]);
+    expect((await store.getForOffline(5))?.grocery).toHaveLength(2);
+  });
+});
+
+describe('throttling what is saved ahead', () => {
+  const base = { key: '7:5', version: SNAPSHOT_VERSION, accountId: 7, sessionId: 5, savedAt: T0, grocerySavedAt: null, expiresAt: T0 + SNAPSHOT_TTL_MS } as SessionSnapshot;
+
+  it('is due with no copy, and again an hour after the last save (by the chef or the Dashboard)', () => {
+    expect(isPrefetchDue(undefined, T0)).toBe(true);
+    expect(isPrefetchDue(base, T0 + PREFETCH_EVERY_MS - 1)).toBe(false);
+    expect(isPrefetchDue(base, T0 + PREFETCH_EVERY_MS)).toBe(true);
+    // Opening the grocery list counts as a save.
+    expect(isPrefetchDue({ ...base, grocerySavedAt: T0 + 10_000 }, T0 + PREFETCH_EVERY_MS)).toBe(false);
+    expect(isPrefetchDue({ ...base, prefetchedAt: T0 + 10_000 }, T0 + PREFETCH_EVERY_MS)).toBe(false);
+  });
+
+  it('dueForPrefetch lists the sessions not saved in the last hour', async () => {
+    const { store, tick } = setup();
+    await store.savePrefetched(7, detail(5), grocery);
+    await store.saveSession(7, detail(6));
+    expect(await store.dueForPrefetch(7, [5, 6, 7])).toEqual([7]);
+    tick(PREFETCH_EVERY_MS);
+    expect(await store.dueForPrefetch(7, [5, 6, 7])).toEqual([5, 6, 7]);
+    // Another account's copies never count (asking for one deletes them, as its sign-in does).
+    expect(await store.dueForPrefetch(8, [5])).toEqual([5]);
   });
 });

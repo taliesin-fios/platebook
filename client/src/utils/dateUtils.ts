@@ -24,6 +24,27 @@ export function localDateStrOffset(days: number, from: Date = new Date()): strin
   return format(addDays(from, days), 'yyyy-MM-dd');
 }
 
+/**
+ * The date `days` from today as YYYY-MM-DD on the clock of IANA time zone
+ * `timeZone` (the account's `settings.timezone`, as the server's
+ * `accounts::local_clock` uses). With no zone, or one this browser doesn't
+ * know, the viewer's local date (`localDateStrOffset`).
+ */
+export function zonedDateStrOffset(timeZone: string | null | undefined, days: number, now: Date = new Date()): string {
+  if (timeZone) {
+    try {
+      const parts = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
+        .formatToParts(now);
+      const get = (type: string) => Number(parts.find(p => p.type === type)?.value);
+      const d = new Date(Date.UTC(get('year'), get('month') - 1, get('day') + days));
+      if (!Number.isNaN(d.getTime())) return d.toISOString().slice(0, 10);
+    } catch {
+      // Unknown zone: fall through to the local date.
+    }
+  }
+  return localDateStrOffset(days, now);
+}
+
 /** Format a YYYY-MM-DD date string in local time, returning fallback on error. */
 export function fmtSessionDate(
   str: string | null | undefined,
