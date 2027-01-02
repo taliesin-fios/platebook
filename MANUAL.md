@@ -404,7 +404,7 @@ Financial tracking and analysis across all sessions.
 
 **Booking a session from a quote:** once a quote's status is **Accepted**, **Book a session** (next to **Make invoice draft**) opens the new-session wizard filled in from it: the quote's client, the event date, the guests as servings (a session holds up to 50; a bigger event is capped at 50 and the wizard says so) and the dishes its courses name. A note at the top links back to the quote and tells you if a dish has since been deleted from your recipes. Check each step and create the session as usual: if a dish contains one of the client's allergens, it stays chosen and flagged, and you still have to tick the allergen acknowledgement on the Review step before the session can be made. If the client already has a session on the event date, the button reads **Book another session**, the quote links to that session, and the wizard warns before you book a second one. The session isn't linked back to the quote, so changing the quote later doesn't change the session. **Duplicate as a new draft** copies a saved quote (client, date, menu, prices and note) into a new Draft quote for a similar event, as the page shows it: changes you haven't saved go into the copy, and the original quote stays exactly as you last saved it (an Accepted quote keeps what your client agreed to). Nothing is sent to anyone.
 
-**Free cake price calculator:** anyone can use the same calculator without an account at `/cake-price-calculator` (linked from the welcome page). Nothing is sent to the server; it's kept in that browser only. It can print or copy a customer quote that shows the cake and what the customer pays, not your costs or margin.
+**Free cake price calculator:** anyone can use the same calculator without an account at `/cake-price-calculator` (the home page has a short version, and its numbers carry over to the full one). Nothing is sent to the server; it's kept in that browser only. It can print or copy a customer quote that shows the cake and what the customer pays, not your costs or margin.
 
 ---
 
@@ -728,7 +728,7 @@ The quickest customization — no code needed:
 3. Tap "Save Settings"
 4. Your name and business will now appear on your booking page, PDFs and invoices
 
-**Renaming the product itself** (for whoever runs the server): change `APP_NAME` and `APP_TAGLINE` in `client/src/constants.ts`, the `<title>` in `client/index.html`, and the static `landing-page/index.html`.
+**Renaming the product itself** (for whoever runs the server): change `APP_NAME` and `APP_TAGLINE` in `client/src/constants.ts`, the titles and descriptions in `client/index.html`, `client/src/hooks/usePageMeta.ts` and `server-rs/src/page_meta.rs`, and the share pictures (`client/public/og-*.png`).
 
 ---
 

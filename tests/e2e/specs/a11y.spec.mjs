@@ -55,7 +55,7 @@ async function seed(chef) {
 }
 
 test('signed-out pages pass axe', async ({ page }) => {
-  for (const path of ['/welcome', '/login', '/signup', '/forgot']) {
+  for (const path of ['/welcome', '/privacy', '/login', '/signup', '/forgot']) {
     await test.step(path, async () => {
       await page.goto(path);
       await expectAccessible(page, path);

@@ -1550,6 +1550,9 @@ async fn security_headers_and_spa_serving(pool: PgPool) {
     )
     .unwrap();
     std::fs::write(dist.join("assets/app.js"), "console.log(1)").unwrap();
+    for file in ["big.js", "font.woff2", "shot.webp"] {
+        std::fs::write(dist.join("assets").join(file), "x".repeat(4096)).unwrap();
+    }
     std::fs::write(dist.join("manifest.webmanifest"), r#"{"name":"Chef"}"#).unwrap();
     std::fs::write(
         dist.join("sw.js"),
@@ -1588,6 +1591,21 @@ async fn security_headers_and_spa_serving(pool: PgPool) {
         asset.headers["cache-control"], "public, max-age=31536000, immutable",
         "hashed build assets are cached for good"
     );
+    // Files are gzipped for browsers that take it (pictures and fonts aren't);
+    // API responses never are.
+    let script = get("/assets/big.js").accept_gzip().send(&app).await;
+    assert_eq!(script.status, StatusCode::OK);
+    assert_eq!(script.headers["content-encoding"], "gzip");
+    assert_eq!(
+        script.headers["cache-control"],
+        "public, max-age=31536000, immutable"
+    );
+    let plain = get("/assets/big.js").send(&app).await;
+    assert!(!plain.headers.contains_key("content-encoding"));
+    for path in ["/assets/font.woff2", "/assets/shot.webp", "/api/clients"] {
+        let res = get(path).accept_gzip().send(&app).await;
+        assert!(!res.headers.contains_key("content-encoding"), "{path}");
+    }
     // A missing build asset (an old chunk after a deploy) is a 404, not
     // index.html served as JavaScript.
     let gone = get("/assets/old-chunk.js").send(&app).await;
@@ -1626,11 +1644,11 @@ async fn security_headers_and_spa_serving(pool: PgPool) {
     std::fs::remove_dir_all(&dist).unwrap();
 }
 
-/// Link previews read the HTML the server sends, so the free cake calculator
-/// gets its own title, description and Open Graph tags there; other pages
-/// keep index.html's.
+/// Link previews read the HTML the server sends, so each page of the public
+/// website gets its own title, description and Open Graph tags there; other
+/// pages keep index.html's.
 #[sqlx::test(migrator = "MIGRATOR")]
-async fn the_cake_calculator_has_its_own_link_preview(pool: PgPool) {
+async fn public_pages_have_their_own_link_previews(pool: PgPool) {
     let dist = std::env::temp_dir().join(format!("chef-dist-meta-{}", std::process::id()));
     std::fs::create_dir_all(&dist).unwrap();
     std::fs::write(
@@ -1682,6 +1700,18 @@ async fn the_cake_calculator_has_its_own_link_preview(pool: PgPool) {
             page.headers.contains_key("content-security-policy"),
             "security headers still apply"
         );
+    }
+    for (path, title) in [
+        ("/", "private chefs and home bakers</title>"),
+        ("/welcome", "private chefs and home bakers</title>"),
+        (
+            "/privacy",
+            "<title>Privacy and your data | Menustead</title>",
+        ),
+    ] {
+        let page = get(path).send(&app).await;
+        assert!(page.text.contains(title), "{path}: {}", page.text);
+        assert!(!page.text.contains("Generic."), "{path}");
     }
     let other = get("/clients/42").send(&app).await;
     assert!(other.text.contains("<title>Platebook</title>"));

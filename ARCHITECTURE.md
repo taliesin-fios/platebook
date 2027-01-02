@@ -118,6 +118,8 @@ Session   httpOnly authToken JWT { accountId, email }, 7 days; POST /api/auth/lo
           accounts.sessions_valid_after (set by a password reset, which ends every other session).
 ```
 
+The public website is `/welcome` (the home page), `/cake-price-calculator` and `/privacy`: client pages in `client/src/pages/` inside `client/src/site/SiteLayout.tsx`, with their styles, font and pictures in `client/src/site/`. They need no API route beyond the signed-out checks. `server-rs/src/page_meta.rs` gives each its own title, description and share picture in the HTML the server sends, because link previews don't run scripts.
+
 The client `AuthGate` (App.tsx) sends signed-out visitors to `/welcome` (or `/login` for deep links) and signed-in accounts that haven't finished setup to `/onboarding`.
 
 ### Multi-tenancy

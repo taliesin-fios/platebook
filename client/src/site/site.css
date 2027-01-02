@@ -1,0 +1,197 @@
+/* SPDX-License-Identifier: LicenseRef-PolyForm-Shield-1.0.0
+ * Copyright (c) 2026 taliesin-fios. Platebook: https://github.com/taliesin-fios/platebook */
+
+/*
+  The public website: home page, free cake calculator, privacy page. Everything
+  is under .site, so the app's own pages are untouched. .site also re-points
+  the app's theme tokens (font and greens), so app components used here, like
+  the calculator's form, take the site's look.
+*/
+
+@font-face {
+  font-family: 'Rethink Sans';
+  src: url('./font/rethink-sans.woff2') format('woff2');
+  font-weight: 400 800;
+  font-display: swap;
+}
+
+/* .cake-quote-print is the calculator's printed quote, outside .site. */
+.site, .cake-quote-print {
+  --font-display: 'Rethink Sans', system-ui, sans-serif;
+  --font-sans: 'Rethink Sans', system-ui, sans-serif;
+  --color-green-dark: #1d4a2b;
+  --color-navy: #1d4a2b;
+  --color-olive: #14281a;
+}
+
+.site {
+  --ink: #14281a;
+  --site-green: #1d4a2b;
+  --butter: #ffd45c;
+  --light: #e4efd6;
+  --line: #c5d6b4;
+  --focus: #c2410c;
+
+  /* #root is a flex column one screen high: don't shrink to it. */
+  flex: 1 0 auto;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 17px;
+  line-height: 1.55;
+  overflow-x: clip;
+}
+.site > main { flex: 1; outline: none; }
+.site-w { width: 100%; max-width: 1180px; margin-inline: auto; padding-inline: max(20px, 4vw); }
+.site :is(input, select, textarea, button) { font-family: inherit; }
+
+.site :is(h1, h2, h3), .site-brand { font-weight: 800; letter-spacing: -.025em; line-height: 1.08; text-wrap: balance; }
+.site :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+
+.site-skip {
+  position: absolute; left: 12px; top: -80px; z-index: 10;
+  display: inline-flex; align-items: center; padding-inline: 18px;
+  background: #fff; color: var(--ink); font-weight: 700; border-radius: 10px;
+}
+.site-skip:focus { top: 12px; }
+
+.site-header, .site-hero, .site-green, .site-footer { --focus: var(--butter); color: #fff; }
+.site-header, .site-hero, .site-green { background: var(--site-green); }
+.site-header .site-w { display: flex; justify-content: space-between; align-items: center; min-height: 72px; }
+.site-header a { display: inline-flex; align-items: center; font-weight: 600; }
+.site-brand { font-size: 24px; }
+.site-header a.site-brand { font-weight: 800; }
+
+.site-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 54px; padding-inline: 28px; border-radius: 12px;
+  background: var(--butter); color: var(--ink); font-weight: 700; font-size: 18px;
+}
+.site-btn:hover { background: #ffe08a; }
+.site-btn-quiet { background: var(--light); }
+.site-btn-quiet:hover { background: var(--line); }
+.site-note { font-size: 16px; }
+.site-note a, .site-faq a, .site-prose a, .site-footer p a { text-decoration: underline; text-underline-offset: 3px; min-height: 0; }
+.site-note a { font-weight: 700; }
+.site-center { text-align: center; margin-top: 28px; }
+
+/* Hero */
+.site-hero { overflow: clip; }
+.site-hero .site-w { display: grid; gap: 44px; padding-top: 28px; }
+.site-hero h1 { font-size: clamp(42px, 5.2vw, 68px); }
+.site-hero p { font-size: 20px; margin-block: 22px 28px; max-width: 36ch; color: var(--light); }
+.site-hero .site-note { margin: 14px 0 0; font-size: 16px; }
+.site-phones { position: relative; height: 430px; }
+.site-phones > div {
+  position: absolute; left: 50%; width: 250px; overflow: hidden;
+  border: 8px solid #0c1f12; border-radius: 36px; background: #0c1f12; box-shadow: 0 24px 50px #0006;
+}
+.site-phones img { display: block; width: 100%; height: auto; border-radius: 28px; }
+.site-phones > :nth-child(1) { margin-left: -125px; top: 0; z-index: 2; }
+.site-phones > :nth-child(2) { margin-left: -255px; top: 70px; }
+.site-phones > :nth-child(3) { margin-left: 5px; top: 70px; }
+/* Side by side only once the three phones fit beside the words (website.spec.mjs checks). */
+@media (min-width: 1100px) {
+  .site-hero .site-w { grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); align-items: center; padding-top: 20px; }
+  .site-hero .site-w > :first-child { padding-bottom: 60px; }
+  .site-phones { height: 600px; }
+  .site-phones > div { width: 290px; }
+  .site-phones > :nth-child(1) { margin-left: -145px; top: 30px; }
+  .site-phones > :nth-child(2) { margin-left: -310px; top: 120px; }
+  .site-phones > :nth-child(3) { margin-left: 20px; top: 120px; }
+}
+
+/* Home page sections */
+.site > main > section:not(.site-hero) { padding-block: clamp(56px, 8vw, 110px); }
+.site > main > section.site-after { padding-top: 0; }
+.site section > .site-w > h2 { font-size: clamp(32px, 4.6vw, 52px); }
+.site-light { background: var(--light); }
+.site-butter { background: var(--butter); }
+.site-butter .site-w > p { margin-top: 12px; max-width: 52ch; }
+
+.site-calc { display: grid; gap: 28px; margin-top: 32px; }
+.site-calc form { background: #fff; border-radius: 20px; padding: 24px; }
+.site-tiers { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+.site-tiers b { display: block; }
+.site-step { display: flex; gap: 8px; }
+.site-step button { width: 48px; height: 48px; font-size: 24px; font-weight: 700; background: var(--light); border-radius: 12px; }
+.site-step button:disabled { opacity: .4; }
+.site-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.site-fields label { font-size: 15px; font-weight: 600; }
+.site-field {
+  display: flex; align-items: center; gap: 2px; margin-top: 4px; padding-inline: 12px;
+  background: #f1f5ec; border: 1.5px solid #6f8568; border-radius: 10px; font-weight: 600;
+}
+.site-field input { min-width: 0; min-height: 46px; padding: 0 2px; border: 0; background: none; font-size: 17px; font-weight: 600; box-shadow: none; }
+.site-field input:focus-visible { outline: none; }
+.site-field:focus-within { outline: 3px solid var(--focus); outline-offset: 1px; }
+.site-field.is-bad { border-color: #b3261e; background: #fdeceb; }
+.site-calc > :last-child { align-self: center; }
+.site-price strong { display: block; font-size: clamp(52px, 7vw, 80px); font-weight: 800; letter-spacing: -.03em; line-height: 1.05; }
+.site-price dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 20px; margin-top: 16px; }
+.site-price dt { font-size: 15px; }
+.site-price dd { font-size: 20px; font-weight: 700; }
+.site-price p { font-size: 20px; font-weight: 700; }
+.site-calc .site-note { margin-top: 18px; max-width: 46ch; }
+@media (min-width: 900px) {
+  .site-calc { grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); gap: 64px; }
+}
+
+.site-feature { display: grid; gap: 26px; margin-top: 64px; align-items: center; }
+.site-feature h3 { font-size: clamp(27px, 3.2vw, 38px); }
+.site-feature p { margin-top: 14px; max-width: 46ch; }
+.site-shot { max-height: 420px; overflow: hidden; padding: 36px 24px 0; background: var(--light); border-radius: 24px; }
+.site-shot img { display: block; width: min(340px, 100%); height: auto; margin-inline: auto; border-radius: 18px 18px 0 0; box-shadow: 0 10px 34px #14281a33; }
+.site-demo { margin-top: 40px; display: flex; flex-direction: column; align-items: center; gap: 18px; text-align: center; }
+.site-demo > p { max-width: 52ch; }
+@media (min-width: 900px) {
+  .site-feature { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 72px; }
+  .site-feature:nth-of-type(even) > :first-child { order: 2; }
+}
+
+.site-who { display: grid; gap: 40px; margin-top: 36px; }
+.site-who h3 { font-size: 30px; margin-bottom: 10px; }
+.site-who ul { margin-top: 18px; }
+.site-who li { position: relative; padding: 12px 0 12px 30px; border-top: 2px solid var(--line); }
+.site-who li::before {
+  content: ''; position: absolute; left: 4px; top: 18px; width: 14px; height: 7px;
+  border: solid var(--site-green); border-width: 0 0 3px 3px; transform: rotate(-45deg);
+}
+.site-steps { display: grid; gap: 30px; margin-top: 36px; counter-reset: step; }
+.site-steps li { counter-increment: step; }
+.site-steps li::before {
+  content: counter(step); display: grid; place-items: center; width: 52px; height: 52px; margin-bottom: 16px;
+  border-radius: 14px; background: var(--site-green); color: var(--butter); font-size: 24px; font-weight: 800;
+}
+.site-steps h3 { font-size: 24px; margin-bottom: 8px; }
+.site-faq h2 { margin-bottom: 28px; }
+.site-faq details { border-top: 2px solid var(--line); padding-block: 6px; }
+.site-faq details:last-child { border-bottom: 2px solid var(--line); }
+.site-faq summary { cursor: pointer; padding-block: 14px; font-size: 19px; font-weight: 700; }
+.site-faq details p { padding-bottom: 16px; max-width: 65ch; }
+@media (min-width: 800px) {
+  .site-who { grid-template-columns: 1fr 1fr; gap: 64px; }
+  .site-steps { grid-template-columns: repeat(3, 1fr); gap: 48px; }
+  .site-faq { display: grid; grid-template-columns: minmax(0, .7fr) minmax(0, 1.3fr); gap: 64px; }
+}
+.site-green p { margin-block: 16px 26px; font-size: 19px; max-width: 44ch; }
+
+/* The calculator's white cards need a tinted page behind them. */
+.site.cake-calc-screen { background: #f3f7ec; }
+
+/* Privacy page */
+.site-prose { max-width: 800px; padding-block: clamp(36px, 6vw, 72px); }
+.site-prose h1 { font-size: clamp(36px, 5vw, 54px); }
+.site-prose h2 { font-size: 27px; margin-top: 44px; scroll-margin-top: 20px; }
+.site-prose p, .site-prose ul { margin-top: 14px; }
+.site-prose .site-lead { font-size: 20px; }
+.site-prose li { position: relative; padding: 6px 0 6px 20px; }
+.site-prose li::before { content: ''; position: absolute; left: 2px; top: 16px; width: 7px; height: 7px; border-radius: 50%; background: var(--site-green); }
+
+.site-footer { padding-block: 40px; background: #0f2b18; color: var(--light); font-size: 15px; }
+.site-footer nav { display: flex; flex-wrap: wrap; gap: 4px 24px; margin-block: 14px; }
+.site-footer nav a { display: inline-flex; align-items: center; }
+.site-footer nav a:hover, .site-header a:hover { text-decoration: underline; text-underline-offset: 3px; }

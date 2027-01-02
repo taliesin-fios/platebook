@@ -22,5 +22,6 @@ Please also keep, as a courtesy and so users can find the original project:
     Settings → About.
 
 Third-party components keep their own licenses, including the Liberation Sans
-fonts (SIL Open Font License, server-rs/assets/fonts/LICENSE-LiberationSans.txt)
+fonts (SIL Open Font License, server-rs/assets/fonts/LICENSE-LiberationSans.txt),
+the Rethink Sans font (SIL Open Font License, client/src/site/font/LICENSE-RethinkSans.txt)
 and the npm and Cargo dependencies listed in the lock files.

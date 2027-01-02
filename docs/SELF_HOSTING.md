@@ -138,6 +138,10 @@ To see who is using the server, run `chef-server stats` in the same kind of shel
 - Grocery lists have no timestamp, so that column is a current total, not per window.
 - The last sign-in is the last sign-up, sign-in (password or email link) or password reset; a browser that stays signed in doesn't update it.
 
+## The public website
+
+Signed-out visitors to your server land on the home page (`/welcome`), which describes Menustead and follows your `SIGNUP_MODE`: its button creates an account when sign-up is open, asks for an invite when it's invite-only, and signs in otherwise. **Request an invite** and **Contact** open an email to `CONTACT_EMAIL` in `client/src/constants.ts`, the project maintainer's address: put in your own before you build. `/privacy` describes what the software stores; it isn't a privacy policy for your business, so check it against how you run your server.
+
 ## A public demo
 
 To show Platebook to others (a portfolio link, a demo for a chef you're talking to), set `DEMO_MODE=true`. The welcome and sign-in pages then offer **Try the demo**, which opens a shared account, "Demo Kitchen", without a password. It holds the starter recipes, five sample clients, two months of sessions, invoices (paid, sent, overdue and a draft) and three booking inquiries, all dated around today.

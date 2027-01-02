@@ -219,6 +219,11 @@ export const APP_TAGLINE = 'The all-in-one kitchen office for home & personal ch
 export const APP_VERSION = '0.4.0';
 export const APP_AUTHOR = 'Taliesin Fios';
 export const APP_REPO_URL = 'https://github.com/taliesin-fios/platebook';
+/** The public website's contact address, shown on it. Self-hosting? Put in your own. */
+export const CONTACT_EMAIL = 'taliesinfios@gmail.com';
+/** Where "Request an invite" and "Contact" go: an email, or a form's https:// link. */
+export const INVITE_REQUEST_URL = `mailto:${CONTACT_EMAIL}`;
+export const CONTACT_URL = `mailto:${CONTACT_EMAIL}`;
 
 // Ways a chef can describe their business during onboarding (multi-select)
 export const SERVICE_TYPES = [

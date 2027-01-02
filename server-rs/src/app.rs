@@ -14,6 +14,8 @@ use axum::routing::get;
 use axum::{Router, middleware};
 use tower::ServiceExt;
 use tower_http::catch_panic::CatchPanicLayer;
+use tower_http::compression::Compression;
+use tower_http::compression::predicate::{DefaultPredicate, NotForContentType, Predicate};
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::trace::TraceLayer;
@@ -160,11 +162,10 @@ async fn fallback(State(state): State<AppState>, req: Request) -> Response {
             // service worker asking for an old chunk must not get HTML.
             let assets = is_build_asset(path);
             let mut res = if assets {
-                let Ok(res) = ServeDir::new(dist).oneshot(req).await;
+                let Ok(res) = gzipped(ServeDir::new(dist)).oneshot(req).await;
                 res.into_response()
             } else {
-                let Ok(res) = ServeDir::new(dist)
-                    .fallback(ServeFile::new(index))
+                let Ok(res) = gzipped(ServeDir::new(dist).fallback(ServeFile::new(index)))
                     .oneshot(req)
                     .await;
                 res.into_response()
@@ -177,6 +178,15 @@ async fn fallback(State(state): State<AppState>, req: Request) -> Response {
         }
         None => StatusCode::NOT_FOUND.into_response(),
     }
+}
+
+/// Gzips the files `inner` serves for browsers that accept it: the app's
+/// script is a third of the size. Pictures and fonts are compressed already.
+/// Only these public files: API responses, which hold secrets next to what a
+/// visitor typed, stay uncompressed (BREACH).
+fn gzipped<S>(inner: S) -> Compression<S, impl Predicate> {
+    Compression::new(inner)
+        .compress_when(DefaultPredicate::new().and(NotForContentType::const_new("font/")))
 }
 
 /// Vite's build output: content-hashed file names under `/assets/`.

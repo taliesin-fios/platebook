@@ -34,8 +34,10 @@ describe('web app manifest', () => {
 
 describe('service worker build', () => {
   it('caches every built file plus the manifest and icons, but not itself, maps or link-preview images', () => {
-    const list = precacheList(['index.html', 'assets/index-a1.js', 'assets/index-a1.js.map', 'assets/index-b2.css', 'sw.js', 'manifest.webmanifest']);
+    const list = precacheList(['index.html', 'assets/index-a1.js', 'assets/index-a1.js.map', 'assets/index-b2.css', 'assets/quote-c3.webp', 'assets/rethink-sans-d4.woff2', 'sw.js', 'manifest.webmanifest']);
     expect(list).toContain('/index.html');
+    // The public website's pictures and font aren't the app's.
+    expect(list.filter(f => /webp|woff2/.test(f))).toEqual([]);
     expect(list).toContain('/assets/index-a1.js');
     expect(list).toContain('/assets/index-b2.css');
     expect(list).toContain('/manifest.webmanifest');

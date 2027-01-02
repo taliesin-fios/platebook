@@ -73,6 +73,7 @@ pub struct Req {
     cookie: Option<String>,
     ip: String,
     peer: Option<SocketAddr>,
+    gzip: bool,
 }
 
 pub fn get(uri: impl Into<String>) -> Req {
@@ -110,6 +111,7 @@ impl Req {
             cookie: None,
             ip: "10.0.0.1".to_string(),
             peer: None,
+            gzip: false,
         }
     }
 
@@ -130,6 +132,12 @@ impl Req {
         self
     }
 
+    /// Says it accepts compressed answers, as browsers do.
+    pub fn accept_gzip(mut self) -> Self {
+        self.gzip = true;
+        self
+    }
+
     pub async fn send(self, app: &Router) -> TestResponse {
         let mut builder = Request::builder()
             .method(self.method)
@@ -137,6 +145,9 @@ impl Req {
             .header("x-forwarded-for", &self.ip);
         if let Some(addr) = self.peer {
             builder = builder.extension(ConnectInfo(addr));
+        }
+        if self.gzip {
+            builder = builder.header(header::ACCEPT_ENCODING, "gzip, br");
         }
         if let Some(c) = &self.cookie {
             builder = builder.header(header::COOKIE, c);
