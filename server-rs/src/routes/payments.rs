@@ -538,7 +538,8 @@ async fn handle_invoice_event(
     let mut tx = begin_tenant(&state.pool, owner).await?;
     if event_type == "checkout.session.completed" {
         let marked = sqlx::query(
-            "UPDATE invoices SET status = 'paid', paid_at = now(), updated_at = now()
+            "UPDATE invoices SET status = 'paid', paid_at = now(), payment_method = 'stripe',
+                    updated_at = now()
               WHERE id = $1 AND status IN ('draft', 'sent') AND deleted_at IS NULL",
         )
         .bind(invoice_id)

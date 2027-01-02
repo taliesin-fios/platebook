@@ -52,8 +52,8 @@ test("a chef downloads this year's income, expenses, mileage log and QuickBooks 
   const income = await download(page, card, /^Income \(CSV\)/);
   expect(income.name).toBe(`income-${year}.csv`);
   expect(income.text).toBe(
-    'Date Paid,Invoice Number,Client,Subtotal,Sales Tax,Total,Payment Method\r\n'
-    + `"${today}","${number}","'=Okafor Household","${cents(subtotal)}","${cents(tax)}","${cents(total)}","Not recorded"\r\n`,
+    'Date Paid,Invoice Number,Client,Subtotal,Sales Tax,Total,Payment Method,Payment Note\r\n'
+    + `"${today}","${number}","'=Okafor Household","${cents(subtotal)}","${cents(tax)}","${cents(total)}","Not recorded",""\r\n`,
   );
   await expect(card.getByRole('status')).toHaveText(`Downloaded income-${year}.csv`);
 

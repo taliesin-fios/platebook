@@ -11,6 +11,7 @@ pub mod grocery;
 pub mod health;
 pub mod home_kitchen;
 pub mod intake;
+pub mod invoice_payment;
 pub mod invoices;
 pub mod onboarding;
 pub mod payments;

@@ -9,6 +9,8 @@ import { useAppSettings } from '../App';
 import PageHeader from '../components/PageHeader';
 import EmailFailedBanner from '../components/EmailFailedBanner';
 import ConfirmModal from '../components/ConfirmModal';
+import PaymentModal from '../components/PaymentModal';
+import PaidBanner, { type SavedPayment } from '../components/PaidBanner';
 import { useCopyReminder } from '../components/CopyReminder';
 import { useToast } from '../components/Toast';
 import { downloadServerPdf, pdfFilename } from '../utils/serverPdf';
@@ -19,6 +21,8 @@ import { FINAL_STATUSES, needsFinalConfirm } from '../utils/invoiceStatus';
 import { daysOverdue, overdueLabel } from '../utils/invoiceOverdue';
 import { emailSentMessage, isRecordedEmailFailure } from '../utils/emailResult';
 import { useSingleFlight } from '../hooks/useSingleFlight';
+import { apiCall } from '../hooks/useApi';
+import { paymentErrorField, paymentToday, savedPaymentForm, type PaymentBody } from '../utils/invoicePayment';
 import type { ClientLink, EmailSentResponse, Invoice, Settings } from '../types';
 
 interface LineItemDraft {
@@ -91,6 +95,15 @@ const fmtDate = (str: string) => {
 // Compares forms for unsaved edits; status only changes through a save.
 const formKey = (f: InvoiceForm) => JSON.stringify({ ...f, status: null });
 
+// ── Payment as saved ───────────────────────────────────────────────────────────
+const NO_PAYMENT: SavedPayment = { paid_at: null, payment_method: null, payment_note: null, paid_online: false };
+const paymentOf = (inv: Invoice): SavedPayment => ({
+  paid_at: inv.paid_at,
+  payment_method: inv.payment_method,
+  payment_note: inv.payment_note,
+  paid_online: inv.paid_online === 1,
+});
+
 // ── Blank line item ────────────────────────────────────────────────────────────
 const blankLine = (idx = 0): LineItemDraft => ({
   _key:        Math.random().toString(36).slice(2),
@@ -124,10 +137,16 @@ export default function InvoiceBuilder() {
   const [hasSession,  setHasSession]  = useState(false);
   // Asking before a save that makes the invoice paid or void (both are final).
   const [confirmFinal, setConfirmFinal] = useState<string | null>(null);
+  // When and how a paid invoice was paid, as saved; and its edit dialog.
+  const [savedPayment, setSavedPayment] = useState<SavedPayment>(NO_PAYMENT);
+  const [editingPayment, setEditingPayment] = useState(false);
   const locked = !isNew && (savedStatus === 'paid' || savedStatus === 'void');
   // Overdue as saved, on the account's clock (the invoice list's rule).
   const { timezone } = useAppSettings();
-  const late = isNew ? null : daysOverdue(savedDue, savedStatus, zonedDateStrOffset(timezone, 0));
+  const accountToday = zonedDateStrOffset(timezone, 0);
+  // A paid date's today: the account's, else UTC as the server reads it.
+  const payToday = paymentToday(timezone);
+  const late = isNew ? null : daysOverdue(savedDue, savedStatus, accountToday);
   const { copyReminder, busyId: reminderBusyId, dialog: reminderDialog } = useCopyReminder();
   const presetsRef = useRef<HTMLDivElement>(null);
   const createdFromRef = useRef<string | null>(null); // StrictMode runs effects twice: POST once per source
@@ -249,6 +268,7 @@ export default function InvoiceBuilder() {
         setSavedKey(formKey(loaded));
         setSavedStatus(loaded.status);
         setSavedDue(loaded.due_date);
+        setSavedPayment(paymentOf(inv));
         setHasSession(inv.session_id !== null);
       })
       .finally(() => setLoading(false));
@@ -307,7 +327,9 @@ export default function InvoiceBuilder() {
   // Saves the form. A new invoice is created and the page moves to it, unless
   // `stay` is set: then the caller finishes its own step (PDF, email) first and
   // calls `openSaved`. Returns the saved invoice, or null when saving failed.
-  const handleSave = async (nextStatus?: string, stay = false): Promise<SavedRef | null> => {
+  // Marking it paid sends `payment` (when and how); a refused payment field
+  // is thrown to the payment dialog, which shows it at that field.
+  const handleSave = async (nextStatus?: string, stay = false, payment?: PaymentBody): Promise<SavedRef | null> => {
     if (isBadAmount(form.materials_cost)) {
       show('Fix the materials cost first: a dollar amount, 0 or more', 'error');
       return null;
@@ -324,6 +346,7 @@ export default function InvoiceBuilder() {
           materials_cost: materialsCost,
           status: nextStatus || form.status,
           line_items: form.line_items.map((li, i) => ({ ...li, sort_order: i })),
+          ...payment,
         };
 
     try {
@@ -334,8 +357,12 @@ export default function InvoiceBuilder() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      const inv: ApiResult<Invoice> = await r.json();
-      if (inv.error) { show(inv.error, 'error'); return null; }
+      const inv: ApiResult<Invoice> & { code?: string } = await r.json();
+      if (inv.error) {
+        if (payment && paymentErrorField(inv.code)) throw Object.assign(new Error(inv.error), { code: inv.code });
+        show(inv.error, 'error');
+        return null;
+      }
 
       if (isNew) {
         if (!stay) openSaved(inv.id);
@@ -345,10 +372,12 @@ export default function InvoiceBuilder() {
         setSavedKey(formKey(saved));
         setSavedStatus(saved.status);
         setSavedDue(saved.due_date);
+        setSavedPayment(paymentOf(inv));
         show('Invoice saved', 'success');
       }
       return { id: inv.id, invoice_number: inv.invoice_number || '' };
-    } catch {
+    } catch (err) {
+      if (payment && paymentErrorField((err as { code?: unknown }).code)) throw err;
       show('Save failed', 'error');
       return null;
     } finally {
@@ -357,6 +386,14 @@ export default function InvoiceBuilder() {
   };
 
   const openSaved = (savedId: number) => navigate(`/invoices/${savedId}`, { replace: true });
+
+  // A paid invoice's date, method or note, corrected or added (not one paid online).
+  const savePayment = async (body: PaymentBody) => {
+    const inv = await apiCall<Invoice>(`/api/invoices/${id}/payment`, 'PUT', body);
+    setSavedPayment(paymentOf(inv));
+    setEditingPayment(false);
+    show('Payment saved', 'success');
+  };
 
   // Paid and void are final, so a save that reaches either asks first.
   const requestSave = (nextStatus?: string) => {
@@ -492,6 +529,11 @@ export default function InvoiceBuilder() {
                 {reminderBusyId !== null ? '📋 Copying…' : '📋 Copy reminder'}
               </button>
             </div>
+          )}
+
+          {locked && (
+            <PaidBanner status={savedStatus} payment={savedPayment} timeZone={timezone}
+              onEdit={() => setEditingPayment(true)} />
           )}
 
           {locked && (
@@ -828,17 +870,42 @@ export default function InvoiceBuilder() {
 
       </div>
 
+      {confirmFinal === 'paid' && (
+        <PaymentModal
+          title="Mark as paid?"
+          message={`A paid invoice is a record: its lines, amounts and status can no longer be changed (internal notes${hasSession ? '' : ' and materials cost'} stay editable).`}
+          initial={{ paid_on: payToday, payment_method: '', payment_note: '' }}
+          today={payToday}
+          issueDate={form.issue_date}
+          confirmLabel="Mark as Paid"
+          onConfirm={async body => { await handleSave('paid', false, body); setConfirmFinal(null); }}
+          onCancel={() => setConfirmFinal(null)}
+        />
+      )}
       <ConfirmModal
-        open={confirmFinal !== null}
-        title={confirmFinal === 'paid' ? 'Mark as paid?' : 'Void this invoice?'}
-        message={confirmFinal === 'paid'
-          ? `A paid invoice is a record: its lines, amounts and status can no longer be changed (internal notes${hasSession ? '' : ' and materials cost'} stay editable).`
-          : 'A void invoice is cancelled for good: it can no longer be changed, sent or paid (internal notes stay editable).'}
-        confirmLabel={confirmFinal === 'paid' ? 'Mark as Paid' : 'Void Invoice'}
-        confirmClass={confirmFinal === 'paid' ? 'bg-green-dark' : 'bg-danger'}
-        onConfirm={async () => { const status = confirmFinal ?? undefined; await handleSave(status); setConfirmFinal(null); }}
+        open={confirmFinal === 'void'}
+        title="Void this invoice?"
+        message="A void invoice is cancelled for good: it can no longer be changed, sent or paid (internal notes stay editable)."
+        confirmLabel="Void Invoice"
+        confirmClass="bg-danger"
+        onConfirm={async () => { await handleSave('void'); setConfirmFinal(null); }}
         onCancel={() => setConfirmFinal(null)}
       />
+      {editingPayment && (
+        <PaymentModal
+          title={savedPayment.paid_at ? 'Edit payment' : 'Add payment date'}
+          message={savedPayment.paid_at
+            ? 'Correct the day the money came in, or how it was paid. Profit & Loss and the accountant export follow it.'
+            : 'This invoice was marked paid without a date, so Profit & Loss leaves it out. Add the day the money came in to count it then.'}
+          initial={savedPaymentForm(savedPayment.paid_at, savedPayment.payment_method, savedPayment.payment_note, timezone, payToday)}
+          today={payToday}
+          issueDate={form.issue_date}
+          confirmLabel="Save payment"
+          confirmClass="bg-navy"
+          onConfirm={savePayment}
+          onCancel={() => setEditingPayment(false)}
+        />
+      )}
       {reminderDialog}
 
       {/* ── Fixed action bar ──────────────────────────────────────────────── */}

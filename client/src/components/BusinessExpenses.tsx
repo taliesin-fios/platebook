@@ -11,11 +11,9 @@ import {
   EXPENSE_CATEGORIES, MAX_DESCRIPTION_LEN, MIN_EXPENSE_YEAR, categoryLabel, clientChoices, defaultExpenseDate,
   emptyExpenseForm, expenseBody, expenseFormError, formFromExpense, lastExpenseYear, totalCents, type ExpenseForm,
 } from '../utils/businessExpenses';
+import { SMALL_TAP } from '../utils/tapTarget';
 import ConfirmModal from './ConfirmModal';
 import { useToast } from './Toast';
-
-/** At phone width a 44 px tap target; from `sm` up, as small as the text. */
-const SMALL_TAP = 'inline-flex items-center justify-center min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0';
 
 /**
  * Other business expenses (equipment, supplies, insurance, software…) for a

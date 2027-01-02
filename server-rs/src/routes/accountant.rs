@@ -8,7 +8,8 @@
 //!
 //! `file` is one of:
 //! - `income`: one row per paid invoice (cash basis, as Profit & Loss counts
-//!   revenue: [`pnl::PAID_IN_PERIOD`]), with its subtotal, sales tax and total.
+//!   revenue: [`pnl::PAID_IN_PERIOD`]), with its subtotal, sales tax, total,
+//!   payment method and the chef's payment note (the last column).
 //! - `expenses`: the ingredient costs of the sessions Profit & Loss counts
 //!   ([`pnl::SESSION_IN_PERIOD`]), the materials cost of paid invoices
 //!   that have no session, in the month paid, and the other business
@@ -28,7 +29,7 @@
 //!
 //! CSV: RFC 4180 (every field quoted, CRLF line ends), UTF-8 without a byte
 //! order mark like the other exports. Text the chef or a client typed
-//! (client names, invoice numbers, expense descriptions) goes through
+//! (client names, invoice numbers, expense descriptions, payment notes) goes through
 //! [`csv_field`], which defuses spreadsheet formulas; amounts and dates are
 //! the server's own. Expense descriptions, and every QuickBooks description,
 //! are put on one line ([`one_line`]).
@@ -51,6 +52,7 @@ use crate::money;
 use crate::rate_limit::AccountLimits;
 use crate::routes::costs::{csv_field, csv_quote, one_line};
 use crate::routes::expenses::BusinessExpenseCategory;
+use crate::routes::invoice_payment::{PAID_ONLINE_SQL, PaymentMethod};
 use crate::routes::pnl::{self, EXPENSE_IN_PERIOD, PAID_IN_PERIOD, Period, SESSION_IN_PERIOD};
 use crate::state::AppState;
 
@@ -142,10 +144,31 @@ pub struct IncomeRow {
     pub subtotal: Decimal,
     pub sales_tax: Decimal,
     pub total: Decimal,
-    /// A completed Stripe checkout for the invoice was recorded at or before
-    /// it was marked paid (one that came after a hand-marked payment doesn't
-    /// make it an online payment).
+    /// Paid online through Stripe ([`PAID_ONLINE_SQL`]): its recorded
+    /// method, or for an invoice paid before methods were recorded, a
+    /// completed Stripe checkout at or before it was marked paid (one that
+    /// came after a hand-marked payment doesn't make it an online payment).
     pub paid_online: bool,
+    /// The recorded method's key (`PaymentMethod`), if any.
+    pub payment_method: Option<String>,
+    /// The chef's note on the payment.
+    pub payment_note: Option<String>,
+}
+
+impl IncomeRow {
+    /// The Payment Method column: the recorded method, else online when a
+    /// Stripe checkout paid it, else "Not recorded".
+    fn method_label(&self) -> &'static str {
+        match self
+            .payment_method
+            .as_deref()
+            .and_then(PaymentMethod::parse)
+        {
+            Some(m) => m.label(),
+            None if self.paid_online => PaymentMethod::Stripe.label(),
+            None => "Not recorded",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -225,10 +248,8 @@ async fn income_rows(t: &mut Tenant, tz: &str, p: Period) -> Result<Vec<IncomeRo
                 COALESCE(i.subtotal, 0)   AS subtotal,
                 COALESCE(i.tax_amount, 0) AS sales_tax,
                 COALESCE(i.total, 0)      AS total,
-                EXISTS (SELECT 1 FROM payment_events pe
-                         WHERE pe.account_id = $1 AND pe.invoice_id = i.id
-                           AND pe.event_type = 'checkout.session.completed'
-                           AND pe.created_at <= i.paid_at) AS paid_online
+                {PAID_ONLINE_SQL} AS paid_online,
+                i.payment_method, i.payment_note
          FROM invoices i
          LEFT JOIN clients c ON c.id = i.client_id AND c.account_id = i.account_id
          WHERE {PAID_IN_PERIOD}
@@ -365,7 +386,7 @@ fn text(v: &Option<String>) -> String {
 
 pub fn income_csv(rows: &[IncomeRow]) -> String {
     csv_lines(
-        "Date Paid,Invoice Number,Client,Subtotal,Sales Tax,Total,Payment Method",
+        "Date Paid,Invoice Number,Client,Subtotal,Sales Tax,Total,Payment Method,Payment Note",
         rows.iter().map(|r| {
             vec![
                 csv_quote(&r.date_paid.to_string()),
@@ -374,11 +395,8 @@ pub fn income_csv(rows: &[IncomeRow]) -> String {
                 csv_quote(&dollars(r.subtotal)),
                 csv_quote(&dollars(r.sales_tax)),
                 csv_quote(&dollars(r.total)),
-                csv_quote(if r.paid_online {
-                    "Online (Stripe)"
-                } else {
-                    "Not recorded"
-                }),
+                csv_quote(r.method_label()),
+                csv_field(&one_line(r.payment_note.as_deref().unwrap_or_default())),
             ]
         }),
     )
@@ -620,12 +638,37 @@ mod tests {
             sales_tax: d("24.5"),
             total: d("324.5"),
             paid_online: false,
+            payment_method: None,
+            payment_note: None,
         }];
         assert_eq!(
             income_csv(&income),
-            "Date Paid,Invoice Number,Client,Subtotal,Sales Tax,Total,Payment Method\r\n\
-             \"2025-03-15\",\"'=1+1\",\"'@Evil \"\"Co\"\", Ltd\",\"300.00\",\"24.50\",\"324.50\",\"Not recorded\"\r\n"
+            "Date Paid,Invoice Number,Client,Subtotal,Sales Tax,Total,Payment Method,Payment Note\r\n\
+             \"2025-03-15\",\"'=1+1\",\"'@Evil \"\"Co\"\", Ltd\",\"300.00\",\"24.50\",\"324.50\",\"Not recorded\",\"\"\r\n"
         );
+        // A recorded method names itself; the note is the chef's text, on one
+        // line and defused like the rest.
+        let paid = [IncomeRow {
+            payment_method: Some("check".into()),
+            payment_note: Some("=HYPERLINK(\"x\")\r\n#1042".into()),
+            ..income[0].clone()
+        }];
+        assert!(
+            income_csv(&paid).ends_with(",\"Check\",\"'=HYPERLINK(\"\"x\"\") #1042\"\r\n"),
+            "{}",
+            income_csv(&paid)
+        );
+        // Stripe: recorded, or (paid before methods were recorded) found.
+        let online = [IncomeRow {
+            payment_method: Some("stripe".into()),
+            ..income[0].clone()
+        }];
+        assert!(income_csv(&online).contains(",\"Online (Stripe)\","));
+        let found = [IncomeRow {
+            paid_online: true,
+            ..income[0].clone()
+        }];
+        assert!(income_csv(&found).contains(",\"Online (Stripe)\","));
         for (client, cell) in [
             ("+SUM(A1)", "\"'+SUM(A1)\""),
             ("-2", "\"'-2\""),
@@ -672,6 +715,8 @@ mod tests {
                 sales_tax: d("30"),
                 total: d("330"),
                 paid_online: true,
+                payment_method: None,
+                payment_note: None,
             },
             IncomeRow {
                 date_paid: date("2025-03-16"),
@@ -681,6 +726,8 @@ mod tests {
                 sales_tax: d("0"),
                 total: d("0"),
                 paid_online: false,
+                payment_method: None,
+                payment_note: None,
             },
         ];
         let expenses = [
@@ -720,6 +767,8 @@ mod tests {
             sales_tax: d("0"),
             total: d("10"),
             paid_online: false,
+            payment_method: None,
+            payment_note: None,
         }];
         assert_eq!(
             quickbooks_csv(&income, &[]),
@@ -803,6 +852,8 @@ mod tests {
             sales_tax: d("0"),
             total: d("10"),
             paid_online: false,
+            payment_method: None,
+            payment_note: None,
         }];
         assert_eq!(
             quickbooks_csv(&income, &[]),
