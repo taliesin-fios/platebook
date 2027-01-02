@@ -112,18 +112,37 @@ test('a quote is duplicated as a new draft, and ids from another address are ign
   const eventDate = await localToday(page, 12);
   const { client, stew, quote } = await seedAcceptedQuote(chef, eventDate);
 
+  // Changes not yet saved go into the copy; the accepted original stays as
+  // the client agreed to it.
   await page.goto(`/quotes/${quote.id}`);
+  await page.getByLabel('Event', { exact: true }).fill('Birthday dinner for 20');
+  await page.getByLabel('Guests', { exact: true }).fill('20');
+  await expect(page.getByRole('button', { name: 'Save quote' })).toBeEnabled();
   await page.getByRole('button', { name: 'Duplicate as a new draft' }).click();
-  await expect(page.getByText('Copied as a new draft')).toBeVisible();
+  await expect(page.getByText('Copied as a new draft with your changes. The original quote is unchanged.')).toBeVisible();
   await page.waitForURL((u) => /\/quotes\/\d+$/.test(u.pathname) && !u.pathname.endsWith(`/${quote.id}`));
-  await expect(page.getByLabel('Event', { exact: true })).toHaveValue('Birthday dinner (copy)');
+  await expect(page.getByLabel('Event', { exact: true })).toHaveValue('Birthday dinner for 20 (copy)');
+  await expect(page.getByLabel('Guests', { exact: true })).toHaveValue('20');
   await expect(page.getByLabel('Status', { exact: true })).toHaveValue('draft');
   await expect(page.getByRole('button', { name: /Book (a|another) session/ })).toHaveCount(0);
   const copyId = Number(new URL(page.url()).pathname.split('/').pop());
   const copy = (await chef.api('GET', `/api/quotes/${copyId}`)).body;
   expect(copy.client_id).toBe(client.id);
   expect(copy.invoice).toBeNull();
+  expect(copy.inputs.guests).toBe(20);
   expect(copy.inputs.courses.map((c) => c.recipe_ids)).toEqual(quote.inputs.courses.map((c) => c.recipe_ids));
+  const original = (await chef.api('GET', `/api/quotes/${quote.id}`)).body;
+  expect(original.status).toBe('accepted');
+  expect(original.event_name).toBe('Birthday dinner');
+  expect(original.inputs.guests).toBe(8);
+
+  // A saved quote with no changes is copied as saved.
+  await page.goto(`/quotes/${quote.id}`);
+  await expect(page.getByRole('button', { name: 'Saved' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Duplicate as a new draft' }).click();
+  await page.waitForURL((u) => /\/quotes\/\d+$/.test(u.pathname) && ![`/${quote.id}`, `/${copyId}`].some((p) => u.pathname.endsWith(p)));
+  await expect(page.getByLabel('Event', { exact: true })).toHaveValue('Birthday dinner (copy)');
+  await expect(page.getByLabel('Guests', { exact: true })).toHaveValue('8');
 
   // A hand-made address: junk and ids this account doesn't have are dropped.
   await page.goto(`/sessions/new?client_id=${client.id}&date=2027-02-30&servings=3x&recipes=${stew.id},999999,abc&quote=999999`);

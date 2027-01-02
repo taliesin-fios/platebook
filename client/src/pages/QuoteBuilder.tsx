@@ -32,7 +32,7 @@ import {
   toBody,
   toInputs,
 } from '../utils/eventQuote';
-import { bookButtonLabel, bookSessionPath, canBookFromQuote, duplicateQuoteBody, sessionsOnDate } from '../utils/quoteBooking';
+import { bookButtonLabel, bookSessionPath, canBookFromQuote, duplicateQuote, sessionsOnDate } from '../utils/quoteBooking';
 import type {
   ClientListItem, QuoteDetail, QuoteInvoiceResponse, QuotePricing, QuoteStatus, QuoteWarning, Recipe, SessionListItem,
 } from '../types';
@@ -198,11 +198,27 @@ export default function QuoteBuilder() {
   }, 'Could not make the invoice draft');
 
   const onBook = withSaved('book', async q => { navigate(bookSessionPath(q)); }, 'Could not start the booking');
-  const onDuplicate = withSaved('duplicate', async q => {
-    const copy = await apiCall<QuoteDetail>('/api/quotes', 'POST', duplicateQuoteBody(q));
-    show('Copied as a new draft', 'success');
-    navigate(`/quotes/${copy.id}`);
-  }, 'Could not copy the quote');
+  // The copy is made from what the form shows, unsaved changes included, and
+  // the original is left exactly as saved: duplicating never saves it, so an
+  // Accepted quote the client agreed to can't change on the way.
+  const onDuplicate = async () => {
+    if (!saved) return;
+    if (!body) {
+      show('Fix the fields marked in red first', 'error');
+      return;
+    }
+    const withChanges = dirty;
+    setBusy('duplicate');
+    try {
+      const copy = await duplicateQuote(body, apiCall);
+      show(withChanges ? 'Copied as a new draft with your changes. The original quote is unchanged.' : 'Copied as a new draft', 'success');
+      navigate(`/quotes/${copy.id}`);
+    } catch (err) {
+      show(errorMessage(err) || 'Could not copy the quote', 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const remove = async () => {
     if (!saved) return;
@@ -369,13 +385,13 @@ export default function QuoteBuilder() {
               </p>
             )}
             {saved && (
-              <button type="button" className="text-sm text-navy font-medium py-1 disabled:opacity-60" style={{ minHeight: 'auto' }}
+              <button type="button" className="text-sm text-navy font-medium min-h-[44px] disabled:opacity-60"
                 disabled={!canAct} onClick={onDuplicate}>
                 {busy === 'duplicate' ? 'Copying…' : 'Duplicate as a new draft'}
               </button>
             )}
             {saved && (
-              <button type="button" className="text-sm text-danger font-medium py-1" style={{ minHeight: 'auto' }}
+              <button type="button" className="text-sm text-danger font-medium min-h-[44px]"
                 onClick={() => setConfirmDelete(true)}>
                 Delete quote
               </button>

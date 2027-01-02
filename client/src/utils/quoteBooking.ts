@@ -116,22 +116,53 @@ export function ownedRecipeIds(ids: number[], recipes: { id: Id }[]): { kept: nu
   return { kept, dropped: ids.length - kept.length };
 }
 
-/** Longest event name a quote takes (the server's limit). */
+/** Longest event name a quote takes (the server's limit, in characters). */
 const MAX_EVENT_NAME = 200;
+
+/** What a copy is made from: the quote as the form shows it (`toBody`). */
+type QuoteCopySource = Pick<QuoteDetail, 'client_id' | 'event_name' | 'event_date' | 'message' | 'inputs'>;
 
 /**
  * POST /api/quotes body for a copy of `q`: the same client, date, menu and
  * prices as a new draft, with no invoice. Nothing is sent to the client.
+ * The name is cut by characters (code points), as the server counts them,
+ * so an emoji at the cut isn't split in half.
  */
-export function duplicateQuoteBody(q: Pick<QuoteDetail, 'client_id' | 'event_name' | 'event_date' | 'message' | 'inputs'>) {
+export function duplicateQuoteBody(q: QuoteCopySource) {
   const name = q.event_name.trim();
   const suffix = ' (copy)';
   return {
     client_id: q.client_id,
     status: 'draft' as QuoteStatus,
-    event_name: name ? `${name.slice(0, MAX_EVENT_NAME - suffix.length)}${suffix}` : '',
+    event_name: name ? `${Array.from(name).slice(0, MAX_EVENT_NAME - suffix.length).join('')}${suffix}` : '',
     event_date: q.event_date,
     message: q.message,
     inputs: q.inputs,
   };
+}
+
+/**
+ * "Duplicate as a new draft": one POST of the quote as the form shows it,
+ * unsaved changes included. The original is never saved on the way, so an
+ * Accepted quote the client agreed to can't change behind the chef's back.
+ */
+export function duplicateQuote(
+  form: QuoteCopySource,
+  call: (url: string, method: 'POST', body: unknown) => Promise<QuoteDetail>,
+): Promise<QuoteDetail> {
+  return call('/api/quotes', 'POST', duplicateQuoteBody(form));
+}
+
+/**
+ * What an allergen acknowledgement on the Review step covers: each chosen
+ * dish that conflicts with the client's allergens, with those allergens.
+ * '' when nothing conflicts. Any change (another dish, one dropped, a client
+ * with other allergens) gives another key, so the chef is asked again.
+ */
+export function allergenAcknowledgementKey(dishes: { id: Id; conflicts: string[] }[]): string {
+  return dishes
+    .filter(d => d.conflicts.length > 0)
+    .map(d => `${d.id}:${[...d.conflicts].map(a => a.toLowerCase()).sort().join('|')}`)
+    .sort()
+    .join(',');
 }

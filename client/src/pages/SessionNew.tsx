@@ -15,7 +15,7 @@ import { StarDisplay } from '../components/StarRating';
 import type {
   ClientListItem, FromTemplateResponse, Id, MenuSuggestion, QuoteDetail, Recipe, SessionDetail, SessionListItem, SessionStatus, Settings,
 } from '../types';
-import { ownedRecipeIds, parseSessionPrefill, sessionsOnDate } from '../utils/quoteBooking';
+import { allergenAcknowledgementKey, ownedRecipeIds, parseId, parseSessionPrefill, sessionsOnDate } from '../utils/quoteBooking';
 import { toggleable } from '../utils/keyboardActivate';
 import { dishes, plural } from '../utils/plural';
 import { fmtMiles, milesError, optionalNumber } from '../utils/mileage';
@@ -86,7 +86,6 @@ export default function SessionNew() {
   const [aiLoading, setAiLoading] = useState(false);
   const [aiReasoning, setAiReasoning] = useState('');
   const [saving, setSaving] = useState(false);
-  const [allergenAcknowledged, setAllergenAcknowledged] = useState(false);
   const [prevSession, setPrevSession] = useState<SessionListItem | null>(null);
   const [clientSessions, setClientSessions] = useState<SessionListItem[]>([]);
   const [loadingPrev, setLoadingPrev] = useState(false);
@@ -161,9 +160,9 @@ export default function SessionNew() {
         .catch(() => setFromQuote(null));
     }
 
-    // Handle template pre-selection
-    const templateId = params.get('template');
-    if (templateId) {
+    // Handle template pre-selection (a positive whole-number id, or nothing).
+    const templateId = parseId(params.get('template'));
+    if (templateId !== null) {
       fetch(`/api/sessions/from-template/${templateId}`, { method: 'POST' })
         .then(r => r.ok ? r.json() : {})
         .then((d: Partial<FromTemplateResponse>) => {
@@ -171,6 +170,9 @@ export default function SessionNew() {
           if (ids) setSession(prev => ({ ...prev, recipe_ids: ids }));
         });
     }
+    // Runs once on mount: the address (params, prefill) is read once by
+    // design, so a later change to it doesn't refill what the chef has edited.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Fetch most-recent session for the selected client
@@ -180,16 +182,21 @@ export default function SessionNew() {
       setClientSessions([]);
       return;
     }
+    // A reply for a client the chef has since changed from is ignored, so a
+    // slow answer can't show the wrong client's sessions (or same-day warning).
+    let live = true;
     fetch(`/api/sessions?client_id=${session.client_id}`)
       .then(r => r.ok ? r.json() : [])
       .then(data => {
+        if (!live) return;
         const arr: SessionListItem[] = Array.isArray(data) ? data : [];
         setClientSessions(arr);
         // Ordered by date, newest first: skip bookings still ahead.
         const today = localTodayStr();
         setPrevSession(arr.find(s => !!s.session_date && s.session_date <= today) || null);
       })
-      .catch(() => { setPrevSession(null); setClientSessions([]); });
+      .catch(() => { if (live) { setPrevSession(null); setClientSessions([]); } });
+    return () => { live = false; };
   }, [session.client_id]);
 
   const selectedClient = clients.find(c => c.id === parseInt(session.client_id));
@@ -227,6 +234,14 @@ export default function SessionNew() {
   );
 
   const selectedRecipes = recipes.filter(r => session.recipe_ids.includes(r.id));
+  // The acknowledgement holds for the conflicts the chef saw: choosing
+  // another conflicting dish, dropping one, or switching to a client with
+  // other allergens asks again.
+  const conflictKey = allergenAcknowledgementKey(
+    selectedRecipes.map(r => ({ id: r.id, conflicts: checkAllergenConflict(r, clientAllergens) })),
+  );
+  const [acknowledgedFor, setAcknowledgedFor] = useState<string | null>(null);
+  const allergenAcknowledged = conflictKey !== '' && acknowledgedFor === conflictKey;
   const feasibility = calcFeasibility(selectedRecipes);
 
   const toggleRecipe = (id: Id) => {
@@ -836,7 +851,7 @@ export default function SessionNew() {
                   <input
                     type="checkbox"
                     checked={allergenAcknowledged}
-                    onChange={e => setAllergenAcknowledged(e.target.checked)}
+                    onChange={e => setAcknowledgedFor(e.target.checked ? conflictKey : null)}
                     style={{ width: '18px', height: '18px', minHeight: 'auto', marginTop: '1px' }}
                   />
                   <span className="text-xs text-danger">I acknowledge this allergen conflict and confirm the chef has verified safety</span>

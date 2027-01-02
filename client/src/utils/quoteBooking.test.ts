@@ -3,10 +3,11 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  MAX_PREFILL_RECIPES, bookButtonLabel, bookSessionPath, canBookFromQuote, duplicateQuoteBody, ownedRecipeIds,
-  parseDateParam, parseId, parseSessionPrefill, quoteRecipeIds, sessionsOnDate,
+  MAX_PREFILL_RECIPES, allergenAcknowledgementKey, bookButtonLabel, bookSessionPath, canBookFromQuote, duplicateQuote,
+  duplicateQuoteBody, ownedRecipeIds, parseDateParam, parseId, parseSessionPrefill, quoteRecipeIds, sessionsOnDate,
 } from './quoteBooking';
-import type { QuoteInputs } from '../types';
+import { STARTING_QUOTE, toBody } from './eventQuote';
+import type { QuoteDetail, QuoteInputs } from '../types';
 
 const inputs = (courses: number[][], guests = 12): QuoteInputs => ({
   guests,
@@ -142,5 +143,67 @@ describe('duplicateQuoteBody', () => {
   it('keeps the name within the limit, and a blank name blank', () => {
     expect(duplicateQuoteBody({ ...saved, event_name: 'x'.repeat(200) }).event_name).toHaveLength(200);
     expect(duplicateQuoteBody({ ...saved, event_name: '  ' }).event_name).toBe('');
+  });
+
+  it('cuts a long name by characters, never through an emoji', () => {
+    // 194 characters, 196 UTF-16 units: a cut at 193 units would split the second cake.
+    const name = duplicateQuoteBody({ ...saved, event_name: `${'x'.repeat(192)}\u{1F382}\u{1F382}` }).event_name;
+    expect(name).toBe(`${'x'.repeat(192)}\u{1F382} (copy)`);
+    expect(Array.from(name)).toHaveLength(200);
+    expect(name).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
+  });
+});
+
+describe('duplicateQuote', () => {
+  // An Accepted quote as saved, and the same form with changes not yet saved.
+  const savedForm = {
+    ...STARTING_QUOTE, clientId: '3', status: 'accepted' as const, eventName: 'Birthday dinner', eventDate: '2027-02-14', guests: '8',
+  };
+  const recorder = () => {
+    const calls: { url: string; method: string; body: unknown }[] = [];
+    const call = async (url: string, method: 'POST', body: unknown) => {
+      calls.push({ url, method, body });
+      return { id: 99 } as QuoteDetail;
+    };
+    return { calls, call };
+  };
+
+  it('copies unsaved changes into the new draft with one POST, and never saves the original', async () => {
+    const edited = { ...savedForm, eventName: 'Birthday dinner for 20', guests: '20' };
+    expect(JSON.stringify(toBody(edited))).not.toBe(JSON.stringify(toBody(savedForm)));
+    const { calls, call } = recorder();
+    const copy = await duplicateQuote(toBody(edited)!, call);
+    expect(copy.id).toBe(99);
+    // No PUT to the original: the only request creates the copy.
+    expect(calls.map(c => `${c.method} ${c.url}`)).toEqual(['POST /api/quotes']);
+    expect(calls[0].body).toMatchObject({
+      client_id: 3, status: 'draft', event_name: 'Birthday dinner for 20 (copy)', event_date: '2027-02-14', inputs: { guests: 20 },
+    });
+  });
+
+  it('copies an unchanged quote as saved', async () => {
+    const { calls, call } = recorder();
+    await duplicateQuote(toBody(savedForm)!, call);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].body).toMatchObject({ status: 'draft', event_name: 'Birthday dinner (copy)', inputs: { guests: 8 } });
+  });
+});
+
+describe('allergenAcknowledgementKey', () => {
+  it('is empty when nothing conflicts', () => {
+    expect(allergenAcknowledgementKey([])).toBe('');
+    expect(allergenAcknowledgementKey([{ id: 1, conflicts: [] }])).toBe('');
+  });
+
+  it('stays the same for the same conflicts in any order', () => {
+    expect(allergenAcknowledgementKey([{ id: 2, conflicts: ['Peanuts', 'Milk'] }, { id: 1, conflicts: ['Eggs'] }, { id: 3, conflicts: [] }]))
+      .toBe(allergenAcknowledgementKey([{ id: 1, conflicts: ['eggs'] }, { id: 2, conflicts: ['milk', 'peanuts'] }]));
+  });
+
+  it('changes when a conflicting dish is added or dropped, or the allergens change', () => {
+    const base = allergenAcknowledgementKey([{ id: 2, conflicts: ['Peanuts'] }]);
+    expect(allergenAcknowledgementKey([{ id: 2, conflicts: ['Peanuts'] }, { id: 5, conflicts: ['Milk'] }])).not.toBe(base);
+    expect(allergenAcknowledgementKey([{ id: 5, conflicts: ['Peanuts'] }])).not.toBe(base);
+    expect(allergenAcknowledgementKey([{ id: 2, conflicts: ['Peanuts', 'Sesame'] }])).not.toBe(base);
   });
 });
