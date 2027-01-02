@@ -2,7 +2,7 @@
 // Copyright (c) 2026 taliesin-fios. Platebook: https://github.com/taliesin-fios/platebook
 
 import { describe, expect, it } from 'vitest';
-import { fmtCents, invoiceTotals, toCents } from './money';
+import { fmtCents, fmtCentsGrouped, invoiceTotals, toCents } from './money';
 
 describe('toCents', () => {
   it.each([
@@ -78,5 +78,19 @@ describe('fmtCents', () => {
     [-250, '-$2.50'],
   ])('%s → %s', (cents, text) => {
     expect(fmtCents(cents)).toBe(text);
+  });
+});
+
+describe('fmtCentsGrouped', () => {
+  it.each([
+    [0, '$0.00'],
+    [5, '$0.05'],
+    [99999, '$999.99'],
+    [100000, '$1,000.00'],
+    [124050, '$1,240.50'],
+    [100000000, '$1,000,000.00'],
+    [-124050, '-$1,240.50'],
+  ])('%s → %s', (cents, text) => {
+    expect(fmtCentsGrouped(cents)).toBe(text);
   });
 });

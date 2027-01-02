@@ -273,7 +273,7 @@ export default function Dashboard() {
       {!loading && summary && summary.overdue_count > 0 && (
         <div className="px-4 mb-4">
           <button
-            onClick={() => navigate('/invoices')}
+            onClick={() => navigate('/invoices?status=overdue')}
             className="w-full flex items-center gap-3 px-4 py-3 bg-red-50 border border-red-200 rounded-2xl text-left hover:bg-red-100 transition-colors"
             style={{ minHeight: 'auto' }}
           >

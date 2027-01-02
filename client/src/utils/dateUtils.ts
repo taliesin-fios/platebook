@@ -45,6 +45,19 @@ export function zonedDateStrOffset(timeZone: string | null | undefined, days: nu
   return localDateStrOffset(days, now);
 }
 
+/**
+ * The calendar date (YYYY-MM-DD) of a `YYYY-MM-DD HH:MM:SS` UTC timestamp on
+ * the clock of IANA time zone `timeZone` (the account's `settings.timezone`),
+ * as the server's `(paid_at AT TIME ZONE tz)::date` does. With no zone, or one
+ * this browser doesn't know, the viewer's local date. '' when it's missing or
+ * unreadable.
+ */
+export function zonedDateOfUtcTimestamp(ts: string | null | undefined, timeZone: string | null | undefined): string {
+  const ms = parseUtcTimestamp(ts);
+  if (ms === null) return '';
+  return zonedDateStrOffset(timeZone, 0, new Date(ms));
+}
+
 /** Format a YYYY-MM-DD date string in local time, returning fallback on error. */
 export function fmtSessionDate(
   str: string | null | undefined,
