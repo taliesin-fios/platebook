@@ -107,6 +107,9 @@ describe('account B cannot modify account A records', () => {
   test('update invoice', async () => {
     assert.equal((await b.put(`/api/invoices/${ids.invoice}`).send({ status: 'void' })).status, 404);
   });
+  test('change an invoice payment', async () => {
+    assert.equal((await b.put(`/api/invoices/${ids.invoice}/payment`).send({ payment_method: 'cash' })).status, 404);
+  });
   test('convert intake', async () => {
     assert.equal((await b.post(`/api/intake/${ids.intake}/convert`)).status, 404);
   });

@@ -231,6 +231,11 @@ async fn b_gets_404_for_every_id_of_a(pool: PgPool) {
             json!({ "status": "void" }),
         ),
         (
+            "PUT",
+            format!("/api/invoices/{}/payment", i.invoice),
+            json!({ "paid_on": "2026-01-02", "payment_method": "cash" }),
+        ),
+        (
             "DELETE",
             format!("/api/invoices/{}", i.invoice),
             json!(null),

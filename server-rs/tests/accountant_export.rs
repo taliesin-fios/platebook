@@ -144,7 +144,8 @@ fn rows_of(r: &TestResponse, header: &str) -> Vec<Vec<String>> {
     rows
 }
 
-const INCOME: &str = "Date Paid,Invoice Number,Client,Subtotal,Sales Tax,Total,Payment Method";
+const INCOME: &str =
+    "Date Paid,Invoice Number,Client,Subtotal,Sales Tax,Total,Payment Method,Payment Note";
 const EXPENSES: &str = "Date,Category,Description,Client,Invoice Number,Amount";
 const MILEAGE: &str = "Date,Client,Miles,Rate Per Mile,Mileage Deduction";
 const QUICKBOOKS: &str = "Date,Description,Amount";
@@ -342,7 +343,8 @@ async fn the_years_files_match_profit_and_loss(pool: PgPool) {
                 "300.00",
                 "30.00",
                 "330.00",
-                "Not recorded"
+                "Not recorded",
+                ""
             ],
             vec![
                 "2024-04-02",
@@ -351,7 +353,8 @@ async fn the_years_files_match_profit_and_loss(pool: PgPool) {
                 "120.00",
                 "0.00",
                 "120.00",
-                "Not recorded"
+                "Not recorded",
+                ""
             ],
         ]
     );

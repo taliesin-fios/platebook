@@ -394,6 +394,12 @@ pub struct InvoiceRow {
     #[serde(serialize_with = "ts::serialize")]
     #[ts(type = "string | null")]
     pub paid_at: Option<DateTime<Utc>>,
+    /// How it was paid (`routes::invoice_payment::PaymentMethod`); null when
+    /// not recorded.
+    #[ts(as = "Option<crate::routes::invoice_payment::PaymentMethod>")]
+    pub payment_method: Option<String>,
+    /// The chef's note on the payment (a check number). Private.
+    pub payment_note: Option<String>,
     pub session_date_label: Option<String>,
     #[serde(serialize_with = "json_array::serialize")]
     #[ts(type = "string[]")]

@@ -14,6 +14,10 @@
 //!                                                 with line items, service_fee / grocery_total
 //!                                                 alone don't change the totals)
 //! POST   /api/invoices/:id/email                — email the PDF; draft → sent
+//!                                                 (status "paid" takes paid_on, payment_method
+//!                                                 and payment_note: `invoice_payment.rs`)
+//! PUT    /api/invoices/:id/payment              — a paid invoice's paid date, method, note
+//!                                                 (not for one paid online)
 //! DELETE /api/invoices/:id                      — paid: refused; void: soft delete
 //! GET    /api/invoices/:id/pdf                  — the invoice as a PDF
 //! GET    /api/invoices/:id/client-link          — the client's invoice link, to send again
@@ -29,7 +33,7 @@ use std::collections::HashMap;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
 use rust_decimal::Decimal;
@@ -49,6 +53,7 @@ use crate::ownership::{Scoped, owned};
 use crate::pdf::{self, Template, docs};
 use crate::rate_limit::ClientIp;
 use crate::routes::intake::ClientLink;
+use crate::routes::invoice_payment::{self, PAID_ONLINE_SQL};
 use crate::routes::payments;
 use crate::routes::sessions::{EmailSentResponse, body_date};
 use crate::routes::{JsonBody, body_id, parse_id};
@@ -60,6 +65,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(list).post(create))
         .route("/{id}", get(detail).put(update).delete(remove))
+        .route("/{id}/payment", put(invoice_payment::update))
         .route("/{id}/email", post(email_invoice))
         .route("/{id}/pdf", get(invoice_pdf))
         .route("/{id}/client-link", get(client_link))
@@ -78,6 +84,11 @@ pub struct InvoiceDetail {
     pub invoice: InvoiceRow,
     pub client_name_ref: Option<String>,
     pub client_email_ref: Option<String>,
+    /// Paid online through Stripe ([`PAID_ONLINE_SQL`]): its payment can't be
+    /// changed by hand.
+    #[serde(serialize_with = "crate::serde_util::bool_as_int::serialize")]
+    #[ts(type = "0 | 1")]
+    pub paid_online: bool,
     pub line_items: Vec<InvoiceLineItem>,
 }
 
@@ -87,6 +98,7 @@ struct DetailRow {
     invoice: InvoiceRow,
     client_name_ref: Option<String>,
     client_email_ref: Option<String>,
+    paid_online: bool,
 }
 
 /// GET /api/invoices row.
@@ -108,6 +120,8 @@ pub struct InvoiceListItem {
     #[serde(serialize_with = "crate::serde_util::ts::serialize")]
     #[ts(type = "string | null")]
     pub paid_at: Option<chrono::DateTime<Utc>>,
+    #[ts(as = "Option<invoice_payment::PaymentMethod>")]
+    pub payment_method: Option<String>,
     #[serde(serialize_with = "crate::serde_util::ts::serialize")]
     #[ts(type = "string")]
     pub created_at: Option<chrono::DateTime<Utc>>,
@@ -127,7 +141,7 @@ fn invoice_not_found() -> AppError {
 }
 
 /// The `router.param('id')` guard.
-async fn guard(t: &mut Tenant, raw_id: &str) -> Result<i64, AppError> {
+pub(crate) async fn guard(t: &mut Tenant, raw_id: &str) -> Result<i64, AppError> {
     let id = parse_id(raw_id).ok_or_else(invoice_not_found)?;
     if !owned(&mut t.tx, Scoped::Invoices, id, t.account.id).await? {
         return Err(invoice_not_found());
@@ -140,11 +154,12 @@ async fn get_invoice(
     conn: &mut PgConnection,
     id: i64,
 ) -> Result<Option<InvoiceDetail>, sqlx::Error> {
-    let Some(row) = sqlx::query_as::<_, DetailRow>(
-        "SELECT i.*, c.name AS client_name_ref, c.email AS client_email_ref
+    let Some(row) = sqlx::query_as::<_, DetailRow>(&format!(
+        "SELECT i.*, c.name AS client_name_ref, c.email AS client_email_ref,
+                COALESCE(i.status = 'paid' AND {PAID_ONLINE_SQL}, false) AS paid_online
          FROM invoices i LEFT JOIN clients c ON c.id = i.client_id
-         WHERE i.id = $1",
-    )
+         WHERE i.id = $1"
+    ))
     .bind(id)
     .fetch_optional(&mut *conn)
     .await?
@@ -161,6 +176,7 @@ async fn get_invoice(
         invoice: row.invoice,
         client_name_ref: row.client_name_ref,
         client_email_ref: row.client_email_ref,
+        paid_online: row.paid_online,
         line_items,
     }))
 }
@@ -467,7 +483,7 @@ async fn list(
 ) -> BareResult<Json<Vec<InvoiceListItem>>> {
     let mut qb: QueryBuilder<Postgres> = QueryBuilder::new(
         "SELECT i.id, i.invoice_number, i.status, i.issue_date, i.due_date,
-                i.client_name, i.total, i.paid_at, i.created_at, i.client_id, i.session_id,
+                i.client_name, i.total, i.paid_at, i.payment_method, i.created_at, i.client_id, i.session_id,
                 c.name AS client_name_ref, i.email_failed_at
          FROM invoices i LEFT JOIN clients c ON c.id = i.client_id
          WHERE i.deleted_at IS NULL AND i.account_id = ",
@@ -536,6 +552,13 @@ async fn create(mut t: Tenant, body: JsonBody) -> BareResult<(StatusCode, Json<I
     let items = line_items(&body);
     let totals = body_totals(&body, &items);
     let status = body_status(&body)?.unwrap_or_else(|| "draft".into());
+    // Created as paid: when and how, like marking it paid later.
+    let payment = if status == "paid" {
+        let issue_date = body_date(&body, "issue_date")?;
+        Some(invoice_payment::new_payment(&mut t.tx, account, &body, issue_date).await?)
+    } else {
+        None
+    };
     let number = next_invoice_number(&mut t.tx, account).await?;
     let text = |k: &str| body.text_or_empty(k);
     let business = body
@@ -553,9 +576,10 @@ async fn create(mut t: Tenant, body: JsonBody) -> BareResult<(StatusCode, Json<I
            session_date_label, recipes_summary,
            session_start_time, session_end_time, total_hours,
            container_count, store_trip, grocery_total, service_fee,
-           subtotal, tax_rate, tax_amount, total, materials_cost, updated_at
+           subtotal, tax_rate, tax_amount, total, materials_cost,
+           paid_at, payment_method, payment_note, updated_at
          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,
-                   $23,$24,$25,$26,$27,$28,$29,$30,$31, now())
+                   $23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34, now())
          RETURNING id",
     )
     .bind(account)
@@ -589,6 +613,9 @@ async fn create(mut t: Tenant, body: JsonBody) -> BareResult<(StatusCode, Json<I
     .bind(totals.tax_amount)
     .bind(totals.total)
     .bind(body_materials_cost(&body)?.flatten())
+    .bind(payment.as_ref().map(|p| p.paid_at))
+    .bind(payment.as_ref().and_then(|p| p.method))
+    .bind(payment.and_then(|p| p.note))
     .fetch_one(&mut *t.tx)
     .await?;
     save_line_items(&mut t.tx, id, &items).await?;
@@ -906,6 +933,7 @@ pub(crate) async fn insert_draft(
 #[derive(FromRow)]
 struct LockedInvoice {
     status: Option<String>,
+    issue_date: Option<NaiveDate>,
     paid_at: Option<DateTime<Utc>>,
     total: Option<Decimal>,
     stripe_session_id: Option<String>,
@@ -923,6 +951,7 @@ async fn update(
     let id = guard(&mut t, &raw_id).await?;
     let LockedInvoice {
         status: existing_status,
+        issue_date: existing_issue_date,
         paid_at: existing_paid,
         total: existing_total,
         stripe_session_id: open_checkout,
@@ -930,7 +959,8 @@ async fn update(
         grocery_total: existing_grocery,
         tax_rate: existing_tax_rate,
     } = sqlx::query_as(
-        "SELECT status, paid_at, total, stripe_session_id, service_fee, grocery_total, tax_rate
+        "SELECT status, issue_date, paid_at, total, stripe_session_id, service_fee, grocery_total,
+                tax_rate
            FROM invoices WHERE id = $1 FOR UPDATE",
     )
     .bind(id)
@@ -1001,13 +1031,25 @@ async fn update(
         t.tx.commit().await?;
         return Ok(Json(inv));
     }
-    // paid_at: kept when status is absent, stamped on first "paid", else cleared
-    let paid_at = match status.as_deref() {
-        None => existing_paid,
-        Some("paid") if existing_status.as_deref() == Some("paid") => existing_paid,
-        Some("paid") => Some(Utc::now()),
-        Some(_) => None,
+    // paid_at: kept when status is absent, set on first "paid" (the body's
+    // paid_on, else now, with its method and note), else cleared. (Paid
+    // invoices returned above, so "paid" here is always the first.)
+    let payment = if status.as_deref() == Some("paid") {
+        let issue_date = if full_form || body.has("issue_date") {
+            body_date(&body, "issue_date")?
+        } else {
+            existing_issue_date
+        };
+        Some(invoice_payment::new_payment(&mut t.tx, t.account.id, &body, issue_date).await?)
+    } else {
+        None
     };
+    let paid_at = match (status.as_deref(), &payment) {
+        (None, _) => existing_paid,
+        (_, Some(p)) => Some(p.paid_at),
+        (Some(_), None) => None,
+    };
+    let (payment_method, payment_note) = payment.map(|p| (p.method, p.note)).unwrap_or_default();
     // Without `line_items` the body is a partial update (a status change, a
     // new due date): only the fields it carries change and the line items
     // stay. The invoice builder always sends the whole invoice, line items
@@ -1054,6 +1096,8 @@ async fn update(
         if let Some(s) = status {
             qb.push(", status = ").push_bind(s);
             qb.push(", paid_at = ").push_bind(paid_at);
+            qb.push(", payment_method = ").push_bind(payment_method);
+            qb.push(", payment_note = ").push_bind(payment_note);
         }
         for f in ["issue_date", "due_date"] {
             if body.has(f) {
@@ -1140,7 +1184,8 @@ async fn update(
            subtotal = $23, tax_rate = $24, tax_amount = $25, total = $26,
            paid_at = $27, updated_at = now(),
            stripe_session_id = CASE WHEN $29 THEN NULL ELSE stripe_session_id END,
-           materials_cost = CASE WHEN $31 THEN $32 ELSE materials_cost END
+           materials_cost = CASE WHEN $31 THEN $32 ELSE materials_cost END,
+           payment_method = $33, payment_note = $34
          WHERE id = $28 AND account_id = $30",
     )
     .bind(status.or(existing_status))
@@ -1175,6 +1220,8 @@ async fn update(
     .bind(t.account.id)
     .bind(materials_cost.is_some())
     .bind(materials_cost.flatten())
+    .bind(payment_method)
+    .bind(payment_note)
     .execute(&mut *t.tx)
     .await?;
     save_line_items(&mut t.tx, id, &items).await?;
