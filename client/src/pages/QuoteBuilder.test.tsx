@@ -32,8 +32,13 @@ describe('QuoteBuilder', () => {
     // Nothing to price yet: no total, and the guests are asked for.
     expect(html).toContain('data-testid="quote-per-guest">—<');
     expect(html).toContain('Enter the number of guests');
-    // A new quote has nothing to delete.
+    // A new quote has nothing to delete or copy.
     expect(html).not.toContain('Delete quote');
+    expect(html).not.toContain('Duplicate as a new draft');
+    // Only an accepted quote books a session; a new one starts as a draft.
+    expect(html).toContain('Make invoice draft');
+    expect(html).not.toContain('Book a session');
+    expect(html).not.toContain('Book another session');
   });
 
   it('a saved quote shows loading until it arrives', () => {
