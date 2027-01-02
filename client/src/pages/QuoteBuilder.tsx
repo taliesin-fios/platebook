@@ -2,7 +2,7 @@
 // Copyright (c) 2026 taliesin-fios. Platebook: https://github.com/taliesin-fios/platebook
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import PageHeader from '../components/PageHeader';
 import ConfirmModal from '../components/ConfirmModal';
 import { useToast } from '../components/Toast';
@@ -32,8 +32,9 @@ import {
   toBody,
   toInputs,
 } from '../utils/eventQuote';
+import { bookButtonLabel, bookSessionPath, canBookFromQuote, duplicateQuoteBody, sessionsOnDate } from '../utils/quoteBooking';
 import type {
-  ClientListItem, QuoteDetail, QuoteInvoiceResponse, QuotePricing, QuoteStatus, QuoteWarning, Recipe,
+  ClientListItem, QuoteDetail, QuoteInvoiceResponse, QuotePricing, QuoteStatus, QuoteWarning, Recipe, SessionListItem,
 } from '../types';
 
 const WARNING_TEXT: Record<QuoteWarning, string> = {
@@ -45,7 +46,7 @@ const WARNING_TEXT: Record<QuoteWarning, string> = {
 const ROUND_LABEL: Record<RoundTo, string> = { 0: 'To the cent', 1: 'Next $1', 5: 'Next $5', 10: 'Next $10' };
 const STATUSES: QuoteStatus[] = ['draft', 'sent', 'accepted', 'declined'];
 
-type Busy = 'save' | 'pdf' | 'invoice' | 'copy' | null;
+type Busy = 'save' | 'pdf' | 'invoice' | 'copy' | 'book' | 'duplicate' | null;
 
 /**
  * Event quotes: price a dinner party or event (courses, labour, extras,
@@ -78,6 +79,13 @@ export default function QuoteBuilder() {
 
   const { data: clients } = useApi<ClientListItem[]>('/api/clients');
   const { data: recipes } = useApi<Recipe[]>('/api/recipes');
+  // An accepted quote books a session; the client's sessions show whether
+  // one is already on the event's date.
+  const bookClientId = canBookFromQuote(state.status) && state.clientId ? Number(state.clientId) : null;
+  const { data: clientSessions } = useApi<SessionListItem[]>(
+    bookClientId ? `/api/sessions?client_id=${bookClientId}` : null,
+  );
+  const booked = sessionsOnDate(clientSessions, bookClientId, state.eventDate);
 
   const onChange = (patch: Partial<QuoteFormState>) => setState(s => ({ ...s, ...patch }));
 
@@ -188,6 +196,13 @@ export default function QuoteBuilder() {
     show(r.created ? 'Invoice draft made from the quote' : 'This quote already has an invoice draft', 'success');
     navigate(`/invoices/${r.invoice.id}`);
   }, 'Could not make the invoice draft');
+
+  const onBook = withSaved('book', async q => { navigate(bookSessionPath(q)); }, 'Could not start the booking');
+  const onDuplicate = withSaved('duplicate', async q => {
+    const copy = await apiCall<QuoteDetail>('/api/quotes', 'POST', duplicateQuoteBody(q));
+    show('Copied as a new draft', 'success');
+    navigate(`/quotes/${copy.id}`);
+  }, 'Could not copy the quote');
 
   const remove = async () => {
     if (!saved) return;
@@ -340,6 +355,24 @@ export default function QuoteBuilder() {
               <p className="text-xs text-gray-500">
                 Invoice {liveInvoice.invoice_number || `#${liveInvoice.id}`} was made from this quote. Changes here don&apos;t change it.
               </p>
+            )}
+            {canBookFromQuote(s.status) && (
+              <button type="button" className="w-full py-2.5 bg-warm-white border border-gray-200 text-navy rounded-xl font-semibold text-sm disabled:opacity-60"
+                disabled={!canAct} onClick={onBook}>
+                {busy === 'book' ? 'Opening…' : bookButtonLabel(booked.length)}
+              </button>
+            )}
+            {canBookFromQuote(s.status) && booked.length > 0 && (
+              <p className="text-xs text-gray-500" data-testid="quote-booked">
+                This client already has a session on this date.{' '}
+                <Link to={`/sessions/${booked[0]}`} className="font-semibold text-green-dark underline">Open it</Link>
+              </p>
+            )}
+            {saved && (
+              <button type="button" className="text-sm text-navy font-medium py-1 disabled:opacity-60" style={{ minHeight: 'auto' }}
+                disabled={!canAct} onClick={onDuplicate}>
+                {busy === 'duplicate' ? 'Copying…' : 'Duplicate as a new draft'}
+              </button>
             )}
             {saved && (
               <button type="button" className="text-sm text-danger font-medium py-1" style={{ minHeight: 'auto' }}

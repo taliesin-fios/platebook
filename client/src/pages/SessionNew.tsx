@@ -2,7 +2,7 @@
 // Copyright (c) 2026 taliesin-fios. Platebook: https://github.com/taliesin-fios/platebook
 
 import { useState, useEffect, useRef } from 'react';
-import { useNavigate, useSearchParams } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { format } from 'date-fns';
 import { parseLocalDate, fmtSessionDate, fmtSessionTime, localTodayStr } from '../utils/dateUtils';
 import { nextDateForWeekday, defaultTimeFor, applySuggestion } from '../utils/sessionDefaults';
@@ -13,8 +13,9 @@ import { apiCall, errorMessage } from '../hooks/useApi';
 import { calcFeasibility, clampServings, FEASIBILITY_COLORS, marginColor, MAX_SERVINGS, MIN_SERVINGS, REPEAT_OPTIONS, repeatLabel } from '../constants';
 import { StarDisplay } from '../components/StarRating';
 import type {
-  ClientListItem, FromTemplateResponse, Id, MenuSuggestion, Recipe, SessionDetail, SessionListItem, SessionStatus, Settings,
+  ClientListItem, FromTemplateResponse, Id, MenuSuggestion, QuoteDetail, Recipe, SessionDetail, SessionListItem, SessionStatus, Settings,
 } from '../types';
+import { ownedRecipeIds, parseSessionPrefill, sessionsOnDate } from '../utils/quoteBooking';
 import { toggleable } from '../utils/keyboardActivate';
 import { dishes, plural } from '../utils/plural';
 import { fmtMiles, milesError, optionalNumber } from '../utils/mileage';
@@ -71,6 +72,11 @@ export default function SessionNew() {
   const navigate = useNavigate();
   const { show } = useToast();
   const [params] = useSearchParams();
+  // Read once: client_id and date (from a client's page or the calendar), and
+  // servings, recipes and quote (booking from an accepted quote).
+  const [prefill] = useState(() => parseSessionPrefill(params));
+  const [fromQuote, setFromQuote] = useState<{ id: number; name: string } | null>(null);
+  const [prefillProblems, setPrefillProblems] = useState<string[]>([]);
   const [step, setStep] = useState(0);
   const [prefillNote, setPrefillNote] = useState('');
   const [clients, setClients] = useState<ClientListItem[]>([]);
@@ -82,11 +88,12 @@ export default function SessionNew() {
   const [saving, setSaving] = useState(false);
   const [allergenAcknowledged, setAllergenAcknowledged] = useState(false);
   const [prevSession, setPrevSession] = useState<SessionListItem | null>(null);
+  const [clientSessions, setClientSessions] = useState<SessionListItem[]>([]);
   const [loadingPrev, setLoadingPrev] = useState(false);
 
   const [session, setSession] = useState<SessionDraft>({
-    client_id: params.get('client_id') || '',
-    session_date: params.get('date') || '',
+    client_id: prefill.clientId,
+    session_date: prefill.date,
     session_time: '',
     serving_size: 4,
     session_window_hours: 3.0,
@@ -113,19 +120,46 @@ export default function SessionNew() {
       fetch('/api/ai/status').then(r => r.ok ? r.json() : {}),
     ]).then(([cl, rc, st, ai]: [unknown, unknown, Partial<Settings> | null, { configured?: boolean } | null]) => {
       const clientList: ClientListItem[] = Array.isArray(cl) ? cl : [];
+      const recipeList: Recipe[] = Array.isArray(rc) ? rc : [];
       setClients(clientList);
-      setRecipes(Array.isArray(rc) ? rc : []);
+      setRecipes(recipeList);
       setSettings(st || {});
       setAiStatus(ai?.configured || false);
-      // A client opened from their page brings their household size.
-      const preselected = clientList.find(c => String(c.id) === params.get('client_id'));
+      // A client opened from their page brings their household size; a
+      // quote's guest count comes first.
+      const preselected = clientList.find(c => String(c.id) === prefill.clientId);
+      // Dishes from the address: only the account's own recipes. The
+      // allergen check on the Review step and the server's still apply.
+      const { kept, dropped } = ownedRecipeIds(prefill.recipeIds, recipeList);
+      // A list that failed to load says nothing about what the account owns.
+      const clientGone = !!prefill.clientId && Array.isArray(cl) && !preselected;
+      const recipesKnown = Array.isArray(rc);
+      const problems: string[] = [];
+      if (clientGone) problems.push('The client isn\u2019t in your client list any more: choose one.');
+      if (recipesKnown && dropped > 0) {
+        problems.push(`${dropped === 1 ? '1 dish from the quote isn\u2019t' : `${dropped} dishes from the quote aren\u2019t`} in your recipes any more.`);
+      }
+      if (prefill.servings !== null && prefill.servings > MAX_SERVINGS) {
+        problems.push(`The quote is for ${prefill.servings} guests; a session holds up to ${MAX_SERVINGS} servings.`);
+      }
+      setPrefillProblems(problems);
       setSession(prev => ({
         ...prev,
-        serving_size: clampServings(preselected?.serving_size || st?.default_serving_size || 4),
+        client_id: clientGone ? '' : prev.client_id,
+        serving_size: clampServings(prefill.servings ?? (preselected?.serving_size || st?.default_serving_size || 4)),
         session_window_hours: st?.default_session_window || 3.0,
         service_fee: st?.default_service_fee || 0,
+        ...(prefill.recipeIds.length && recipesKnown ? { recipe_ids: kept } : {}),
       }));
     });
+
+    // Booked from a quote: name it (a quote the account doesn't own isn't found).
+    if (prefill.quoteId !== null) {
+      const quoteId = prefill.quoteId;
+      apiCall<QuoteDetail>(`/api/quotes/${quoteId}`)
+        .then(q => setFromQuote({ id: q.id, name: q.event_name }))
+        .catch(() => setFromQuote(null));
+    }
 
     // Handle template pre-selection
     const templateId = params.get('template');
@@ -143,17 +177,19 @@ export default function SessionNew() {
   useEffect(() => {
     if (!session.client_id || session.client_id === 'new') {
       setPrevSession(null);
+      setClientSessions([]);
       return;
     }
     fetch(`/api/sessions?client_id=${session.client_id}`)
       .then(r => r.ok ? r.json() : [])
       .then(data => {
         const arr: SessionListItem[] = Array.isArray(data) ? data : [];
+        setClientSessions(arr);
         // Ordered by date, newest first: skip bookings still ahead.
         const today = localTodayStr();
         setPrevSession(arr.find(s => !!s.session_date && s.session_date <= today) || null);
       })
-      .catch(() => setPrevSession(null));
+      .catch(() => { setPrevSession(null); setClientSessions([]); });
   }, [session.client_id]);
 
   const selectedClient = clients.find(c => c.id === parseInt(session.client_id));
@@ -180,6 +216,15 @@ export default function SessionNew() {
     }
   }, [selectedClient, session.session_date, session.session_time]);
   const clientAllergens = selectedClient?.allergens || [];
+  // Already booked that day (say, from the same quote): warn, don't block.
+  const sameDay = sessionsOnDate(clientSessions, selectedClient?.id ?? null, session.session_date);
+  const sameDayWarning = sameDay.length > 0 && selectedClient && (
+    <div className="p-3 bg-amber-50 border border-amber-300 rounded-xl text-sm text-amber-800" role="status">
+      {selectedClient.name} already has {sameDay.length === 1 ? 'a session' : `${sameDay.length} sessions`} on this date.{' '}
+      <Link to={`/sessions/${sameDay[0]}`} className="font-semibold underline">Open it</Link>
+      {' '}to check before booking another.
+    </div>
+  );
 
   const selectedRecipes = recipes.filter(r => session.recipe_ids.includes(r.id));
   const feasibility = calcFeasibility(selectedRecipes);
@@ -197,7 +242,9 @@ export default function SessionNew() {
     if (filters.search && !r.name.toLowerCase().includes(filters.search.toLowerCase())) return false;
     if (filters.category !== 'All' && r.category !== filters.category) return false;
     if (filters.fit !== 'All' && r.session_fit !== filters.fit) return false;
-    if (filters.hideConflicts) {
+    // A chosen dish stays in view (with its allergen flag), so dishes that
+    // came with a quote or template can't hide behind the filter.
+    if (filters.hideConflicts && !session.recipe_ids.includes(r.id)) {
       const conflicts = checkAllergenConflict(r, clientAllergens);
       if (conflicts.length > 0) return false;
     }
@@ -205,7 +252,7 @@ export default function SessionNew() {
   });
 
   const conflictCount = clientAllergens.length
-    ? recipes.filter(r => checkAllergenConflict(r, clientAllergens).length > 0).length
+    ? recipes.filter(r => !session.recipe_ids.includes(r.id) && checkAllergenConflict(r, clientAllergens).length > 0).length
     : 0;
 
   // Home kitchen limits: the meals already on this date and week, to warn
@@ -325,6 +372,19 @@ export default function SessionNew() {
       </div>
 
       <div className="px-4 pt-4 pb-36">
+        {fromQuote && (
+          <div className="mb-4 p-3 bg-green-light border border-green-mid rounded-xl text-sm text-green-dark" data-testid="session-from-quote">
+            Filled in from your quote{fromQuote.name ? ` \u201c${fromQuote.name}\u201d` : ''}: check the date, servings and dishes before you create it.{' '}
+            <Link to={`/quotes/${fromQuote.id}`} className="font-semibold underline">Back to the quote</Link>
+          </div>
+        )}
+        {prefillProblems.length > 0 && (
+          <ul className="mb-4 space-y-1" aria-label="Check these">
+            {prefillProblems.map(p => (
+              <li key={p} className="p-2.5 bg-amber-50 border border-amber-300 rounded-xl text-xs text-amber-800">{p}</li>
+            ))}
+          </ul>
+        )}
         {/* STEP 1 — Client */}
         {step === 0 && (
           <div className="space-y-4">
@@ -421,6 +481,7 @@ export default function SessionNew() {
                 <input id="sessionnew-date" type="date" value={session.session_date} onChange={e => { setPrefillNote(''); setSession(prev => ({ ...prev, session_date: e.target.value })); }} />
                 {prefillNote && <p className="text-xs text-gray-500 mt-1.5">{prefillNote}</p>}
               </div>
+              {sameDayWarning}
               <div>
                 <label htmlFor="sessionnew-time" className="block text-sm font-medium text-gray-700 mb-1.5">Time</label>
                 <input id="sessionnew-time" type="time" value={session.session_time} onChange={e => setSession(prev => ({ ...prev, session_time: e.target.value }))} />
@@ -595,7 +656,7 @@ export default function SessionNew() {
             <div className="space-y-2">
               {filteredRecipes.map(r => {
                 const selected = session.recipe_ids.includes(r.id);
-                const conflicts = !filters.hideConflicts ? checkAllergenConflict(r, clientAllergens) : [];
+                const conflicts = !filters.hideConflicts || selected ? checkAllergenConflict(r, clientAllergens) : [];
                 return (
                   <div
                     key={r.id}
@@ -760,6 +821,8 @@ export default function SessionNew() {
             </div>
 
             <HomeKitchenWarning warnings={limitProblems} />
+
+            {sameDayWarning}
 
             {hasAllergenConflicts && (
               <div className="p-3 bg-red-50 border border-danger rounded-xl">
