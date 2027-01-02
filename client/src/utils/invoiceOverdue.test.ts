@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { zonedDateStrOffset } from './dateUtils';
 import {
-  INVOICE_FILTERS, LIST_LOAD_FAILED, daysOverdue, fetchInvoiceList, greetingName, invoiceFilterFromParam, invoiceListView,
+  INVOICE_FILTERS, LIST_LOAD_FAILED, LIST_SIGNED_OUT, copyReminderButton, daysOverdue, fetchInvoiceList, greetingName, invoiceFilterFromParam, invoiceListView,
   overdueLabel, reminderText,
 } from './invoiceOverdue';
 
@@ -104,6 +104,14 @@ describe('reminderText', () => {
   it('greets a household, a business or a titled name by the whole name', () => {
     expect(reminderText({ ...base, clientName: 'Okoro Household' }).startsWith('Hi Okoro Household,\n')).toBe(true);
     expect(reminderText({ ...base, clientName: 'Dr. Maria Okoro' }).startsWith('Hi Dr. Maria Okoro,\n')).toBe(true);
+    expect(reminderText({ ...base, clientName: 'The Okoro Family' }).startsWith('Hi Okoro Family,\n')).toBe(true);
+    expect(reminderText({ ...base, clientName: 'Acme Inc.' }).startsWith('Hi Acme Inc,\n')).toBe(true);
+  });
+
+  it('greets "Last, First" by the given name and an initial by the whole name', () => {
+    expect(reminderText({ ...base, clientName: 'Okoro, Maria' }).startsWith('Hi Maria,\n')).toBe(true);
+    expect(reminderText({ ...base, clientName: 'J Okoro' }).startsWith('Hi J Okoro,\n')).toBe(true);
+    expect(reminderText({ ...base, clientName: 'Maria and Sam Okoro' }).startsWith('Hi Maria and Sam Okoro,\n')).toBe(true);
   });
 
   it('rounds the amount to cents like the server and copes with a missing due date', () => {
@@ -113,31 +121,105 @@ describe('reminderText', () => {
 });
 
 describe('greetingName', () => {
-  it('is the first word of a person\'s name', () => {
-    expect(greetingName('  Maria   Okoro ')).toBe('Maria');
-    expect(greetingName('Maria')).toBe('Maria');
-    expect(greetingName('Maria & Sam Okoro')).toBe('Maria');
+  it.each([
+    // A person: the first name.
+    ['  Maria   Okoro ', 'Maria'],
+    ['Maria', 'Maria'],
+    ['Maria,', 'Maria'],
+    ['Maria Okoro.', 'Maria'],
+    ['Drew', 'Drew'],
+    ['Msimang', 'Msimang'],
+    ['Drew Okoro', 'Drew'],
+    ['Msimang Okoro', 'Msimang'],
+    ['Inca Familyname', 'Inca'],
+    ['Andrew Sandoval', 'Andrew'],
+    ['Cole Cooper', 'Cole'],
+    // "Last, First": the given name after the comma.
+    ['Okoro, Maria', 'Maria'],
+    ['Okoro, Maria J.', 'Maria'],
+    ['Okoro,  Maria', 'Maria'],
+    ['Okoro, J.', 'J. Okoro'],
+    ['Okoro, Dr. Maria', 'Dr. Maria Okoro'],
+    // A title or an initial: the whole name.
+    ['Dr. Maria Okoro', 'Dr. Maria Okoro'],
+    ['Dr Maria Okoro', 'Dr Maria Okoro'],
+    ['  Dr.   Maria Okoro ', 'Dr. Maria Okoro'],
+    ['MR Sam Okoro', 'MR Sam Okoro'],
+    ['Mrs. Okoro', 'Mrs. Okoro'],
+    ['Ms Okoro', 'Ms Okoro'],
+    ['Mx. Sam Okoro', 'Mx. Sam Okoro'],
+    ['Prof. Maria Okoro', 'Prof. Maria Okoro'],
+    ['Rev Sam Okoro', 'Rev Sam Okoro'],
+    ['Sir Sam Okoro', 'Sir Sam Okoro'],
+    ['Dame Maria Okoro', 'Dame Maria Okoro'],
+    ['Fr. Sam Okoro', 'Fr. Sam Okoro'],
+    ['J. Okoro', 'J. Okoro'],
+    ['J Okoro', 'J Okoro'],
+    ['J Okoro.', 'J Okoro'],
+    // A couple: the whole name.
+    ['Maria and Sam Okoro', 'Maria and Sam Okoro'],
+    ['Maria AND Sam', 'Maria AND Sam'],
+    ['Maria & Sam', 'Maria & Sam'],
+    ['Maria & Sam Okoro', 'Maria & Sam Okoro'],
+    ['Maria&Sam', 'Maria&Sam'],
+    // A household: the whole name, without a leading "The".
+    ['Okoro Household', 'Okoro Household'],
+    ['okoro household', 'okoro household'],
+    ['The Okoro Family', 'Okoro Family'],
+    ['the Okoro household.', 'Okoro household'],
+    // A business: the whole name, trailing punctuation trimmed.
+    ['Fig & Thyme LLC', 'Fig & Thyme LLC'],
+    ['Fig & Thyme, LLC', 'Fig & Thyme, LLC'],
+    ['Acme Inc.', 'Acme Inc'],
+    ['Acme Corp', 'Acme Corp'],
+    ['Acme Ltd', 'Acme Ltd'],
+    ['Acme Co', 'Acme Co'],
+    ['Acme Co.', 'Acme Co'],
+    ['Acme Company', 'Acme Company'],
+    ['Okoro Catering', 'Okoro Catering'],
+    ['Bright Day Events', 'Bright Day Events'],
+    ['Okoro Group', 'Okoro Group'],
+    ['The Okoro Group', 'Okoro Group'],
+    // No name.
+    ['', ''],
+    ['   ', ''],
+  ])('greets %j as %j', (name, expected) => {
+    expect(greetingName(name)).toBe(expected);
+  });
+
+  it('is empty without a name', () => {
     expect(greetingName(null)).toBe('');
-    expect(greetingName('   ')).toBe('');
+    expect(greetingName(undefined)).toBe('');
   });
 
-  it('is the whole name after a title or an initial', () => {
-    for (const name of ['Dr. Maria Okoro', 'Dr Maria Okoro', 'MR Sam Okoro', 'Mrs. Okoro', 'Ms Okoro', 'Mx. Sam Okoro', 'J. Okoro']) {
-      expect(greetingName(name)).toBe(name);
-    }
-    expect(greetingName('  Dr.   Maria Okoro ')).toBe('Dr. Maria Okoro');
+  it('keeps a one-word "The" as the name', () => {
+    expect(greetingName('The')).toBe('The');
+  });
+});
+
+describe('copyReminderButton', () => {
+  it('is ready on every invoice while no reminder is being made', () => {
+    expect(copyReminderButton(null, 7, 'INV-0007')).toEqual({
+      copying: false, waiting: false, disabled: false,
+      text: '📋 Copy reminder', label: 'Copy reminder for INV-0007', hint: null,
+    });
   });
 
-  it('is the whole name for a household, a family or a business', () => {
-    for (const name of ['Okoro Household', 'The Okoro Family', 'Fig & Thyme LLC', 'Fig & Thyme, LLC', 'Acme Inc.', 'Acme Corp', 'Acme Ltd', 'okoro household']) {
-      expect(greetingName(name)).toBe(name);
-    }
+  it('says "Copying…" on the invoice whose reminder is being made', () => {
+    expect(copyReminderButton(7, 7, 'INV-0007')).toEqual({
+      copying: true, waiting: false, disabled: true,
+      text: '📋 Copying…', label: 'Copying reminder for INV-0007', hint: null,
+    });
   });
 
-  it('keeps names that only start like one of those words', () => {
-    expect(greetingName('Drew Okoro')).toBe('Drew');
-    expect(greetingName('Msimang Okoro')).toBe('Msimang');
-    expect(greetingName('Inca Familyname')).toBe('Inca');
+  it('makes every other invoice wait, with a visible hint instead of ignoring the tap', () => {
+    const other = copyReminderButton(7, 8, 'INV-0008');
+    expect(other).toEqual({
+      copying: false, waiting: true, disabled: true,
+      text: '📋 Copy reminder', label: 'Copy reminder for INV-0008', hint: 'Wait, copying another reminder',
+    });
+    // Ready again once the first one is done.
+    expect(copyReminderButton(null, 8, 'INV-0008').disabled).toBe(false);
   });
 });
 
@@ -189,6 +271,19 @@ describe('fetchInvoiceList', () => {
     expect(await fetchInvoiceList('all', new AbortController().signal, notJson)).toBe(LIST_LOAD_FAILED);
   });
 
+  it('returns LIST_SIGNED_OUT when the sign-in has ended (401), not a connection failure', async () => {
+    const signedOut: typeof fetch = async () => new Response(JSON.stringify({ error: 'Not authenticated' }), { status: 401 });
+    expect(await fetchInvoiceList('all', new AbortController().signal, signedOut)).toBe(LIST_SIGNED_OUT);
+    expect(await fetchInvoiceList('overdue', new AbortController().signal, signedOut)).toBe(LIST_SIGNED_OUT);
+    // Other refusals are still a failed load.
+    const forbidden: typeof fetch = async () => new Response('{}', { status: 403 });
+    expect(await fetchInvoiceList('all', new AbortController().signal, forbidden)).toBe(LIST_LOAD_FAILED);
+    // A 401 for a filter the chef has left is ignored like any late reply.
+    const gone = new AbortController();
+    const late: typeof fetch = async () => { gone.abort(); return new Response('{}', { status: 401 }); };
+    expect(await fetchInvoiceList('all', gone.signal, late)).toBeNull();
+  });
+
   it('still returns an empty list when there really are none', async () => {
     const none = (async () => reply([])) as unknown as typeof fetch;
     expect(await fetchInvoiceList('overdue', new AbortController().signal, none)).toEqual([]);
@@ -197,18 +292,23 @@ describe('fetchInvoiceList', () => {
 
 describe('invoiceListView', () => {
   const view = (over: Partial<Parameters<typeof invoiceListView>[0]>) =>
-    invoiceListView({ loading: false, failed: false, count: 0, filter: 'all', ...over });
+    invoiceListView({ loading: false, failure: null, count: 0, filter: 'all', ...over });
 
   it('says the load failed on the Overdue tab, never "No overdue invoices"', () => {
-    expect(view({ failed: true, filter: 'overdue' })).toBe('failed');
+    expect(view({ failure: LIST_LOAD_FAILED, filter: 'overdue' })).toBe('failed');
   });
 
   it('says the load failed on the All tab, never "No invoices yet"', () => {
-    expect(view({ failed: true, filter: 'all' })).toBe('failed');
+    expect(view({ failure: LIST_LOAD_FAILED, filter: 'all' })).toBe('failed');
   });
 
   it('says the load failed on every other tab too', () => {
-    for (const filter of INVOICE_FILTERS) expect(view({ failed: true, filter })).toBe('failed');
+    for (const filter of INVOICE_FILTERS) expect(view({ failure: LIST_LOAD_FAILED, filter })).toBe('failed');
+  });
+
+  it('says to sign in again when the sign-in has ended, on every tab', () => {
+    for (const filter of INVOICE_FILTERS) expect(view({ failure: LIST_SIGNED_OUT, filter })).toBe('signed-out');
+    expect(view({ loading: true, failure: LIST_SIGNED_OUT })).toBe('loading');
   });
 
   it('shows the empty states only after a load that worked', () => {
@@ -216,6 +316,6 @@ describe('invoiceListView', () => {
     expect(view({ filter: 'all' })).toBe('no-invoices');
     expect(view({ filter: 'paid' })).toBe('no-invoices');
     expect(view({ filter: 'overdue', count: 2 })).toBe('list');
-    expect(view({ loading: true, failed: true, filter: 'overdue' })).toBe('loading');
+    expect(view({ loading: true, failure: LIST_LOAD_FAILED, filter: 'overdue' })).toBe('loading');
   });
 });

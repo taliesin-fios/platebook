@@ -5,14 +5,14 @@ import { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { format } from 'date-fns';
 import { parseLocalDate, zonedDateOfUtcTimestamp, zonedDateStrOffset } from '../utils/dateUtils';
-import { useAppSettings } from '../App';
+import { signOut, useAppSettings } from '../App';
 import PageHeader from '../components/PageHeader';
 import { useCopyReminder } from '../components/CopyReminder';
 import type { InvoiceListItem } from '../types';
 import { pressable } from '../utils/keyboardActivate';
 import {
-  INVOICE_FILTERS, LIST_LOAD_FAILED, daysOverdue, fetchInvoiceList, invoiceFilterFromParam, invoiceListView, overdueLabel,
-  type InvoiceFilter,
+  INVOICE_FILTERS, copyReminderButton, daysOverdue, fetchInvoiceList, invoiceFilterFromParam, invoiceListView, overdueLabel,
+  type InvoiceFilter, type InvoiceListFailure,
 } from '../utils/invoiceOverdue';
 
 const STATUS_CONFIG: Record<string, { label: string; bg: string; text: string }> = {
@@ -41,7 +41,7 @@ export default function Invoices() {
     setSearchParams(f === 'all' ? {} : { status: f }, { replace: true });
   const [invoices, setInvoices]   = useState<InvoiceListItem[]>([]);
   const [loading,  setLoading]    = useState(true);
-  const [failed,   setFailed]     = useState(false);
+  const [failure,  setFailure]    = useState<InvoiceListFailure | null>(null);
   // Bumped by "Try again" to load the same filter again.
   const [attempt,  setAttempt]    = useState(0);
   const { copyReminder, busyId, dialog } = useCopyReminder();
@@ -54,18 +54,18 @@ export default function Invoices() {
     setLoading(true);
     void fetchInvoiceList(filter, ctrl.signal).then(rows => {
       if (rows === null) return;
-      if (rows === LIST_LOAD_FAILED) {
-        setInvoices([]);
-        setFailed(true);
-      } else {
+      if (Array.isArray(rows)) {
         setInvoices(rows);
-        setFailed(false);
+        setFailure(null);
+      } else {
+        setInvoices([]);
+        setFailure(rows);
       }
       setLoading(false);
     });
     return () => ctrl.abort();
   }, [filter, attempt]);
-  const view = invoiceListView({ loading, failed, count: invoices.length, filter });
+  const view = invoiceListView({ loading, failure, count: invoices.length, filter });
 
   return (
     <div className="page">
@@ -112,6 +112,16 @@ export default function Invoices() {
               Try again
             </button>
           </div>
+        ) : view === 'signed-out' ? (
+          <div className="card text-center py-12" role="alert">
+            <div className="text-gray-500 font-medium mb-4">
+              Your sign-in has ended. Sign in again to see your invoices.
+            </div>
+            {/* The app's own sign-out: clears this device's offline copies, then opens sign-in. */}
+            <button onClick={() => { void signOut(); }} className="btn-primary text-sm px-4 py-2">
+              Sign in again
+            </button>
+          </div>
         ) : view === 'no-overdue' ? (
           <div className="card text-center py-12">
             <div className="text-3xl mb-3">✅</div>
@@ -135,7 +145,8 @@ export default function Invoices() {
             const cfg = STATUS_CONFIG[inv.status] || STATUS_CONFIG.draft;
             const late = daysOverdue(inv.due_date, inv.status, today);
             const number = inv.invoice_number || `INV-${inv.id}`;
-            const copying = busyId === inv.id;
+            const copy = copyReminderButton(busyId, inv.id, number);
+            const hintId = `copy-hint-${inv.id}`;
             return (
               // The card opens the invoice when clicked anywhere but its
               // action; keyboard and screen readers get the pressable part
@@ -194,16 +205,20 @@ export default function Invoices() {
                   </div>
                 </div>
                 {late !== null && (
-                  <div className="mt-2 pt-2 border-t border-gray-100 flex justify-end">
+                  <div className="mt-2 pt-2 border-t border-gray-100 flex items-center justify-end gap-2">
+                    {copy.hint && (
+                      <span id={hintId} className="text-xs text-gray-500">{copy.hint}</span>
+                    )}
                     <button
-                      onClick={e => { e.stopPropagation(); if (!copying) void copyReminder(inv.id); }}
-                      aria-label={copying ? `Copying reminder for ${number}` : `Copy reminder for ${number}`}
-                      aria-busy={copying}
-                      aria-disabled={copying}
+                      onClick={e => { e.stopPropagation(); if (!copy.disabled) void copyReminder(inv.id); }}
+                      aria-label={copy.label}
+                      aria-busy={copy.copying}
+                      aria-disabled={copy.disabled}
+                      aria-describedby={copy.hint ? hintId : undefined}
                       title="Copy a short payment reminder with the client's invoice link, to paste into your own email or text. Nothing is sent."
-                      className="text-xs font-semibold text-navy px-3 rounded-full border border-gray-200 bg-warm-white hover:bg-blue-light transition-colors aria-disabled:opacity-60 aria-disabled:cursor-wait"
+                      className={`text-xs font-semibold text-navy px-3 rounded-full border border-gray-200 bg-warm-white hover:bg-blue-light transition-colors aria-disabled:opacity-60 ${copy.copying ? 'aria-disabled:cursor-wait' : 'aria-disabled:cursor-not-allowed'}`}
                     >
-                      {copying ? '📋 Copying…' : '📋 Copy reminder'}
+                      {copy.text}
                     </button>
                   </div>
                 )}

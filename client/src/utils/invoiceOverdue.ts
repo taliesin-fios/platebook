@@ -45,25 +45,49 @@ export function daysOverdue(due: string | null | undefined, status: string | nul
 export const overdueLabel = (days: number): string => `${plural(days, 'day', 'days')} overdue`;
 
 /** Titles that don't make a greeting on their own ("Hi Dr," reads wrong). */
-const TITLES = new Set(['dr', 'mr', 'mrs', 'ms', 'mx']);
-/** Words that mark a household or a business rather than a person. */
+const TITLES = new Set(['dr', 'mr', 'mrs', 'ms', 'mx', 'prof', 'rev', 'sir', 'dame', 'fr']);
+/** Words anywhere in a name that mark a household or a business rather than a person. */
 const GROUP_WORDS = new Set(['household', 'family', 'llc', 'inc', 'corp', 'ltd']);
+/** Last words that mark a business ("Fig & Thyme Catering", "Acme Co."). */
+const BUSINESS_ENDINGS = new Set(['co', 'company', 'catering', 'events', 'group', 'llc', 'inc', 'corp', 'ltd']);
+
+/** A word without its case or its trailing punctuation ("Inc." → "inc"). */
+const bare = (w: string) => w.toLowerCase().replace(/[.,;:!?]+$/, '');
+/** The name with its trailing punctuation trimmed, for "Hi {name},". */
+const trimEnd = (s: string) => s.replace(/[\s.,;:!?]+$/, '');
+/** A title ("Dr.", "Prof") or an initial ("J", "J."), which can't be greeted alone. */
+const isTitleOrInitial = (w: string) => w.endsWith('.') || TITLES.has(bare(w)) || bare(w).length === 1;
 
 /**
  * The name to greet a client by: their first name ("Maria" for "Maria
- * Okoro"), or the whole name when the first word is a title or initial
- * ("Dr. Maria Okoro", "J. Okoro") or the name is a household or a business
- * ("Okoro Household", "Fig & Thyme LLC"). '' without a name.
+ * Okoro", and for "Okoro, Maria"), or the whole name when the first word is
+ * a title or an initial ("Dr. Maria Okoro", "J Okoro"), the name is a couple
+ * ("Maria and Sam Okoro", "Maria & Sam"), a household ("The Okoro Family" →
+ * "Okoro Family") or a business ("Fig & Thyme LLC", "Acme Catering").
+ * Trailing punctuation is trimmed. '' without a name.
  */
 export function greetingName(name: string | null | undefined): string {
-  const words = (name ?? '').trim().split(/\s+/).filter(Boolean);
+  let words = (name ?? '').trim().split(/\s+/).filter(Boolean);
+  if (words.length > 1 && bare(words[0]) === 'the') words = words.slice(1);
   if (words.length === 0) return '';
-  const bare = (w: string) => w.toLowerCase().replace(/[.,]+$/, '');
-  const first = words[0];
-  if (first.endsWith('.') || TITLES.has(bare(first)) || words.some(w => GROUP_WORDS.has(bare(w)))) {
-    return words.join(' ');
+  const whole = trimEnd(words.join(' '));
+  const lower = words.map(bare);
+  if (
+    whole.includes('&')
+    || lower.some(w => GROUP_WORDS.has(w))
+    || BUSINESS_ENDINGS.has(lower[lower.length - 1])
+    || lower.slice(1, -1).includes('and')
+  ) {
+    return whole;
   }
-  return first;
+  // "Okoro, Maria": the given name comes after the comma.
+  if (words.length > 1 && words[0].endsWith(',')) {
+    const surname = trimEnd(words[0]);
+    const given = words.slice(1);
+    return isTitleOrInitial(given[0]) ? trimEnd(`${given.join(' ')} ${surname}`) : trimEnd(given[0]);
+  }
+  if (isTitleOrInitial(words[0])) return whole;
+  return trimEnd(words[0]);
 }
 
 export interface ReminderInput {
@@ -103,21 +127,28 @@ export function reminderText({ clientName, invoiceNumber, amountDue, dueDate, li
 
 /** What fetchInvoiceList resolves when the list couldn't be loaded. */
 export const LIST_LOAD_FAILED = 'failed' as const;
+/** What fetchInvoiceList resolves when the server says the chef isn't signed in (401). */
+export const LIST_SIGNED_OUT = 'signed-out' as const;
+/** Why the list didn't load, for invoiceListView. */
+export type InvoiceListFailure = typeof LIST_LOAD_FAILED | typeof LIST_SIGNED_OUT;
 
 /**
  * GET /api/invoices for a filter. Resolves null when `signal` was aborted
  * (the filter changed while it was loading), so a late reply for an old
- * filter never replaces the current list; LIST_LOAD_FAILED when the request
- * fails or the reply isn't a list, so a failure never reads as "no invoices".
+ * filter never replaces the current list; LIST_SIGNED_OUT when the sign-in
+ * has ended (401); LIST_LOAD_FAILED when the request fails otherwise or the
+ * reply isn't a list, so a failure never reads as "no invoices".
  */
 export async function fetchInvoiceList(
   filter: InvoiceFilter,
   signal: AbortSignal,
   fetchImpl: typeof fetch = fetch,
-): Promise<InvoiceListItem[] | typeof LIST_LOAD_FAILED | null> {
+): Promise<InvoiceListItem[] | InvoiceListFailure | null> {
   const q = filter !== 'all' ? `?status=${filter}` : '';
   try {
     const r = await fetchImpl(`/api/invoices${q}`, { signal });
+    if (signal.aborted) return null;
+    if (r.status === 401) return LIST_SIGNED_OUT;
     const data: unknown = r.ok ? await r.json() : null;
     if (signal.aborted) return null;
     return Array.isArray(data) ? data as InvoiceListItem[] : LIST_LOAD_FAILED;
@@ -127,18 +158,51 @@ export async function fetchInvoiceList(
 }
 
 /** What the invoice list shows. */
-export type InvoiceListView = 'loading' | 'failed' | 'no-overdue' | 'no-invoices' | 'list';
+export type InvoiceListView = 'loading' | 'failed' | 'signed-out' | 'no-overdue' | 'no-invoices' | 'list';
 
 /**
  * Which state the invoice list is in. A failed load says so on every tab:
  * it is never shown as the empty Overdue ("✅ No overdue invoices") or
- * empty All state.
+ * empty All state. An ended sign-in says to sign in again rather than to
+ * check the connection.
  */
 export function invoiceListView(
-  { loading, failed, count, filter }: { loading: boolean; failed: boolean; count: number; filter: InvoiceFilter },
+  { loading, failure, count, filter }: { loading: boolean; failure: InvoiceListFailure | null; count: number; filter: InvoiceFilter },
 ): InvoiceListView {
   if (loading) return 'loading';
-  if (failed) return 'failed';
+  if (failure) return failure;
   if (count > 0) return 'list';
   return filter === 'overdue' ? 'no-overdue' : 'no-invoices';
+}
+
+/** The "Copy reminder" button for one invoice, given which invoice's reminder is being made. */
+export interface CopyReminderButton {
+  /** This invoice's reminder is being made. */
+  copying: boolean;
+  /** Another invoice's reminder is being made; this one waits for it. */
+  waiting: boolean;
+  /** Set while either: a tap does nothing. */
+  disabled: boolean;
+  text: string;
+  label: string;
+  /** A short visible note while waiting (the button's description), or null. */
+  hint: string | null;
+}
+
+/**
+ * One reminder is made at a time, because they all go to the one clipboard:
+ * two at once could leave the first tapped on it. While one is being made,
+ * every other Copy button says so instead of ignoring the tap.
+ */
+export function copyReminderButton(busyId: number | null, invoiceId: number, invoiceNumber: string): CopyReminderButton {
+  const copying = busyId === invoiceId;
+  const waiting = busyId !== null && !copying;
+  return {
+    copying,
+    waiting,
+    disabled: copying || waiting,
+    text: copying ? '📋 Copying…' : '📋 Copy reminder',
+    label: copying ? `Copying reminder for ${invoiceNumber}` : `Copy reminder for ${invoiceNumber}`,
+    hint: waiting ? 'Wait, copying another reminder' : null,
+  };
 }

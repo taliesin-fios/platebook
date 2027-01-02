@@ -61,6 +61,9 @@ function ReminderTextDialog({ text, onClose }: { text: string; onClose: () => vo
  * sent. Where the clipboard isn't available it opens a dialog with the text
  * to select instead. Render `dialog` somewhere on the page; `busyId` is the
  * invoice whose reminder is being made, for its button's "Copying…" state.
+ * One reminder is made at a time (they share the one clipboard), so while
+ * `busyId` is set every other Copy button waits: `copyReminderButton` gives
+ * each button its state and the visible hint that says why.
  *
  * Call `copyReminder` straight from the tap handler: the copy starts in the
  * same tick (Safari only allows it there) and fills in once the text loads.

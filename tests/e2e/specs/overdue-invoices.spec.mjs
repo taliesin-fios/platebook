@@ -133,3 +133,64 @@ test('a list that fails to load says so on any tab, never "No overdue invoices"'
   await page.getByRole('button', { name: 'Overdue', exact: true }).click();
   await expect(page.getByText('No overdue invoices')).toBeVisible();
 });
+
+test('while one reminder is being made, the other Copy buttons wait and say so', async ({ page, chef }) => {
+  const tz = await chef.api('PUT', '/api/settings', { timezone: 'America/Los_Angeles' });
+  expect(tz.status, JSON.stringify(tz.body)).toBe(200);
+  const fiveDaysAgo = await localToday(page, -5);
+  await page.addInitScript(stubClipboard);
+  const client = await chef.api('POST', '/api/clients', { name: 'Okoro, Maria' });
+  const invoice = async (price) => {
+    const res = await chef.api('POST', '/api/invoices', {
+      client_id: client.body.id, status: 'sent', due_date: fiveDaysAgo,
+      line_items: [{ description: 'Weekly meal prep', quantity: 1, unit_price: price }],
+    });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    return { id: res.body.id, number: res.body.invoice_number || `INV-${res.body.id}` };
+  };
+  const first = await invoice(120);
+  const second = await invoice(90);
+
+  // The first reminder's client link is held until released.
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route(url => url.pathname === `/api/invoices/${first.id}/client-link`, async (route) => {
+    await held;
+    await route.fallback();
+  });
+
+  await page.goto('/invoices?status=overdue');
+  await page.getByRole('button', { name: `Copy reminder for ${first.number}`, exact: true }).click();
+  await expect(page.getByRole('button', { name: `Copying reminder for ${first.number}`, exact: true })).toHaveAttribute('aria-disabled', 'true');
+  const waiting = page.getByRole('button', { name: `Copy reminder for ${second.number}`, exact: true });
+  await expect(waiting).toHaveAttribute('aria-disabled', 'true');
+  await expect(waiting).toHaveAccessibleDescription('Wait, copying another reminder');
+  await expect(page.getByText('Wait, copying another reminder')).toBeVisible();
+
+  // Once the first is copied, the other one works again.
+  release();
+  await expect(page.getByTestId('toast')).toContainText('Reminder copied');
+  await expect(page.getByText('Wait, copying another reminder')).toHaveCount(0);
+  await expect(waiting).toHaveAttribute('aria-disabled', 'false');
+  const copied = await page.evaluate(() => window.__copied);
+  expect(copied).toHaveLength(1);
+  // "Okoro, Maria" is greeted by the given name.
+  expect(copied[0]).toMatch(/^Hi Maria,/);
+  expect(copied[0]).toContain(`invoice ${first.number} for $120.00`);
+});
+
+test('an ended sign-in says to sign in again, not to check the connection', async ({ page, chef }) => {
+  await chef.api('POST', '/api/clients', { name: 'Okoro Household' });
+  // The sign-in ends while the app is open: the list's request is refused with 401.
+  await page.route(url => url.pathname === '/api/invoices', route =>
+    route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ error: 'Not authenticated' }) }));
+
+  await page.goto('/invoices?status=overdue');
+  const alert = page.getByRole('alert').filter({ hasText: 'Your sign-in has ended. Sign in again to see your invoices.' });
+  await expect(alert).toBeVisible();
+  await expect(page.getByText("Couldn't load invoices")).toHaveCount(0);
+  await expect(page.getByText('No overdue invoices')).toHaveCount(0);
+
+  await alert.getByRole('button', { name: 'Sign in again' }).click();
+  await expect(page).toHaveURL(/\/login$/);
+});
