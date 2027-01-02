@@ -54,7 +54,7 @@ test('the dashboard\'s overdue alert opens the overdue invoices, and a reminder 
 
   // Copy reminder: on the clipboard with the client's first name, the number,
   // amount, due date and the client's invoice link. The row doesn't open.
-  await page.getByRole('button', { name: `Copy reminder for ${lateNumber}` }).click();
+  await page.getByRole('button', { name: `Copy reminder for ${lateNumber}`, exact: true }).click();
   await expect(page.getByTestId('toast')).toContainText('Reminder copied');
   await expect(page).toHaveURL(/\/invoices\?status=overdue$/);
   const copied = await page.evaluate(() => window.__copied);
@@ -67,7 +67,7 @@ test('the dashboard\'s overdue alert opens the overdue invoices, and a reminder 
 
   // Without clipboard access the text is shown to select instead.
   await page.evaluate(() => { window.__clipboardFails = true; });
-  await page.getByRole('button', { name: `Copy reminder for ${lateNumber}` }).click();
+  await page.getByRole('button', { name: `Copy reminder for ${lateNumber}`, exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Copy this reminder' });
   await expect(dialog).toBeVisible();
   const text = dialog.getByRole('textbox', { name: 'Reminder text' });
