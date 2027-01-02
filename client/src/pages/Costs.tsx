@@ -9,6 +9,7 @@ import { localTodayStr, parseLocalDate } from '../utils/dateUtils';
 import PageHeader from '../components/PageHeader';
 import ProfitLoss from '../components/ProfitLoss';
 import AccountantExport from '../components/AccountantExport';
+import BusinessExpenses from '../components/BusinessExpenses';
 import { SkeletonStatGrid } from '../components/Skeleton';
 import { marginColor } from '../constants';
 import { parseNum, type NumInput } from '../utils/numbers';
@@ -34,6 +35,8 @@ export default function Costs() {
   const [loading, setLoading] = useState(true);
   const [editingRow, setEditingRow] = useState<Id | null>(null);
   const [editValues, setEditValues] = useState<CostEdit>({});
+  // Bumped after an expense is saved or deleted, so Profit & Loss reloads.
+  const [pnlKey, setPnlKey] = useState(0);
 
   useEffect(() => {
     const safeJson = (r: Response) => r.ok ? r.json() : Promise.resolve(null);
@@ -357,7 +360,8 @@ export default function Costs() {
           </div>
         )}
 
-        <ProfitLoss />
+        <BusinessExpenses onChange={() => setPnlKey(k => k + 1)} />
+        <ProfitLoss refreshKey={pnlKey} />
         <AccountantExport />
       </div>
     </div>

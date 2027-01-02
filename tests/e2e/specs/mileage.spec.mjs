@@ -82,8 +82,8 @@ test("a chef sets this year's mileage rate, enters miles on a session, and Profi
   // The CSV appends the mileage columns.
   const csv = await page.request.get(`/api/costs/pnl/export-csv?year=${year}`);
   const lines = (await csv.text()).split('\n');
-  expect(lines[0]).toBe('Month,Revenue,Ingredient Costs,Net,Sales Tax Collected,Invoices Paid,Sessions,Miles,Mileage,Net After Mileage');
-  expect(lines[13]).toMatch(/^"Total \d{4}","0","40","-40","0","0","1","40","26.2","-66.2"$/);
+  expect(lines[0]).toBe('Month,Revenue,Ingredient Costs,Net,Sales Tax Collected,Invoices Paid,Sessions,Miles,Mileage,Net After Mileage,Other Expenses');
+  expect(lines[13]).toMatch(/^"Total \d{4}","0","40","-40","0","0","1","40","26.2","-66.2","0"$/);
   expect(errors).toEqual([]);
 });
 

@@ -1986,7 +1986,7 @@ async fn pnl_is_cash_basis_by_month(pool: PgPool) {
     assert_eq!(lines.len(), 15, "{}", csv.text);
     assert_eq!(
         lines[3],
-        "\"March 2024\",\"300\",\"40\",\"260\",\"30\",\"1\",\"1\",\"0\",\"0\",\"260\""
+        "\"March 2024\",\"300\",\"40\",\"260\",\"30\",\"1\",\"1\",\"0\",\"0\",\"260\",\"0\""
     );
     assert!(lines[13].starts_with("\"Total 2024\",\"300\",\"50\",\"250\""));
 }
@@ -2051,7 +2051,7 @@ async fn pnl_subtracts_materials_of_paid_invoices_without_a_session(pool: PgPool
     let csv = c.get("/api/costs/pnl/export-csv?year=2024").await.text;
     assert_eq!(
         csv.lines().nth(3).unwrap(),
-        "\"March 2024\",\"900\",\"115.25\",\"784.75\",\"0\",\"3\",\"1\",\"0\",\"0\",\"784.75\""
+        "\"March 2024\",\"900\",\"115.25\",\"784.75\",\"0\",\"3\",\"1\",\"0\",\"0\",\"784.75\",\"0\""
     );
 
     // The cost can be corrected after payment; the amounts still can't.
@@ -2442,14 +2442,14 @@ async fn pnl_counts_each_years_miles_at_that_years_rate(pool: PgPool) {
     let lines: Vec<&str> = csv.lines().collect();
     assert_eq!(
         lines[0],
-        "Month,Revenue,Ingredient Costs,Net,Sales Tax Collected,Invoices Paid,Sessions,Miles,Mileage,Net After Mileage"
+        "Month,Revenue,Ingredient Costs,Net,Sales Tax Collected,Invoices Paid,Sessions,Miles,Mileage,Net After Mileage,Other Expenses"
     );
     assert_eq!(
         lines[3],
-        "\"March 2024\",\"0\",\"20\",\"-20\",\"0\",\"0\",\"1\",\"40\",\"26.2\",\"-46.2\""
+        "\"March 2024\",\"0\",\"20\",\"-20\",\"0\",\"0\",\"1\",\"40\",\"26.2\",\"-46.2\",\"0\""
     );
     assert!(
-        lines[13].ends_with(",\"60\",\"39.3\",\"-59.3\""),
+        lines[13].ends_with(",\"60\",\"39.3\",\"-59.3\",\"0\""),
         "{}",
         lines[13]
     );

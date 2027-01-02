@@ -507,6 +507,8 @@ pub struct DataExport {
     /// Event quotes, with their pricing inputs as JSON (not text: the table
     /// is newer than the Node export).
     pub event_quotes: Vec<Value>,
+    /// Other business expenses (amounts in cents, like the table).
+    pub business_expenses: Vec<Value>,
 }
 
 async fn export(mut t: Tenant) -> DbResult<Response> {
@@ -560,6 +562,18 @@ async fn export(mut t: Tenant) -> DbResult<Response> {
     .fetch_all(&mut **tx)
     .await?;
 
+    let business_expenses: Vec<Value> = sqlx::query_scalar(
+        "SELECT jsonb_build_object('id', id, 'expense_date', to_char(expense_date, 'YYYY-MM-DD'),
+                'category', category, 'description', description,
+                'amount_cents', amount_cents, 'client_id', client_id,
+                'created_at', to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'),
+                'updated_at', to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'))
+         FROM business_expenses WHERE account_id = $1 ORDER BY id",
+    )
+    .bind(id)
+    .fetch_all(&mut **tx)
+    .await?;
+
     let data = DataExport {
         exported_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
         account,
@@ -606,6 +620,7 @@ async fn export(mut t: Tenant) -> DbResult<Response> {
         ),
         payment_events,
         event_quotes,
+        business_expenses,
     };
     t.tx.commit().await?;
 
@@ -705,6 +720,14 @@ async fn clear_sample(mut t: Tenant) -> DbResult<Json<ClearSampleResponse>> {
         .await?;
         sqlx::query(
             "UPDATE event_quotes SET client_id = NULL WHERE account_id = $1 AND client_id = $2",
+        )
+        .bind(id)
+        .bind(client)
+        .execute(&mut *t.tx)
+        .await?;
+        // Business expenses stay too, without the sample client.
+        sqlx::query(
+            "UPDATE business_expenses SET client_id = NULL WHERE account_id = $1 AND client_id = $2",
         )
         .bind(id)
         .bind(client)

@@ -433,6 +433,56 @@ describe('event quotes stay inside their account', () => {
   });
 });
 
+describe('other business expenses stay inside their account', () => {
+  let expense;
+  const year = '2026';
+  before(async () => {
+    const res = await a.post('/api/costs/expenses').send({
+      expense_date: `${year}-03-10`, category: 'insurance', description: 'Alpha cover', amount: 129.5,
+      client_id: ids.client,
+    });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    expense = res.body;
+  });
+
+  test('B gets 404 for every route of A\'s expense, and A\'s is unchanged', async () => {
+    const url = `/api/costs/expenses/${expense.id}`;
+    for (const res of [
+      await b.put(url).send({ expense_date: `${year}-03-11`, category: 'other', amount: 1 }),
+      await b.delete(url),
+    ]) {
+      assert.equal(res.status, 404, `${res.req.method} ${res.req.path}: ${res.status}`);
+    }
+    const mine = (await a.get(`/api/costs/expenses?year=${year}`)).body;
+    const kept = mine.find(e => e.id === expense.id);
+    assert.ok(kept, JSON.stringify(mine));
+    assert.equal(kept.description, 'Alpha cover');
+    assert.equal(kept.amount_cents, 12950);
+    assert.equal(kept.category, 'insurance');
+  });
+
+  test('B\'s list, Profit & Loss and data export show none of A\'s expenses', async () => {
+    assert.deepEqual((await b.get(`/api/costs/expenses?year=${year}`)).body, []);
+    assert.equal((await b.get(`/api/costs/pnl?year=${year}`)).body.totals.other_expenses, 0);
+    assert.equal((await a.get(`/api/costs/pnl?year=${year}`)).body.totals.other_expenses, 129.5);
+    // (B's accountant files are checked above, within B's CSV export limit,
+    // and with an expense of A's in server-rs/tests/tenancy.rs.)
+    const mine = await a.get(`/api/costs/accountant/expenses?year=${year}`);
+    assert.ok(mine.text.includes('Alpha cover'), mine.text);
+    assert.equal((await a.get('/api/settings/export')).body.business_expenses.length, 1);
+    assert.deepEqual((await b.get('/api/settings/export')).body.business_expenses, []);
+  });
+
+  test('B cannot put A\'s client on its own expense, new or edited', async () => {
+    const body = { expense_date: `${year}-03-10`, category: 'other', amount: 5, client_id: ids.client };
+    assert.equal((await b.post('/api/costs/expenses').send(body)).status, 400);
+    const own = await b.post('/api/costs/expenses').send({ ...body, client_id: null });
+    assert.equal(own.status, 201, JSON.stringify(own.body));
+    assert.equal((await b.put(`/api/costs/expenses/${own.body.id}`).send(body)).status, 400);
+    assert.equal((await b.delete(`/api/costs/expenses/${own.body.id}`)).status, 200);
+  });
+});
+
 describe('deleting an account', () => {
   test('removes only that account and its data', async () => {
     const C = await makeAccount('Gamma Kitchen');
@@ -443,6 +493,11 @@ describe('deleting an account', () => {
     const quote = await c.post('/api/quotes').send({ client_id: client.body.id, inputs: { guests: 2, price_per_guest: 50 } });
     assert.equal(quote.status, 201);
     assert.equal((await c.post(`/api/quotes/${quote.body.id}/invoice`).send({})).status, 201);
+    // And an expense for its client.
+    const expense = await c.post('/api/costs/expenses').send({
+      expense_date: '2026-03-10', category: 'software', amount: 12, client_id: client.body.id,
+    });
+    assert.equal(expense.status, 201, JSON.stringify(expense.body));
     const aBefore = (await a.get('/api/clients')).body.length;
     const aQuotes = (await a.get('/api/quotes')).body.length;
 

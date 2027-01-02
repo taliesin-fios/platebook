@@ -59,7 +59,7 @@ platebook/
 │   │   ├── money.rs                # integer-cents money helpers
 │   │   ├── rate_limit.rs           # Postgres-backed rate limits (per IP / per account)
 │   │   └── error.rs                # AppError, err_msg (prod-safe errors)
-│   ├── migrations/                 # 0001 schema … 0005 recurring sessions, 0006 session reminders, 0007 email failures, 0008 intake email failures, 0009 intake soft delete, 0010 invoice payments, 0011 account AI provider, 0012 sign-up invites, 0013 email send claims, 0014 client dietary notes, … 0019 event quotes
+│   ├── migrations/                 # 0001 schema … 0005 recurring sessions, 0006 session reminders, 0007 email failures, 0008 intake email failures, 0009 intake soft delete, 0010 invoice payments, 0011 account AI provider, 0012 sign-up invites, 0013 email send claims, 0014 client dietary notes, … 0019 event quotes, 0020 business expenses
 │   ├── tests/                      # cargo integration tests (HTTP, RLS, PDFs, tenancy)
 │   └── scripts/                    # cargo/dev launchers, db-setup
 │
@@ -122,7 +122,7 @@ The client `AuthGate` (App.tsx) sends signed-out visitors to `/welcome` (or `/lo
 
 ### Multi-tenancy
 
-- Top-level tables carry `account_id NOT NULL`: `clients`, `recipes`, `sessions`, `session_templates`, `client_intakes`, `invoices`, `recipe_import_log`, `payment_events`, `event_quotes`, plus `settings` (one row per account, `account_id` primary key, including booking policy: `deposit_cents`, `cancellation_hours`, `payment_methods`, `booking_terms`, `response_time_text`, `service_types`, `invoice_prefix`).
+- Top-level tables carry `account_id NOT NULL`: `clients`, `recipes`, `sessions`, `session_templates`, `client_intakes`, `invoices`, `recipe_import_log`, `payment_events`, `event_quotes`, `business_expenses`, plus `settings` (one row per account, `account_id` primary key, including booking policy: `deposit_cents`, `cancellation_hours`, `payment_methods`, `booking_terms`, `response_time_text`, `service_types`, `invoice_prefix`).
 - Child tables (`ingredients`, `session_dishes`, `grocery_items`, `invoice_line_items`) are scoped through their parent row.
 - **Row-Level Security** (`migrations/0002_row_level_security.sql`): handlers run inside a `db::Tenant` transaction that switches to the `chef_app` role and sets `app.account_id`, so a query only ever sees (and can only write) that account's rows. Cross-table references are composite foreign keys on `(account_id, id)`.
 - Handlers still filter on `account_id` explicitly, and ids from the request are checked with `ownership::owned` / `owned_ids` (404 / 400), so RLS is the backstop.
@@ -177,6 +177,7 @@ draft ──→ sent ──→ paid
 | `session_templates` | Saved recipe sets for quick session creation |
 | `grocery_items` | Generated grocery lists per session |
 | `event_quotes` | Event quotes (dinner parties, events): client, status, event name/date, note, pricing inputs as JSONB; the invoice draft made from it (`invoice_id`) |
+| `business_expenses` | Other business expenses for Profit & Loss and the accountant export: date paid, category (a fixed key list), one-line description, amount in whole cents, optional client |
 | `accounts` | One row per chef business: login email, password hash, booking slug, onboarding state |
 | `settings` | Per-account business config and booking policy (`account_id` primary key) |
 | `used_jtis`, `rate_limit_hits` | Single-use token ids and rate-limit windows shared across instances (no tenant data) |
@@ -193,6 +194,7 @@ draft ──→ sent ──→ paid
 | `sessions` | Refused while a non-void invoice is attached (`409 INVOICE_ATTACHED`); otherwise removed with its dishes, grocery items and its void invoices | No |
 | `session_templates` | Removed | No |
 | `event_quotes` | Removed. An invoice made from it stays; deleting that invoice (draft or sent) clears the quote's `invoice_id`, and clearing sample data clears a sample client from it | No |
+| `business_expenses` | Removed. Clearing sample data clears a sample client from it (the expense stays) | No |
 | `payment_events` | Never deleted (append-only audit log). Deposit events point at an intake, invoice events at an invoice | Yes |
 
 **Deleting the whole account** (`DELETE /api/auth/account`, Settings → Data Management) is the exception to all of the above: the chef types their account email back (and their password, if the account has one), and one transaction removes every row the account owns from every table above, children included, plus its `settings`, its `acct:<id>` rate-limit rows and the `accounts` row. An invite it used keeps its record with `used_by_account_id` cleared. Nothing is kept, apart from copies in database backups until they expire. The demo account can't be deleted (`403 DEMO_DISABLED`). `accounts::delete_account` runs the data deletion under the account's own tenant (RLS), then `RESET ROLE` for the `accounts` row, which `chef_app` may not delete.

@@ -297,6 +297,7 @@ pub async fn get_settings(
 /// ([`crate::db::enter_tenant`]) so RLS limits it to that account.
 pub async fn wipe_data(conn: &mut PgConnection, id: i64) -> Result<(), sqlx::Error> {
     for table in [
+        "business_expenses",
         "event_quotes",
         "payment_events",
         "invoices",

@@ -10,8 +10,10 @@
 //! - `income`: one row per paid invoice (cash basis, as Profit & Loss counts
 //!   revenue: [`pnl::PAID_IN_PERIOD`]), with its subtotal, sales tax and total.
 //! - `expenses`: the ingredient costs of the sessions Profit & Loss counts
-//!   ([`pnl::SESSION_IN_PERIOD`]) and the materials cost of paid invoices
-//!   that have no session, in the month paid.
+//!   ([`pnl::SESSION_IN_PERIOD`]), the materials cost of paid invoices
+//!   that have no session, in the month paid, and the other business
+//!   expenses it counts ([`pnl::EXPENSE_IN_PERIOD`]) with their category
+//!   and description.
 //! - `mileage`: one row per counted session with miles, at the year's rate,
 //!   rounded to cents per session like Profit & Loss.
 //! - `quickbooks`: the income (invoice totals, positive) and expenses
@@ -26,8 +28,10 @@
 //!
 //! CSV: RFC 4180 (every field quoted, CRLF line ends), UTF-8 without a byte
 //! order mark like the other exports. Text the chef or a client typed
-//! (client names, invoice numbers) goes through [`csv_field`], which defuses
-//! spreadsheet formulas; amounts and dates are the server's own.
+//! (client names, invoice numbers, expense descriptions) goes through
+//! [`csv_field`], which defuses spreadsheet formulas; amounts and dates are
+//! the server's own. Expense descriptions, and every QuickBooks description,
+//! are put on one line ([`one_line`]).
 
 use std::collections::HashMap;
 
@@ -45,8 +49,9 @@ use crate::db::Tenant;
 use crate::error::{AppError, DbResult};
 use crate::money;
 use crate::rate_limit::AccountLimits;
-use crate::routes::costs::{csv_field, csv_quote};
-use crate::routes::pnl::{self, PAID_IN_PERIOD, Period, SESSION_IN_PERIOD};
+use crate::routes::costs::{csv_field, csv_quote, one_line};
+use crate::routes::expenses::BusinessExpenseCategory;
+use crate::routes::pnl::{self, EXPENSE_IN_PERIOD, PAID_IN_PERIOD, Period, SESSION_IN_PERIOD};
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
@@ -112,7 +117,7 @@ fn month_param(q: &HashMap<String, String>, key: &str, default: i32) -> Result<i
 
 /// The period of the query: `year` (default: this year in the account's
 /// time zone) and `from_month` to `to_month` (default: the whole year).
-fn period_param(q: &HashMap<String, String>, this_year: i32) -> Result<Period, AppError> {
+pub fn period_param(q: &HashMap<String, String>, this_year: i32) -> Result<Period, AppError> {
     let year = pnl::year_param(q, this_year)?;
     let from_month = month_param(q, "from_month", 1)?;
     let to_month = month_param(q, "to_month", 12)?;
@@ -149,6 +154,8 @@ pub enum ExpenseCategory {
     Ingredients,
     /// The materials cost of a paid invoice without a session (a cake order).
     Materials,
+    /// An other business expense (`business_expenses`).
+    Business(BusinessExpenseCategory),
 }
 
 impl ExpenseCategory {
@@ -156,6 +163,7 @@ impl ExpenseCategory {
         match self {
             Self::Ingredients => "Ingredients",
             Self::Materials => "Materials",
+            Self::Business(c) => c.label(),
         }
     }
 }
@@ -168,6 +176,8 @@ pub struct ExpenseRow {
     pub client: Option<String>,
     /// The invoice of a materials cost.
     pub invoice_number: Option<String>,
+    /// What the chef wrote for an other business expense.
+    pub description: Option<String>,
     pub amount: Decimal,
 }
 
@@ -184,6 +194,15 @@ struct SessionCost {
     date: NaiveDate,
     client: Option<String>,
     amount: Decimal,
+}
+
+#[derive(FromRow)]
+struct BusinessCost {
+    date: NaiveDate,
+    category: String,
+    description: String,
+    client: Option<String>,
+    cents: i64,
 }
 
 #[derive(FromRow)]
@@ -253,6 +272,19 @@ async fn expense_rows(
         .bind(&clock.tz)
         .fetch_all(&mut *t.tx)
         .await?;
+    let business_sql = format!(
+        "SELECT e.expense_date AS date, e.category, e.description, c.name AS client,
+                e.amount_cents AS cents
+         FROM business_expenses e
+         LEFT JOIN clients c ON c.id = e.client_id AND c.account_id = e.account_id
+         WHERE {EXPENSE_IN_PERIOD} AND e.amount_cents <> 0
+         ORDER BY e.expense_date, e.id"
+    );
+    let business = p
+        .bind(sqlx::query_as::<_, BusinessCost>(&business_sql).bind(t.account.id))
+        .bind(clock.today)
+        .fetch_all(&mut *t.tx)
+        .await?;
     let mut rows: Vec<ExpenseRow> = sessions
         .into_iter()
         .map(|s| ExpenseRow {
@@ -260,6 +292,7 @@ async fn expense_rows(
             category: ExpenseCategory::Ingredients,
             client: s.client,
             invoice_number: None,
+            description: None,
             amount: s.amount,
         })
         .chain(materials.into_iter().map(|m| ExpenseRow {
@@ -267,7 +300,22 @@ async fn expense_rows(
             category: ExpenseCategory::Materials,
             client: m.client,
             invoice_number: m.invoice_number,
+            description: None,
             amount: m.amount,
+        }))
+        .chain(business.into_iter().map(|b| {
+            ExpenseRow {
+                date: b.date,
+                // The table's CHECK allows only known keys.
+                category: ExpenseCategory::Business(
+                    BusinessExpenseCategory::parse(&b.category)
+                        .unwrap_or(BusinessExpenseCategory::Other),
+                ),
+                client: b.client,
+                invoice_number: None,
+                description: Some(b.description),
+                amount: money::from_cents(b.cents),
+            }
         }))
         .collect();
     // Stable: each kind keeps its own order within a day.
@@ -343,6 +391,15 @@ fn expense_description(r: &ExpenseRow) -> String {
             format!("Materials for invoice {n}")
         }
         (ExpenseCategory::Materials, _) => "Materials for an invoice".to_string(),
+        // What the chef wrote, on one line; else the category's name.
+        (ExpenseCategory::Business(c), _) => {
+            let line = one_line(r.description.as_deref().unwrap_or_default());
+            if line.is_empty() {
+                c.label().to_string()
+            } else {
+                line
+            }
+        }
     }
 }
 
@@ -385,20 +442,16 @@ pub fn mileage_csv(rows: &[MileageRow], rate: Option<Decimal>) -> String {
     )
 }
 
-/// `what`, then the client's name if there is one: "Payment for invoice INV-7, Bo".
-/// A line break in the name becomes a space: QuickBooks reads each
-/// description as one line.
+/// `what`, then the client's name if there is one: "Payment for invoice INV-7, Bo",
+/// on one line ([`one_line`]): QuickBooks reads each description as one
+/// line, so line breaks, tabs and other control characters become spaces.
 fn with_client(what: String, client: &Option<String>) -> String {
-    match client.as_deref().map(str::trim) {
-        Some(c) if !c.is_empty() => {
-            let one_line: Vec<&str> = c
-                .split(['\r', '\n'])
-                .map(str::trim)
-                .filter(|part| !part.is_empty())
-                .collect();
-            format!("{what}, {}", one_line.join(" "))
-        }
-        _ => what,
+    let what = one_line(&what);
+    let client = one_line(client.as_deref().unwrap_or_default());
+    if client.is_empty() {
+        what
+    } else {
+        format!("{what}, {client}")
     }
 }
 
@@ -636,6 +689,7 @@ mod tests {
                 category: ExpenseCategory::Ingredients,
                 client: Some("=cmd".into()),
                 invoice_number: None,
+                description: None,
                 amount: d("40"),
             },
             ExpenseRow {
@@ -643,6 +697,7 @@ mod tests {
                 category: ExpenseCategory::Materials,
                 client: None,
                 invoice_number: Some("INV-0003".into()),
+                description: None,
                 amount: d("75.25"),
             },
         ];
@@ -670,6 +725,89 @@ mod tests {
             quickbooks_csv(&income, &[]),
             "Date,Description,Amount\r\n\
              \"15/03/2025\",\"Payment for invoice INV-0009, Bo and Jo Smith\",\"10.00\"\r\n"
+        );
+    }
+
+    fn business(
+        date_s: &str,
+        c: BusinessExpenseCategory,
+        what: &str,
+        client: Option<&str>,
+        amount: &str,
+    ) -> ExpenseRow {
+        ExpenseRow {
+            date: date(date_s),
+            category: ExpenseCategory::Business(c),
+            client: client.map(Into::into),
+            invoice_number: None,
+            description: Some(what.into()),
+            amount: d(amount),
+        }
+    }
+
+    #[test]
+    fn other_business_expenses_have_their_category_and_one_line_description() {
+        let rows = [
+            business(
+                "2025-02-01",
+                BusinessExpenseCategory::Insurance,
+                "Liability\r\ncover\t2025\u{7}",
+                None,
+                "129",
+            ),
+            business(
+                "2025-02-03",
+                BusinessExpenseCategory::Vehicle,
+                "",
+                Some("Bo"),
+                "12.5",
+            ),
+            business(
+                "2025-02-04",
+                BusinessExpenseCategory::Marketing,
+                "=HYPERLINK(\"http://example.test\")",
+                None,
+                "20",
+            ),
+            business(
+                "2025-02-05",
+                BusinessExpenseCategory::Other,
+                "\t-tab first",
+                None,
+                "1",
+            ),
+        ];
+        assert_eq!(
+            expenses_csv(&rows),
+            "Date,Category,Description,Client,Invoice Number,Amount\r\n\
+             \"2025-02-01\",\"Insurance\",\"Liability cover 2025\",\"\",\"\",\"129.00\"\r\n\
+             \"2025-02-03\",\"Vehicle (other than mileage)\",\"Vehicle (other than mileage)\",\"Bo\",\"\",\"12.50\"\r\n\
+             \"2025-02-04\",\"Marketing\",\"'=HYPERLINK(\"\"http://example.test\"\")\",\"\",\"\",\"20.00\"\r\n\
+             \"2025-02-05\",\"Other\",\"'-tab first\",\"\",\"\",\"1.00\"\r\n"
+        );
+        assert_eq!(
+            quickbooks_csv(&[], &rows[..2]),
+            "Date,Description,Amount\r\n\
+             \"01/02/2025\",\"Liability cover 2025\",\"-129.00\"\r\n\
+             \"03/02/2025\",\"Vehicle (other than mileage), Bo\",\"-12.50\"\r\n"
+        );
+    }
+
+    #[test]
+    fn quickbooks_descriptions_drop_tabs_and_other_control_characters() {
+        let income = [IncomeRow {
+            date_paid: date("2025-03-15"),
+            invoice_number: Some("INV\t0009".into()),
+            client: Some("\tBo\u{0}Chen\u{1b}".into()),
+            subtotal: d("10"),
+            sales_tax: d("0"),
+            total: d("10"),
+            paid_online: false,
+        }];
+        assert_eq!(
+            quickbooks_csv(&income, &[]),
+            "Date,Description,Amount\r\n\
+             \"15/03/2025\",\"Payment for invoice INV 0009, Bo Chen\",\"10.00\"\r\n"
         );
     }
 }
