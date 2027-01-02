@@ -128,7 +128,7 @@ export default function InvoiceBuilder() {
   // Overdue as saved, on the account's clock (the invoice list's rule).
   const { timezone } = useAppSettings();
   const late = isNew ? null : daysOverdue(savedDue, savedStatus, zonedDateStrOffset(timezone, 0));
-  const { copyReminder, dialog: reminderDialog } = useCopyReminder();
+  const { copyReminder, busyId: reminderBusyId, dialog: reminderDialog } = useCopyReminder();
   const presetsRef = useRef<HTMLDivElement>(null);
   const createdFromRef = useRef<string | null>(null); // StrictMode runs effects twice: POST once per source
 
@@ -483,12 +483,13 @@ export default function InvoiceBuilder() {
                 </div>
               </div>
               <button
-                onClick={() => void copyReminder(Number(id))}
+                onClick={() => { if (reminderBusyId === null) void copyReminder(Number(id)); }}
                 disabled={saving || emailing}
-                className="shrink-0 text-xs font-semibold text-navy px-3 py-2 rounded-xl border border-gray-200 bg-white hover:bg-blue-light transition-colors disabled:opacity-60"
-                style={{ minHeight: 'auto' }}
+                aria-busy={reminderBusyId !== null}
+                aria-disabled={reminderBusyId !== null || undefined}
+                className="shrink-0 text-xs font-semibold text-navy px-3 py-2 rounded-xl border border-gray-200 bg-white hover:bg-blue-light transition-colors disabled:opacity-60 aria-disabled:opacity-60 aria-disabled:cursor-wait"
               >
-                📋 Copy reminder
+                {reminderBusyId !== null ? '📋 Copying…' : '📋 Copy reminder'}
               </button>
             </div>
           )}

@@ -91,3 +91,36 @@ test('the dashboard\'s overdue alert opens the overdue invoices, and a reminder 
   await expect(page.getByText('$50.00')).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('a list that fails to load says so on any tab, never "No overdue invoices"', async ({ page, chef }) => {
+  const client = await chef.api('POST', '/api/clients', { name: 'Okoro Household' });
+  const res = await chef.api('POST', '/api/invoices', {
+    client_id: client.body.id, status: 'draft',
+    line_items: [{ description: 'Dinner party', quantity: 1, unit_price: 80 }],
+  });
+  expect(res.status, JSON.stringify(res.body)).toBe(201);
+
+  // The invoice list's request fails (as it does offline); every other call goes through.
+  let failing = true;
+  await page.route(url => url.pathname === '/api/invoices', (route) =>
+    failing ? route.abort('internetdisconnected') : route.fallback());
+
+  await page.goto('/invoices?status=overdue');
+  const error = page.getByRole('alert').filter({ hasText: "Couldn't load invoices. Check your connection and try again." });
+  await expect(error).toBeVisible();
+  await expect(page.getByText('No overdue invoices')).toHaveCount(0);
+  await expect(page.getByText('✅')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'All', exact: true }).click();
+  await expect(error).toBeVisible();
+  await expect(page.getByText('No invoices yet')).toHaveCount(0);
+
+  // Try again, once the connection is back, loads the list.
+  failing = false;
+  await error.getByRole('button', { name: 'Try again' }).click();
+  await expect(error).toHaveCount(0);
+  await expect(page.getByText('Okoro Household')).toBeVisible();
+  await expect(page.getByText('$80.00')).toBeVisible();
+  await page.getByRole('button', { name: 'Overdue', exact: true }).click();
+  await expect(page.getByText('No overdue invoices')).toBeVisible();
+});

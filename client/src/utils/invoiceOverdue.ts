@@ -3,7 +3,7 @@
 
 import type { InvoiceListItem } from '../types';
 import { fmtSessionDate } from './dateUtils';
-import { fmtCents, toCents } from './money';
+import { fmtCentsGrouped, toCents } from './money';
 import { plural } from './plural';
 
 /**
@@ -44,9 +44,26 @@ export function daysOverdue(due: string | null | undefined, status: string | nul
 /** "1 day overdue" / "12 days overdue". */
 export const overdueLabel = (days: number): string => `${plural(days, 'day', 'days')} overdue`;
 
-/** The first word of a client's name ("Maria" for "Maria Okoro"), or ''. */
-export function firstName(name: string | null | undefined): string {
-  return (name ?? '').trim().split(/\s+/)[0] ?? '';
+/** Titles that don't make a greeting on their own ("Hi Dr," reads wrong). */
+const TITLES = new Set(['dr', 'mr', 'mrs', 'ms', 'mx']);
+/** Words that mark a household or a business rather than a person. */
+const GROUP_WORDS = new Set(['household', 'family', 'llc', 'inc', 'corp', 'ltd']);
+
+/**
+ * The name to greet a client by: their first name ("Maria" for "Maria
+ * Okoro"), or the whole name when the first word is a title or initial
+ * ("Dr. Maria Okoro", "J. Okoro") or the name is a household or a business
+ * ("Okoro Household", "Fig & Thyme LLC"). '' without a name.
+ */
+export function greetingName(name: string | null | undefined): string {
+  const words = (name ?? '').trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return '';
+  const bare = (w: string) => w.toLowerCase().replace(/[.,]+$/, '');
+  const first = words[0];
+  if (first.endsWith('.') || TITLES.has(bare(first)) || words.some(w => GROUP_WORDS.has(bare(w)))) {
+    return words.join(' ');
+  }
+  return first;
 }
 
 export interface ReminderInput {
@@ -66,8 +83,8 @@ export interface ReminderInput {
  * email or text. Nothing is sent from the app.
  */
 export function reminderText({ clientName, invoiceNumber, amountDue, dueDate, link, signOff }: ReminderInput): string {
-  const name = firstName(clientName);
-  const amount = fmtCents(toCents(amountDue ?? 0));
+  const name = greetingName(clientName);
+  const amount = fmtCentsGrouped(toCents(amountDue ?? 0));
   const due = dueDate ? fmtSessionDate(dueDate, 'MMMM d, yyyy', '') : '';
   const lines = [
     `Hi ${name || 'there'},`,
@@ -84,23 +101,44 @@ export function reminderText({ clientName, invoiceNumber, amountDue, dueDate, li
   return lines.join('\n');
 }
 
+/** What fetchInvoiceList resolves when the list couldn't be loaded. */
+export const LIST_LOAD_FAILED = 'failed' as const;
+
 /**
  * GET /api/invoices for a filter. Resolves null when `signal` was aborted
  * (the filter changed while it was loading), so a late reply for an old
- * filter never replaces the current list; [] when the request fails.
+ * filter never replaces the current list; LIST_LOAD_FAILED when the request
+ * fails or the reply isn't a list, so a failure never reads as "no invoices".
  */
 export async function fetchInvoiceList(
   filter: InvoiceFilter,
   signal: AbortSignal,
   fetchImpl: typeof fetch = fetch,
-): Promise<InvoiceListItem[] | null> {
+): Promise<InvoiceListItem[] | typeof LIST_LOAD_FAILED | null> {
   const q = filter !== 'all' ? `?status=${filter}` : '';
   try {
     const r = await fetchImpl(`/api/invoices${q}`, { signal });
-    const data: unknown = r.ok ? await r.json() : [];
+    const data: unknown = r.ok ? await r.json() : null;
     if (signal.aborted) return null;
-    return Array.isArray(data) ? data as InvoiceListItem[] : [];
+    return Array.isArray(data) ? data as InvoiceListItem[] : LIST_LOAD_FAILED;
   } catch {
-    return signal.aborted ? null : [];
+    return signal.aborted ? null : LIST_LOAD_FAILED;
   }
+}
+
+/** What the invoice list shows. */
+export type InvoiceListView = 'loading' | 'failed' | 'no-overdue' | 'no-invoices' | 'list';
+
+/**
+ * Which state the invoice list is in. A failed load says so on every tab:
+ * it is never shown as the empty Overdue ("✅ No overdue invoices") or
+ * empty All state.
+ */
+export function invoiceListView(
+  { loading, failed, count, filter }: { loading: boolean; failed: boolean; count: number; filter: InvoiceFilter },
+): InvoiceListView {
+  if (loading) return 'loading';
+  if (failed) return 'failed';
+  if (count > 0) return 'list';
+  return filter === 'overdue' ? 'no-overdue' : 'no-invoices';
 }

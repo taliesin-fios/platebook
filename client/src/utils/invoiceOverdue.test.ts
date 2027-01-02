@@ -4,7 +4,8 @@
 import { describe, expect, it } from 'vitest';
 import { zonedDateStrOffset } from './dateUtils';
 import {
-  INVOICE_FILTERS, daysOverdue, fetchInvoiceList, firstName, invoiceFilterFromParam, overdueLabel, reminderText,
+  INVOICE_FILTERS, LIST_LOAD_FAILED, daysOverdue, fetchInvoiceList, greetingName, invoiceFilterFromParam, invoiceListView,
+  overdueLabel, reminderText,
 } from './invoiceOverdue';
 
 describe('invoiceFilterFromParam', () => {
@@ -78,7 +79,7 @@ describe('reminderText', () => {
     expect(reminderText(base)).toBe([
       'Hi Maria,',
       '',
-      'Just a friendly reminder that invoice INV-0012 for $1240.50 was due on December 10, 2026. You can view it here:',
+      'Just a friendly reminder that invoice INV-0012 for $1,240.50 was due on December 10, 2026. You can view it here:',
       'https://app.example.test/invoice/12?token=abc',
       '',
       "If you've already paid, thank you, and please ignore this note.",
@@ -94,17 +95,49 @@ describe('reminderText', () => {
     expect(text.endsWith('Thank you,')).toBe(true);
   });
 
+  it('writes the amount with thousands separators', () => {
+    expect(reminderText({ ...base, amountDue: '12345.6' })).toContain('for $12,345.60 was due');
+    expect(reminderText({ ...base, amountDue: 1000000 })).toContain('for $1,000,000.00 was due');
+    expect(reminderText({ ...base, amountDue: 999.99 })).toContain('for $999.99 was due');
+  });
+
+  it('greets a household, a business or a titled name by the whole name', () => {
+    expect(reminderText({ ...base, clientName: 'Okoro Household' }).startsWith('Hi Okoro Household,\n')).toBe(true);
+    expect(reminderText({ ...base, clientName: 'Dr. Maria Okoro' }).startsWith('Hi Dr. Maria Okoro,\n')).toBe(true);
+  });
+
   it('rounds the amount to cents like the server and copes with a missing due date', () => {
     const text = reminderText({ ...base, amountDue: '99.995', dueDate: null });
     expect(text).toContain('invoice INV-0012 for $100.00 is still open. You can view it here:');
   });
 });
 
-describe('firstName', () => {
-  it('is the first word of the name', () => {
-    expect(firstName('  Maria   Okoro ')).toBe('Maria');
-    expect(firstName('Okoro Household')).toBe('Okoro');
-    expect(firstName(null)).toBe('');
+describe('greetingName', () => {
+  it('is the first word of a person\'s name', () => {
+    expect(greetingName('  Maria   Okoro ')).toBe('Maria');
+    expect(greetingName('Maria')).toBe('Maria');
+    expect(greetingName('Maria & Sam Okoro')).toBe('Maria');
+    expect(greetingName(null)).toBe('');
+    expect(greetingName('   ')).toBe('');
+  });
+
+  it('is the whole name after a title or an initial', () => {
+    for (const name of ['Dr. Maria Okoro', 'Dr Maria Okoro', 'MR Sam Okoro', 'Mrs. Okoro', 'Ms Okoro', 'Mx. Sam Okoro', 'J. Okoro']) {
+      expect(greetingName(name)).toBe(name);
+    }
+    expect(greetingName('  Dr.   Maria Okoro ')).toBe('Dr. Maria Okoro');
+  });
+
+  it('is the whole name for a household, a family or a business', () => {
+    for (const name of ['Okoro Household', 'The Okoro Family', 'Fig & Thyme LLC', 'Fig & Thyme, LLC', 'Acme Inc.', 'Acme Corp', 'Acme Ltd', 'okoro household']) {
+      expect(greetingName(name)).toBe(name);
+    }
+  });
+
+  it('keeps names that only start like one of those words', () => {
+    expect(greetingName('Drew Okoro')).toBe('Drew');
+    expect(greetingName('Msimang Okoro')).toBe('Msimang');
+    expect(greetingName('Inca Familyname')).toBe('Inca');
   });
 });
 
@@ -123,7 +156,7 @@ describe('fetchInvoiceList', () => {
     // Two requests in flight: "all", then "overdue". "all" answers last.
     const pending: Array<(r: Response) => void> = [];
     const fake = (() => new Promise<Response>(resolve => pending.push(resolve))) as unknown as typeof fetch;
-    const shown: unknown[][] = [];
+    const shown: unknown[] = [];
     const load = (filter: 'all' | 'overdue') => {
       const ctrl = new AbortController();
       const done = fetchInvoiceList(filter, ctrl.signal, fake).then(rows => { if (rows) shown.push(rows); });
@@ -139,13 +172,50 @@ describe('fetchInvoiceList', () => {
     expect(shown).toEqual([[{ id: 2 }]]);
   });
 
-  it('returns null when aborted before an error, and [] for a failed request', async () => {
+  it('returns null when aborted before an error, and LIST_LOAD_FAILED for a failed request', async () => {
     const failing = (async () => { throw new Error('offline'); }) as unknown as typeof fetch;
-    expect(await fetchInvoiceList('all', new AbortController().signal, failing)).toEqual([]);
+    expect(await fetchInvoiceList('all', new AbortController().signal, failing)).toBe(LIST_LOAD_FAILED);
+    expect(await fetchInvoiceList('overdue', new AbortController().signal, failing)).toBe(LIST_LOAD_FAILED);
     const gone = new AbortController();
     gone.abort();
     expect(await fetchInvoiceList('all', gone.signal, failing)).toBeNull();
     const broken = (async () => reply({ error: 'x' }, false)) as unknown as typeof fetch;
-    expect(await fetchInvoiceList('all', new AbortController().signal, broken)).toEqual([]);
+    expect(await fetchInvoiceList('all', new AbortController().signal, broken)).toBe(LIST_LOAD_FAILED);
+    expect(await fetchInvoiceList('overdue', new AbortController().signal, broken)).toBe(LIST_LOAD_FAILED);
+    // A 200 that isn't a list is a failure too, not "no invoices".
+    const odd = (async () => reply({ rows: [] })) as unknown as typeof fetch;
+    expect(await fetchInvoiceList('overdue', new AbortController().signal, odd)).toBe(LIST_LOAD_FAILED);
+    const notJson = (async () => new Response('<html>', { status: 200 })) as unknown as typeof fetch;
+    expect(await fetchInvoiceList('all', new AbortController().signal, notJson)).toBe(LIST_LOAD_FAILED);
+  });
+
+  it('still returns an empty list when there really are none', async () => {
+    const none = (async () => reply([])) as unknown as typeof fetch;
+    expect(await fetchInvoiceList('overdue', new AbortController().signal, none)).toEqual([]);
+  });
+});
+
+describe('invoiceListView', () => {
+  const view = (over: Partial<Parameters<typeof invoiceListView>[0]>) =>
+    invoiceListView({ loading: false, failed: false, count: 0, filter: 'all', ...over });
+
+  it('says the load failed on the Overdue tab, never "No overdue invoices"', () => {
+    expect(view({ failed: true, filter: 'overdue' })).toBe('failed');
+  });
+
+  it('says the load failed on the All tab, never "No invoices yet"', () => {
+    expect(view({ failed: true, filter: 'all' })).toBe('failed');
+  });
+
+  it('says the load failed on every other tab too', () => {
+    for (const filter of INVOICE_FILTERS) expect(view({ failed: true, filter })).toBe('failed');
+  });
+
+  it('shows the empty states only after a load that worked', () => {
+    expect(view({ filter: 'overdue' })).toBe('no-overdue');
+    expect(view({ filter: 'all' })).toBe('no-invoices');
+    expect(view({ filter: 'paid' })).toBe('no-invoices');
+    expect(view({ filter: 'overdue', count: 2 })).toBe('list');
+    expect(view({ loading: true, failed: true, filter: 'overdue' })).toBe('loading');
   });
 });

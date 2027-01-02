@@ -11,7 +11,8 @@ import { useCopyReminder } from '../components/CopyReminder';
 import type { InvoiceListItem } from '../types';
 import { pressable } from '../utils/keyboardActivate';
 import {
-  INVOICE_FILTERS, daysOverdue, fetchInvoiceList, invoiceFilterFromParam, overdueLabel, type InvoiceFilter,
+  INVOICE_FILTERS, LIST_LOAD_FAILED, daysOverdue, fetchInvoiceList, invoiceFilterFromParam, invoiceListView, overdueLabel,
+  type InvoiceFilter,
 } from '../utils/invoiceOverdue';
 
 const STATUS_CONFIG: Record<string, { label: string; bg: string; text: string }> = {
@@ -40,7 +41,10 @@ export default function Invoices() {
     setSearchParams(f === 'all' ? {} : { status: f }, { replace: true });
   const [invoices, setInvoices]   = useState<InvoiceListItem[]>([]);
   const [loading,  setLoading]    = useState(true);
-  const { copyReminder, dialog }  = useCopyReminder();
+  const [failed,   setFailed]     = useState(false);
+  // Bumped by "Try again" to load the same filter again.
+  const [attempt,  setAttempt]    = useState(0);
+  const { copyReminder, busyId, dialog } = useCopyReminder();
   // The account's today, as the server's overdue count uses (not the device's).
   const today = zonedDateStrOffset(timezone, 0);
 
@@ -50,11 +54,18 @@ export default function Invoices() {
     setLoading(true);
     void fetchInvoiceList(filter, ctrl.signal).then(rows => {
       if (rows === null) return;
-      setInvoices(rows);
+      if (rows === LIST_LOAD_FAILED) {
+        setInvoices([]);
+        setFailed(true);
+      } else {
+        setInvoices(rows);
+        setFailed(false);
+      }
       setLoading(false);
     });
     return () => ctrl.abort();
-  }, [filter]);
+  }, [filter, attempt]);
+  const view = invoiceListView({ loading, failed, count: invoices.length, filter });
 
   return (
     <div className="page">
@@ -90,15 +101,24 @@ export default function Invoices() {
       </div>
 
       <div className="px-4 pt-4 space-y-3 pb-24">
-        {loading ? (
+        {view === 'loading' ? (
           [1,2,3].map(i => <div key={i} className="skeleton h-20 rounded-2xl" />)
-        ) : invoices.length === 0 && filter === 'overdue' ? (
+        ) : view === 'failed' ? (
+          <div className="card text-center py-12" role="alert">
+            <div className="text-gray-500 font-medium mb-4">
+              Couldn&apos;t load invoices. Check your connection and try again.
+            </div>
+            <button onClick={() => setAttempt(a => a + 1)} className="btn-primary text-sm px-4 py-2">
+              Try again
+            </button>
+          </div>
+        ) : view === 'no-overdue' ? (
           <div className="card text-center py-12">
             <div className="text-3xl mb-3">✅</div>
             <div className="text-gray-500 font-medium mb-1">No overdue invoices</div>
             <div className="text-xs text-gray-400">Every sent invoice is paid or not due yet</div>
           </div>
-        ) : invoices.length === 0 ? (
+        ) : view === 'no-invoices' ? (
           <div className="card text-center py-12">
             <div className="text-3xl mb-3">🧾</div>
             <div className="text-gray-500 font-medium mb-1">No invoices yet</div>
@@ -115,14 +135,17 @@ export default function Invoices() {
             const cfg = STATUS_CONFIG[inv.status] || STATUS_CONFIG.draft;
             const late = daysOverdue(inv.due_date, inv.status, today);
             const number = inv.invoice_number || `INV-${inv.id}`;
+            const copying = busyId === inv.id;
             return (
+              // The card opens the invoice when clicked anywhere but its
+              // action; keyboard and screen readers get the pressable part
+              // below, with Copy reminder beside it rather than inside it.
               <div
                 key={inv.id}
-                {...pressable}
                 className="card cursor-pointer hover:shadow-card-hover transition-shadow"
                 onClick={() => navigate(`/invoices/${inv.id}`)}
               >
-                <div className="flex items-start justify-between gap-3">
+                <div {...pressable} className="flex items-start justify-between gap-3 rounded-xl">
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 mb-0.5">
                       <span className="text-sm font-bold text-navy">
@@ -173,13 +196,14 @@ export default function Invoices() {
                 {late !== null && (
                   <div className="mt-2 pt-2 border-t border-gray-100 flex justify-end">
                     <button
-                      onClick={e => { e.stopPropagation(); void copyReminder(inv.id); }}
-                      aria-label={`Copy reminder for ${number}`}
+                      onClick={e => { e.stopPropagation(); if (!copying) void copyReminder(inv.id); }}
+                      aria-label={copying ? `Copying reminder for ${number}` : `Copy reminder for ${number}`}
+                      aria-busy={copying}
+                      aria-disabled={copying}
                       title="Copy a short payment reminder with the client's invoice link, to paste into your own email or text. Nothing is sent."
-                      className="text-xs font-semibold text-navy px-3 py-1.5 rounded-full border border-gray-200 bg-warm-white hover:bg-blue-light transition-colors"
-                      style={{ minHeight: 'auto' }}
+                      className="text-xs font-semibold text-navy px-3 rounded-full border border-gray-200 bg-warm-white hover:bg-blue-light transition-colors aria-disabled:opacity-60 aria-disabled:cursor-wait"
                     >
-                      📋 Copy reminder
+                      {copying ? '📋 Copying…' : '📋 Copy reminder'}
                     </button>
                   </div>
                 )}

@@ -8,6 +8,7 @@ import { apiCall, errorMessage } from '../hooks/useApi';
 import { APP_NAME } from '../constants';
 import type { ClientLink, Invoice } from '../types';
 import { reminderText } from '../utils/invoiceOverdue';
+import { startCopy } from '../utils/clipboard';
 
 /** The reminder for a saved invoice, from the server's copy of it and the client's link. */
 async function loadReminder(invoiceId: number): Promise<string> {
@@ -55,39 +56,60 @@ function ReminderTextDialog({ text, onClose }: { text: string; onClose: () => vo
 
 /**
  * "Copy reminder" for an overdue invoice: puts a short, polite payment
- * reminder (client's first name, invoice number, amount, due date and the
- * client's invoice link) on the clipboard for the chef to paste themselves.
- * Nothing is sent. Where the clipboard isn't available it opens a dialog
- * with the text to select instead. Render `dialog` somewhere on the page.
+ * reminder (client's name, invoice number, amount, due date and the client's
+ * invoice link) on the clipboard for the chef to paste themselves. Nothing is
+ * sent. Where the clipboard isn't available it opens a dialog with the text
+ * to select instead. Render `dialog` somewhere on the page; `busyId` is the
+ * invoice whose reminder is being made, for its button's "Copying…" state.
+ *
+ * Call `copyReminder` straight from the tap handler: the copy starts in the
+ * same tick (Safari only allows it there) and fills in once the text loads.
  */
-export function useCopyReminder(): { copyReminder: (invoiceId: number) => Promise<void>; dialog: ReactNode } {
+export function useCopyReminder(): {
+  copyReminder: (invoiceId: number) => Promise<void>;
+  busyId: number | null;
+  dialog: ReactNode;
+} {
   const { show } = useToast();
   const [manual, setManual] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<number | null>(null);
   const busy = useRef(false);
 
   const copyReminder = useCallback(async (invoiceId: number) => {
     if (busy.current) return;
     busy.current = true;
+    setBusyId(invoiceId);
     try {
+      const loading = loadReminder(invoiceId);
+      // No await before this: it has to run inside the tap.
+      const copy = startCopy(loading);
       let text: string;
       try {
-        text = await loadReminder(invoiceId);
+        text = await loading;
       } catch (err) {
         show(`Could not make the reminder: ${errorMessage(err)}`, 'error');
         return;
       }
+      const copied = () => show('Reminder copied. Paste it into your email or text. Nothing was sent.', 'success');
       try {
-        if (!navigator.clipboard?.writeText) throw new Error('no clipboard');
-        await navigator.clipboard.writeText(text);
-        show('Reminder copied. Paste it into your email or text. Nothing was sent.', 'success');
-      } catch {
-        setManual(text);
+        await copy.done;
+        copied();
+        return;
+      } catch { /* try writeText, then the dialog */ }
+      if (copy.method === 'write' && navigator.clipboard?.writeText) {
+        try {
+          await navigator.clipboard.writeText(text);
+          copied();
+          return;
+        } catch { /* the dialog */ }
       }
+      setManual(text);
     } finally {
       busy.current = false;
+      setBusyId(null);
     }
   }, [show]);
 
   const dialog = manual !== null ? <ReminderTextDialog text={manual} onClose={() => setManual(null)} /> : null;
-  return { copyReminder, dialog };
+  return { copyReminder, busyId, dialog };
 }
