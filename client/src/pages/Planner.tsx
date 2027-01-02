@@ -5,7 +5,9 @@ import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router';
 import PageHeader from '../components/PageHeader';
 import { useToast } from '../components/Toast';
-import { localTodayStr } from '../utils/dateUtils';
+import { useAppSettings } from '../App';
+import { zonedDateStrOffset } from '../utils/dateUtils';
+import { plannerCsv, plannerCsvFilename } from '../utils/plannerCsv';
 import { downloadServerPdf, pdfFilename } from '../utils/serverPdf';
 import { errorMessage } from '../hooks/useApi';
 import type { Id, PlannerResponse, Recipe } from '../types';
@@ -26,6 +28,7 @@ const SECTION_ICONS: Record<string, string> = {
 export default function Planner() {
   const navigate = useNavigate();
   const { show } = useToast();
+  const { timezone } = useAppSettings();
 
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [selected, setSelected] = useState(new Set<Id>());
@@ -99,18 +102,12 @@ export default function Planner() {
   // ── Export CSV ─────────────────────────────────────────────────────────
   const exportCSV = () => {
     if (!ingredientData?.sections?.length) return;
-    const lines = ['Name,Quantity,Store Section,Dishes'];
-    for (const sec of ingredientData.sections) {
-      for (const item of sec.items) {
-        const dishes = item.source_dishes.join('; ').replace(/"/g, '""');
-        lines.push(`"${item.name}","${item.quantity}","${sec.section}","${dishes}"`);
-      }
-    }
-    const blob = new Blob([lines.join('\n')], { type: 'text/csv' });
+    const blob = new Blob([plannerCsv(ingredientData.sections)], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `planner-${new Date().toISOString().slice(0, 10)}.csv`;
+    // Today on the account's clock (Settings → time zone), not UTC's date.
+    a.download = plannerCsvFilename(zonedDateStrOffset(timezone, 0));
     a.click();
     URL.revokeObjectURL(url);
     show('CSV downloaded', 'success');
@@ -120,8 +117,8 @@ export default function Planner() {
   const exportPDF = async () => {
     if (!ingredientData?.sections?.length) return;
     try {
-      // The browser's local date, for the "Generated" line and the filename
-      const today = localTodayStr();
+      // The account's date (as the CSV uses), for the "Generated" line and the filename
+      const today = zonedDateStrOffset(timezone, 0);
       const query = new URLSearchParams({
         recipe_ids: [...selected].join(','),
         serving_size: String(servingSize),

@@ -345,8 +345,9 @@ pub async fn plan(
 }
 
 /// GET /api/planner/pdf?recipe_ids=1,2,3&serving_size=4&date=YYYY-MM-DD:
-/// the ingredient list as a PDF. `date` is the browser's local date for the
-/// "Generated" line (UTC today when absent or invalid).
+/// the ingredient list as a PDF. `date` is the client's today on the
+/// account's clock for the "Generated" line (the account's today, from
+/// `accounts::local_clock`, when absent or invalid).
 async fn planner_pdf(
     State(state): State<AppState>,
     mut t: Tenant,

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-PolyForm-Shield-1.0.0
 // Copyright (c) 2026 taliesin-fios. Platebook: https://github.com/taliesin-fios/platebook
 
-import type { BusinessExpense, BusinessExpenseCategory } from '../types';
+import type { BusinessExpense, BusinessExpenseCategory, ClientListItem } from '../types';
 import { toCents } from './money';
 
 /**
@@ -46,6 +46,42 @@ export const emptyExpenseForm = (today: string): ExpenseForm => ({
   amount: '',
   client_id: '',
 });
+
+/** The server takes years from 2000. */
+export const MIN_EXPENSE_YEAR = 2000;
+
+/**
+ * The last year the list pages to: next year, so an expense dated ahead
+ * (a January renewal paid for in advance) can still be found and edited.
+ */
+export const lastExpenseYear = (thisYear: number): number => thisYear + 1;
+
+/**
+ * The date a new expense starts with while `year` is shown: `today` (the
+ * account's date) in this year, the last day of an earlier year, the first
+ * day of a later one.
+ */
+export function defaultExpenseDate(year: number, today: string): string {
+  const thisYear = Number(today.slice(0, 4));
+  if (year === thisYear) return today;
+  return year < thisYear ? `${year}-12-31` : `${year}-01-01`;
+}
+
+/**
+ * The client picker's choices: the active clients, plus the expense's own
+ * client when it has since been removed (the list only has active ones), so
+ * editing doesn't show a blank picker or drop the client.
+ */
+export function clientChoices(
+  clients: ReadonlyArray<Pick<ClientListItem, 'id' | 'name'>>,
+  current: { client_id: string; client_name: string | null } | null,
+): { value: string; label: string }[] {
+  const choices = clients.map(c => ({ value: String(c.id), label: c.name }));
+  if (current && current.client_id !== '' && !choices.some(c => c.value === current.client_id)) {
+    choices.push({ value: current.client_id, label: `${current.client_name || 'Client'} (removed)` });
+  }
+  return choices;
+}
 
 /** The form filled from a saved expense, for editing. */
 export const formFromExpense = (e: BusinessExpense): ExpenseForm => ({

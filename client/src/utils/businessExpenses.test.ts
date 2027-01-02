@@ -4,8 +4,8 @@
 import { describe, expect, it } from 'vitest';
 import type { BusinessExpense } from '../types';
 import {
-  EXPENSE_CATEGORIES, amountCents, categoryLabel, emptyExpenseForm, expenseBody, expenseFormError,
-  formFromExpense, totalCents,
+  EXPENSE_CATEGORIES, amountCents, categoryLabel, clientChoices, defaultExpenseDate, emptyExpenseForm, expenseBody,
+  expenseFormError, formFromExpense, lastExpenseYear, totalCents,
 } from './businessExpenses';
 
 const saved: BusinessExpense = {
@@ -72,5 +72,34 @@ describe('expense form and body', () => {
   it('totals amounts in whole cents', () => {
     expect(totalCents([{ amount_cents: 10 }, { amount_cents: 20 }, { amount_cents: 12950 }])).toBe(12980);
     expect(totalCents([])).toBe(0);
+  });
+});
+
+describe('the year shown and a new expense\'s date', () => {
+  it('pages up to next year, so an expense dated ahead stays reachable', () => {
+    expect(lastExpenseYear(2026)).toBe(2027);
+  });
+
+  it('starts on today this year, the last day of an earlier year, the first day of a later one', () => {
+    expect(defaultExpenseDate(2026, '2026-07-04')).toBe('2026-07-04');
+    expect(defaultExpenseDate(2025, '2026-07-04')).toBe('2025-12-31');
+    expect(defaultExpenseDate(2027, '2026-07-04')).toBe('2027-01-01');
+  });
+});
+
+describe('clientChoices', () => {
+  const clients = [{ id: 3, name: 'Bo Chen' }, { id: 5, name: 'Jo' }];
+
+  it('lists the active clients', () => {
+    expect(clientChoices(clients, null)).toEqual([{ value: '3', label: 'Bo Chen' }, { value: '5', label: 'Jo' }]);
+    expect(clientChoices(clients, { client_id: '5', client_name: 'Jo' })).toHaveLength(2);
+    expect(clientChoices(clients, { client_id: '', client_name: null })).toHaveLength(2);
+  });
+
+  it("adds the expense's own client when it has been removed", () => {
+    expect(clientChoices(clients, { client_id: '9', client_name: 'Ana' }).at(-1))
+      .toEqual({ value: '9', label: 'Ana (removed)' });
+    expect(clientChoices([], { client_id: '9', client_name: null }))
+      .toEqual([{ value: '9', label: 'Client (removed)' }]);
   });
 });

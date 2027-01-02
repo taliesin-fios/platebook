@@ -41,6 +41,13 @@ test('a chef adds, edits and deletes an other business expense, and Profit & Los
   await expect(pnl.getByRole('row', { name: /^Total/ })).toContainText('-$129.50');
   await expectNoSidewaysScroll(page);
 
+  // Edit and Delete are 44 px tap targets at phone width.
+  for (const name of ['Edit Liability cover, $129.50', 'Delete Liability cover, $129.50']) {
+    const box = await card.getByRole('button', { name }).boundingBox();
+    expect(box?.height, name).toBeGreaterThanOrEqual(44);
+    expect(box?.width, name).toBeGreaterThanOrEqual(44);
+  }
+
   // Edit the amount.
   await card.getByRole('button', { name: 'Edit Liability cover, $129.50' }).click();
   const edit = card.getByRole('form', { name: 'Edit expense' });

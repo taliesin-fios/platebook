@@ -347,14 +347,30 @@ pub fn csv_field(v: &str) -> String {
 
 /// `v` on one line: every run of line breaks, tabs, other control
 /// characters and the Unicode line and paragraph separators becomes one
-/// space, and the ends are trimmed. For text that a reader (QuickBooks, a
-/// spreadsheet cell) takes as one line.
+/// space, and the ends are trimmed. Unicode bidirectional controls
+/// ([`is_bidi_control`]) are dropped, so a description can't reorder how
+/// the rest of a line or a file reads. For text that a reader (QuickBooks,
+/// a spreadsheet cell) takes as one line.
 pub fn one_line(v: &str) -> String {
-    v.split(|c: char| c.is_control() || c == '\u{2028}' || c == '\u{2029}')
+    v.chars()
+        .filter(|&c| !is_bidi_control(c))
+        .collect::<String>()
+        .split(|c: char| c.is_control() || c == '\u{2028}' || c == '\u{2029}')
         .map(str::trim)
         .filter(|part| !part.is_empty())
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// The Unicode bidirectional formatting characters: embeddings and
+/// overrides (U+202A to U+202E), isolates (U+2066 to U+2069) and the
+/// left-to-right, right-to-left and Arabic letter marks (U+200E, U+200F,
+/// U+061C). They aren't control characters to [`char::is_control`].
+fn is_bidi_control(c: char) -> bool {
+    matches!(
+        c,
+        '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}' | '\u{061C}'
+    )
 }
 
 /// A quoted CSV field for server-generated values (numbers, dates): no
@@ -451,6 +467,29 @@ mod tests {
         // Unicode line and paragraph separators are not control characters
         // but still break a line in some readers.
         assert_eq!(one_line("a\u{2028}b\u{2029}c\u{85}d"), "a b c d");
+    }
+
+    #[test]
+    fn one_line_drops_bidirectional_controls() {
+        // A right-to-left override would show "exe.txt" as "txt.exe".
+        assert_eq!(one_line("invoice\u{202E}txt.exe"), "invoicetxt.exe");
+        for c in [
+            '\u{202A}', '\u{202B}', '\u{202C}', '\u{202D}', '\u{202E}', '\u{2066}', '\u{2067}',
+            '\u{2068}', '\u{2069}', '\u{200E}', '\u{200F}', '\u{061C}',
+        ] {
+            assert_eq!(
+                one_line(&format!("{c}Stand{c} mixer{c}")),
+                "Stand mixer",
+                "{c:?}"
+            );
+        }
+        // Only marks: nothing left.
+        assert_eq!(one_line("\u{200F}\u{2066} \u{2069}"), "");
+        // Other format characters and right-to-left text itself stay.
+        assert_eq!(
+            one_line("caf\u{e9} \u{5e9}\u{5dc}\u{5d5}\u{5dd} a\u{200D}b"),
+            "caf\u{e9} \u{5e9}\u{5dc}\u{5d5}\u{5dd} a\u{200D}b"
+        );
     }
 
     #[test]
