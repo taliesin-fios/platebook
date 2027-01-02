@@ -15,14 +15,17 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const money = (n: number) =>
   `${n < 0 ? '-' : ''}$${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-/** Monthly profit and loss for tax time: cash basis, with a CSV download. */
-export default function ProfitLoss() {
+/**
+ * Monthly profit and loss for tax time: cash basis, with a CSV download.
+ * A change of `refreshKey` loads the report again (after an expense is saved).
+ */
+export default function ProfitLoss({ refreshKey = 0 }: { refreshKey?: number }) {
   // null until the first answer, so the server picks "this year" in the account's time zone
   const [year, setYear] = useState<number | null>(null);
   const [thisYear, setThisYear] = useState<number | null>(null);
   const { data, loading, error, refetch } = useApi<PnlReport>(
     `/api/costs/pnl${year ? `?year=${year}` : ''}`,
-    [year],
+    [year, refreshKey],
   );
   if (data && thisYear === null) setThisYear(data.year);
 
@@ -48,8 +51,9 @@ export default function ProfitLoss() {
         </div>
       </div>
       <p className="text-xs text-gray-400 mb-3">
-        Paid invoices by the month they were paid, less ingredient costs of sessions held that month
-        and the materials cost of paid invoices without a session, such as cake orders.
+        Paid invoices by the month they were paid, less ingredient costs of sessions held that month,
+        the materials cost of paid invoices without a session, such as cake orders, and your other
+        business expenses by the date you paid them.
         Mileage is each session&apos;s miles at your mileage rate for the year. Sales tax collected is
         shown apart and isn&apos;t income.
       </p>
@@ -64,13 +68,16 @@ export default function ProfitLoss() {
 
 /**
  * One year's report: the monthly table, the notes under it and the CSV link.
- * The Mileage column shows once the year has miles; Net is then after mileage,
- * and the net before mileage is listed under the table. When the year has
- * miles but no mileage rate, it offers to set that year's rate.
+ * The Other column shows once the year has other business expenses; Net
+ * always takes them off. The Mileage column shows once the year has miles;
+ * Net is then after mileage, and the net before mileage is listed under the
+ * table. When the year has miles but no mileage rate, it offers to set that
+ * year's rate.
  */
 export function PnlTable({ report, onRateSaved }: { report: PnlReport; onRateSaved?: () => void }) {
   const { totals } = report;
   const hasMiles = totals.miles > 0;
+  const hasOther = totals.other_expenses > 0;
   const net = (m: PnlReport['totals']) => (hasMiles ? m.net_after_mileage : m.net);
   return (
     <>
@@ -81,6 +88,7 @@ export function PnlTable({ report, onRateSaved }: { report: PnlReport; onRateSav
               <th className="text-left font-medium py-1">Month</th>
               <th className="font-medium py-1">Revenue</th>
               <th className="font-medium py-1">Costs</th>
+              {hasOther && <th className="font-medium py-1">Other</th>}
               {hasMiles && <th className="font-medium py-1">Mileage</th>}
               <th className="font-medium py-1">{hasMiles ? 'Net after mileage' : 'Net'}</th>
             </tr>
@@ -91,6 +99,7 @@ export function PnlTable({ report, onRateSaved }: { report: PnlReport; onRateSav
                 <td className="text-left py-1.5 text-navy">{MONTHS[m.month - 1]}</td>
                 <td className="py-1.5">{money(m.revenue)}</td>
                 <td className="py-1.5">{money(m.ingredient_costs)}</td>
+                {hasOther && <td className="py-1.5">{money(m.other_expenses)}</td>}
                 {hasMiles && <td className="py-1.5">{money(m.mileage)}</td>}
                 <td className={`py-1.5 font-medium ${net(m) < 0 ? 'text-red-600' : 'text-navy'}`}>{money(net(m))}</td>
               </tr>
@@ -101,6 +110,7 @@ export function PnlTable({ report, onRateSaved }: { report: PnlReport; onRateSav
               <td className="text-left py-1.5 text-navy">Total</td>
               <td className="py-1.5">{money(totals.revenue)}</td>
               <td className="py-1.5">{money(totals.ingredient_costs)}</td>
+              {hasOther && <td className="py-1.5">{money(totals.other_expenses)}</td>}
               {hasMiles && <td className="py-1.5">{money(totals.mileage)}</td>}
               <td className={`py-1.5 ${net(totals) < 0 ? 'text-red-600' : 'text-navy'}`}>{money(net(totals))}</td>
             </tr>
@@ -111,6 +121,12 @@ export function PnlTable({ report, onRateSaved }: { report: PnlReport; onRateSav
         <SetYearRate key={report.year} year={report.year} miles={totals.miles_without_rate} onSaved={onRateSaved} />
       )}
       <div className="text-xs text-gray-500 mt-3 space-y-1">
+        {hasOther && (
+          <div>
+            Other business expenses: {money(totals.other_expenses)} (in the Other column and taken off
+            your net)
+          </div>
+        )}
         {hasMiles && (
           <>
             <div>

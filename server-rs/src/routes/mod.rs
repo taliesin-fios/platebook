@@ -6,6 +6,7 @@ pub mod ai;
 pub mod auth;
 pub mod clients;
 pub mod costs;
+pub mod expenses;
 pub mod grocery;
 pub mod health;
 pub mod home_kitchen;

@@ -60,8 +60,11 @@ const TABLES = [
 ];
 // Tables that exist on one side only, on purpose.
 const SQLITE_ONLY = new Set(['db_meta', 'sqlite_sequence']);
-// event_quotes is newer than the Express server: there is nothing to copy into it.
-const PG_ONLY = new Set(['_sqlx_migrations', 'used_jtis', 'rate_limit_hits', 'signup_invites', 'event_quotes']);
+// event_quotes and business_expenses are newer than the Express server: there
+// is nothing to copy into them.
+const PG_ONLY = new Set([
+  '_sqlx_migrations', 'used_jtis', 'rate_limit_hits', 'signup_invites', 'event_quotes', 'business_expenses',
+]);
 
 // ── Arguments ───────────────────────────────────────────────────────────────
 

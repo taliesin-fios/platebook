@@ -9,7 +9,7 @@ import type { PnlMonth, PnlReport } from '../types';
 
 const month = (n: number, over: Partial<PnlMonth> = {}): PnlMonth => ({
   month: n, revenue: 0, sales_tax: 0, ingredient_costs: 0, net: 0, invoices_paid: 0, sessions: 0,
-  miles: 0, mileage: 0, miles_without_rate: 0, net_after_mileage: 0, ...over,
+  miles: 0, mileage: 0, miles_without_rate: 0, net_after_mileage: 0, other_expenses: 0, ...over,
 });
 
 const report = (march: Partial<PnlMonth>, year_mileage_rate: number | null = null): PnlReport => {
@@ -63,5 +63,22 @@ describe('PnlTable', () => {
     const html = render(report({ miles: 30, mileage: 0 }, 0));
     expect(html).toContain('at your 2026 rate of $0.00/mi');
     expect(html).not.toContain('no mileage rate');
+  });
+
+  it('has no Other column in a year without other business expenses', () => {
+    const html = render(report({ revenue: 300, ingredient_costs: 40, net: 260, net_after_mileage: 260 }));
+    expect(html).not.toContain('>Other</th>');
+    expect(html).not.toContain('Other business expenses:');
+  });
+
+  it('shows other business expenses in their own column, taken off the net', () => {
+    const html = render(report({
+      revenue: 300, ingredient_costs: 40, other_expenses: 129.5, net: 130.5, net_after_mileage: 130.5,
+    }));
+    expect(html).toContain('>Other</th>');
+    expect(html).toContain('$129.50');
+    expect(html).toContain('>Net</th>');
+    expect(html).toContain('$130.50');
+    expect(html).toContain('Other business expenses: $129.50');
   });
 });

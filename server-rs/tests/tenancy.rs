@@ -22,6 +22,7 @@ struct Ids {
     invoice: i64,
     intake: i64,
     quote: i64,
+    expense: i64,
 }
 
 /// Account A builds a little of everything.
@@ -100,7 +101,16 @@ async fn build(a: &Chef) -> Ids {
         "{}",
         quote_invoice.body
     );
+    let expense = a
+        .post(
+            "/api/costs/expenses",
+            json!({ "expense_date": "2026-11-01", "category": "equipment",
+                    "description": "Alpha mixer", "amount": 349.99, "client_id": id(&client) }),
+        )
+        .await;
+    assert_eq!(expense.status, StatusCode::CREATED, "{}", expense.body);
     Ids {
+        expense: id(&expense.body),
         quote: id(&quote),
         client: id(&client),
         recipe: id(&recipe),
@@ -295,6 +305,16 @@ async fn b_gets_404_for_every_id_of_a(pool: PgPool) {
             json!({}),
         ),
         (
+            "PUT",
+            format!("/api/costs/expenses/{}", i.expense),
+            json!({ "expense_date": "2026-11-02", "category": "other", "amount": 1 }),
+        ),
+        (
+            "DELETE",
+            format!("/api/costs/expenses/{}", i.expense),
+            json!(null),
+        ),
+        (
             "POST",
             "/api/ai/suggest-menu".into(),
             json!({ "client_id": i.client }),
@@ -398,6 +418,18 @@ async fn a_data_is_intact_after_b_attempts_writes(pool: PgPool) {
     let quote = a.get(&format!("/api/quotes/{}", i.quote)).await.body;
     assert_eq!(quote["event_name"], "Alpha Dinner");
     assert_eq!(quote["inputs"]["guests"], 8);
+    let expense_url = format!("/api/costs/expenses/{}", i.expense);
+    b.put(
+        &expense_url,
+        json!({ "expense_date": "2026-11-02", "category": "other", "amount": 1 }),
+    )
+    .await;
+    b.delete(&expense_url).await;
+    let mine = a.get("/api/costs/expenses?year=2026").await.body;
+    assert_eq!(mine.as_array().unwrap().len(), 1, "{mine}");
+    assert_eq!(mine[0]["description"], "Alpha mixer");
+    assert_eq!(mine[0]["amount_cents"], 34999);
+    assert_eq!(mine[0]["category"], "equipment");
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
@@ -478,6 +510,25 @@ async fn b_cannot_reference_a_records_in_its_own_writes(pool: PgPool) {
         )
         .await;
     assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+    // Expenses: A's client can't go on B's expense, new or edited.
+    let expense = json!({ "expense_date": "2026-11-01", "category": "other", "amount": 5,
+                          "client_id": i.client });
+    let r = b.post("/api/costs/expenses", expense.clone()).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+    let own_expense = b
+        .post(
+            "/api/costs/expenses",
+            json!({ "expense_date": "2026-11-01", "category": "other", "amount": 5 }),
+        )
+        .await
+        .body;
+    let r = b
+        .put(
+            &format!("/api/costs/expenses/{}", own_expense["id"]),
+            expense,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
     let pdf = b
         .get(&format!("/api/planner/pdf?recipe_ids={}", i.recipe))
         .await;
@@ -505,6 +556,7 @@ async fn lists_and_aggregates_only_show_own_rows(pool: PgPool) {
         "/api/intake",
         "/api/templates",
         "/api/quotes",
+        "/api/costs/expenses?year=2026",
     ] {
         let mine = a.get(url).await.body;
         assert!(!mine.as_array().unwrap().is_empty(), "{url}");
@@ -537,6 +589,12 @@ async fn lists_and_aggregates_only_show_own_rows(pool: PgPool) {
             i.invoice,
         ),
         (
+            // An other business expense: it counts for A only.
+            "UPDATE business_expenses SET expense_date = '2025-06-20', amount_cents = 1250
+              WHERE id = $1",
+            i.expense,
+        ),
+        (
             "UPDATE client_intakes SET payment_status = 'paid', booking_fee_amount = 50,
                     booking_fee_paid_at = '2025-06-01 12:00:00+00' WHERE id = $1",
             i.intake,
@@ -548,11 +606,18 @@ async fn lists_and_aggregates_only_show_own_rows(pool: PgPool) {
     assert_eq!(mine["totals"]["revenue"], 300.0, "{mine}");
     assert_eq!(mine["totals"]["ingredient_costs"], 47.0);
     assert_eq!(mine["deposits_received"], 50.0);
+    assert_eq!(mine["totals"]["other_expenses"], 12.5);
+    assert_eq!(mine["totals"]["net"], 240.5, "300 - 47 - 12.50");
     let pnl = b.get("/api/costs/pnl?year=2025").await.body;
     assert_eq!(pnl["totals"]["revenue"], 0.0, "B sees A's revenue");
     assert_eq!(pnl["totals"]["ingredient_costs"], 0.0, "B sees A's costs");
     assert_eq!(pnl["totals"]["sales_tax"], 0.0);
     assert_eq!(pnl["deposits_received"], 0.0, "B sees A's deposits");
+    assert_eq!(
+        pnl["totals"]["other_expenses"], 0.0,
+        "B sees A's other expenses"
+    );
+    assert_eq!(b.get("/api/costs/expenses?year=2025").await.body, json!([]));
     let pnl_csv = b.get("/api/costs/pnl/export-csv?year=2025").await.text;
     assert!(
         !pnl_csv.contains("300") && !pnl_csv.contains("\"47\""),
@@ -587,6 +652,8 @@ async fn lists_and_aggregates_only_show_own_rows(pool: PgPool) {
         "invoices",
         "invoice_line_items",
         "payment_events",
+        "event_quotes",
+        "business_expenses",
     ] {
         assert_eq!(export[table], json!([]), "export.{table}");
     }
@@ -847,7 +914,8 @@ async fn deleting_an_account_removes_only_its_own_data(pool: PgPool) {
                 .unwrap()
         }
     };
-    const TABLES: [&str; 10] = [
+    const TABLES: [&str; 11] = [
+        "business_expenses",
         "event_quotes",
         "clients",
         "recipes",

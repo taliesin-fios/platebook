@@ -18,9 +18,14 @@
 //! Mileage: the same sessions' round-trip miles, by session date, at the
 //! account's mileage rate for the report's year (`settings.mileage_rates`),
 //! rounded to cents per session. With no rate for the year its miles count
-//! at $0 and are reported apart so the chef can set one. `net` stays revenue
-//! less ingredient costs, as before; `net_after_mileage` also takes off
-//! mileage.
+//! at $0 and are reported apart so the chef can set one. `net` is before
+//! mileage; `net_after_mileage` also takes off mileage.
+//!
+//! Other business expenses (`business_expenses`: equipment, insurance,
+//! software and the like) count in the month of their date, once that date
+//! is on or before today, like sessions ([`EXPENSE_IN_PERIOD`]). `net` takes
+//! them off: it is revenue less ingredient costs and other expenses, so with
+//! none recorded it is what it always was.
 
 use std::collections::HashMap;
 
@@ -63,7 +68,7 @@ pub struct PnlMonth {
     /// Sessions' ingredient costs plus the materials of paid invoices without a session.
     #[ts(type = "number")]
     pub ingredient_costs: Decimal,
-    /// Revenue less ingredient costs (before mileage).
+    /// Revenue less ingredient costs and other expenses (before mileage).
     #[ts(type = "number")]
     pub net: Decimal,
     #[ts(type = "number")]
@@ -82,6 +87,9 @@ pub struct PnlMonth {
     /// `net` less `mileage`.
     #[ts(type = "number")]
     pub net_after_mileage: Decimal,
+    /// Other business expenses dated in the month (`business_expenses`).
+    #[ts(type = "number")]
+    pub other_expenses: Decimal,
 }
 
 impl PnlMonth {
@@ -98,6 +106,7 @@ impl PnlMonth {
             mileage: Decimal::ZERO,
             miles_without_rate: Decimal::ZERO,
             net_after_mileage: Decimal::ZERO,
+            other_expenses: Decimal::ZERO,
         }
     }
 }
@@ -133,6 +142,13 @@ struct RevenueRow {
 struct MileageRow {
     month: i32,
     miles: Decimal,
+}
+
+/// A month's other business expenses, in cents.
+#[derive(FromRow)]
+struct OtherExpenseRow {
+    month: i32,
+    cents: i64,
 }
 
 #[derive(FromRow)]
@@ -213,6 +229,15 @@ pub const SESSION_IN_PERIOD: &str = "s.account_id = $1 AND s.status != 'Cancelle
            AND s.session_date <= $6
            AND s.session_date >= make_date($2, $3, 1)
            AND s.session_date < make_date($4, $5, 1)";
+
+/// The other business expenses that count in a period: dated within it and
+/// on or before today ($6, the account's date). `$1` is the account, $2–$5
+/// the period. Alias the table `e`. The P&L and the accountant export both
+/// use it, so their totals agree.
+pub const EXPENSE_IN_PERIOD: &str = "e.account_id = $1
+           AND e.expense_date <= $6
+           AND e.expense_date >= make_date($2, $3, 1)
+           AND e.expense_date < make_date($4, $5, 1)";
 
 /// Paid invoices of `period` by month, in time zone `tz`: the cash-basis
 /// revenue (subtotal), sales tax, materials of invoices without a session and
@@ -299,6 +324,18 @@ async fn build(t: &mut Tenant, q: &HashMap<String, String>) -> DbResult<PnlRepor
         .bind(clock.today)
         .fetch_all(&mut *t.tx)
         .await?;
+    let other_sql = format!(
+        "SELECT EXTRACT(MONTH FROM e.expense_date)::int AS month,
+                COALESCE(SUM(e.amount_cents), 0)::bigint AS cents
+         FROM business_expenses e
+         WHERE {EXPENSE_IN_PERIOD}
+         GROUP BY 1"
+    );
+    let other = period
+        .bind(sqlx::query_as::<_, OtherExpenseRow>(&other_sql).bind(id))
+        .bind(clock.today)
+        .fetch_all(&mut *t.tx)
+        .await?;
     let year_mileage_rate = accounts::get_settings(&mut t.tx, id)
         .await?
         .mileage_rate_for(year);
@@ -316,10 +353,13 @@ async fn build(t: &mut Tenant, q: &HashMap<String, String>) -> DbResult<PnlRepor
         m.ingredient_costs += r.ingredient_costs;
         m.sessions = r.sessions;
     }
+    for r in other {
+        months[(r.month - 1) as usize].other_expenses = money::from_cents(r.cents);
+    }
     add_mileage(&mut months, &mileage, year_mileage_rate);
     let mut totals = PnlMonth::empty(0);
     for m in &mut months {
-        m.net = m.revenue - m.ingredient_costs;
+        m.net = m.revenue - m.ingredient_costs - m.other_expenses;
         m.net_after_mileage = money::subtract_money(m.net, m.mileage);
         totals.revenue += m.revenue;
         totals.sales_tax += m.sales_tax;
@@ -329,8 +369,9 @@ async fn build(t: &mut Tenant, q: &HashMap<String, String>) -> DbResult<PnlRepor
         totals.miles += m.miles;
         totals.mileage = money::add_money(&[totals.mileage, m.mileage]);
         totals.miles_without_rate += m.miles_without_rate;
+        totals.other_expenses = money::add_money(&[totals.other_expenses, m.other_expenses]);
     }
-    totals.net = totals.revenue - totals.ingredient_costs;
+    totals.net = totals.revenue - totals.ingredient_costs - totals.other_expenses;
     totals.net_after_mileage = money::subtract_money(totals.net, totals.mileage);
     Ok(PnlReport {
         year,
@@ -395,13 +436,15 @@ fn csv_text(r: &PnlReport) -> String {
             csv_quote(&js_num(m.miles)),
             csv_quote(&js_num(m.mileage)),
             csv_quote(&js_num(m.net_after_mileage)),
+            csv_quote(&js_num(m.other_expenses)),
         ]
         .join(",")
     };
-    // Mileage columns come last, so a spreadsheet built on the older export
-    // still finds every column where it was. "Net" is before mileage.
+    // New columns go at the end (mileage, then other expenses), so a
+    // spreadsheet built on an older export still finds every column where it
+    // was. "Net" is after ingredient costs and other expenses, before mileage.
     let mut lines = vec![
-        "Month,Revenue,Ingredient Costs,Net,Sales Tax Collected,Invoices Paid,Sessions,Miles,Mileage,Net After Mileage"
+        "Month,Revenue,Ingredient Costs,Net,Sales Tax Collected,Invoices Paid,Sessions,Miles,Mileage,Net After Mileage,Other Expenses"
             .to_string(),
     ];
     for m in &r.months {

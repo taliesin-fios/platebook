@@ -9,6 +9,7 @@
 //! GET /api/costs/by-client   — per-client averages
 //! GET /api/costs/export-csv  — CSV of all non-cancelled sessions (10 / 15 min per account)
 //! GET /api/costs/accountant/… — the accountant export (`accountant.rs`)
+//! /api/costs/expenses        — other business expenses (`expenses.rs`)
 //!
 //! "Today" is the UTC date, as SQLite's `date('now')` was.
 
@@ -39,6 +40,7 @@ pub fn router() -> Router<AppState> {
         .route("/export-csv", get(export_csv))
         .merge(super::pnl::router())
         .merge(super::accountant::router())
+        .merge(super::expenses::router())
 }
 
 /// UTC "today", like SQLite `date('now')`.
@@ -343,6 +345,18 @@ pub fn csv_field(v: &str) -> String {
     format!("\"{safe}\"")
 }
 
+/// `v` on one line: every run of line breaks, tabs, other control
+/// characters and the Unicode line and paragraph separators becomes one
+/// space, and the ends are trimmed. For text that a reader (QuickBooks, a
+/// spreadsheet cell) takes as one line.
+pub fn one_line(v: &str) -> String {
+    v.split(|c: char| c.is_control() || c == '\u{2028}' || c == '\u{2029}')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// A quoted CSV field for server-generated values (numbers, dates): no
 /// formula defusing, so spreadsheets still read "-12.5" as a number.
 pub fn csv_quote(v: &str) -> String {
@@ -423,6 +437,20 @@ mod tests {
         assert_eq!(csv_field("=SUM(A1)"), "\"'=SUM(A1)\"");
         assert_eq!(csv_field("-5"), "\"'-5\"");
         assert_eq!(csv_quote("-12.5"), "\"-12.5\"");
+    }
+
+    #[test]
+    fn one_line_drops_line_breaks_and_other_control_characters() {
+        assert_eq!(one_line("Bo\r\nand Jo\nSmith\r"), "Bo and Jo Smith");
+        assert_eq!(
+            one_line("\tTab\u{0}null\u{1b}[31mred\u{7f}"),
+            "Tab null [31mred"
+        );
+        assert_eq!(one_line("  plain text  "), "plain text");
+        assert_eq!(one_line("\r\n\t"), "");
+        // Unicode line and paragraph separators are not control characters
+        // but still break a line in some readers.
+        assert_eq!(one_line("a\u{2028}b\u{2029}c\u{85}d"), "a b c d");
     }
 
     #[test]

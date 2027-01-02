@@ -13,7 +13,7 @@ month: number, revenue: number, sales_tax: number,
  */
 ingredient_costs: number, 
 /**
- * Revenue less ingredient costs (before mileage).
+ * Revenue less ingredient costs and other expenses (before mileage).
  */
 net: number, invoices_paid: number, sessions: number, 
 /**
@@ -31,4 +31,8 @@ miles_without_rate: number,
 /**
  * `net` less `mileage`.
  */
-net_after_mileage: number, };
+net_after_mileage: number, 
+/**
+ * Other business expenses dated in the month (`business_expenses`).
+ */
+other_expenses: number, };

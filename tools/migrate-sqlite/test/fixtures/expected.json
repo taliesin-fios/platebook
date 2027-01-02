@@ -3570,7 +3570,8 @@
             "created_at": "2026-05-06T07:08:09.000Z"
           }
         ],
-        "event_quotes": []
+        "event_quotes": [],
+        "business_expenses": []
       }
     },
     "b": {
@@ -4098,7 +4099,8 @@
         "invoices": [],
         "invoice_line_items": [],
         "payment_events": [],
-        "event_quotes": []
+        "event_quotes": [],
+        "business_expenses": []
       }
     }
   }
